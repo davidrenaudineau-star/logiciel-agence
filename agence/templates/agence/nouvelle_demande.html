@@ -12,6 +12,7 @@
 <div class="groupe">
 {% include "agence/_champ.html" with champ=formulaire.nom %}
 {% include "agence/_champ.html" with champ=formulaire.telephone %}
+{% include "agence/_champ.html" with champ=formulaire.courriel %}
 </div>
 <fieldset class="choix"><legend>{{ formulaire.objet.label }}</legend>
 <div class="choix__options">{% for option in formulaire.objet %}<label>{{ option.tag }}<span>{{ option.choice_label }}</span></label>{% endfor %}</div>

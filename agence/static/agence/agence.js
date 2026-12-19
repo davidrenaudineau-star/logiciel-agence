@@ -46,3 +46,8 @@ function montrerDate() {
 }
 suites.forEach(function (bouton) { bouton.addEventListener("change", montrerDate); });
 if (suites.length) montrerDate();
+
+// 5. Dossier d'estimation : l'enregistrer en PDF passe par l'impression du téléphone.
+document.querySelectorAll(".js-imprimer").forEach(function (bouton) {
+  bouton.addEventListener("click", function () { window.print(); });
+});

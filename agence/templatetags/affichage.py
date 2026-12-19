@@ -84,12 +84,23 @@ def quand_passe(moment, maintenant):
 PETITS_MOTS = {"de", "des", "du", "la", "le", "les", "l", "d", "et", "en", "aux", "au", "sur", "sous"}
 
 
+# Le fichier public écrit sans accents : on rend les plus courants, pour un document qui se lit.
+ACCENTS = {"allee": "allée", "genets": "genêts", "cypres": "cyprès", "eglise": "église", "ecole": "école",
+           "chateau": "château", "republique": "république", "liberation": "libération", "general": "général",
+           "marechal": "maréchal", "pres": "prés", "foret": "forêt", "chenes": "chênes", "chene": "chêne",
+           "bergere": "bergère", "riviere": "rivière", "carriere": "carrière", "ecoles": "écoles", "frere": "frère",
+           "freres": "frères", "cote": "côte", "coteau": "coteau", "pre": "pré", "peres": "pères",
+           "hopital": "hôpital", "theatre": "théâtre", "college": "collège", "lycee": "lycée", "cedres": "cèdres",
+           "cedre": "cèdre", "genevriers": "genévriers", "lievre": "lièvre", "chevre": "chèvre", "sante": "santé"}
+
+
 @register.filter
 def voie(nom):
     """« CHEMIN DE L ERMITAGE » (fichier public) devient « Chemin de l’Ermitage »."""
     mots = (nom or "").lower().split()
     sortie = ""
     for rang, mot in enumerate(mots):
+        mot = ACCENTS.get(mot, mot)
         if mot in ("l", "d") and rang < len(mots) - 1:
             sortie += mot + "’"
             continue

@@ -5,7 +5,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .horaires import ajouter_heures_ouvrees
-from .models import (CompteRendu, Demande, Echange, Journal, Maison, Mandat, Personne, Reglage, Tache, Visite,
+from .models import (CompteRendu, Demande, Echange, Financement, Journal, Maison, Mandat, Personne, Reglage, Tache, Visite,
                      normaliser_telephone, sans_accents)
 
 
@@ -75,10 +75,20 @@ def liste_du_jour(utilisateur, maintenant=None):
     ouvertes = a_lui(Tache.objects.filter(faite_le__isnull=True), utilisateur).select_related(
         "maison", "demande__personne").order_by("pour_le")
     taches = list(ouvertes.filter(pour_le__lte=fin_de_journee))
-    visites = a_lui(Visite.objects.filter(creneau__range=(maintenant, fin_de_journee)), utilisateur)
-    passees = a_lui(Visite.objects.filter(creneau__lt=maintenant, retour_saisi_le__isnull=True), utilisateur)
+    tenues = Visite.objects.filter(annulee_le__isnull=True)
+    visites = a_lui(tenues.filter(creneau__range=(maintenant, fin_de_journee)), utilisateur)
+    passees = a_lui(tenues.filter(creneau__lt=maintenant, retour_saisi_le__isnull=True), utilisateur)
+    # Les mandats qui finissent dans le mois : à reparler avec le vendeur avant le terme, pas après.
+    echeances = []
+    for mandat in a_lui(Mandat.objects.filter(etat=Mandat.Etat.SIGNE, signe_le__isnull=False), utilisateur).select_related("maison"):
+        restant = (fin_du_mandat(mandat) - debut_de_journee.date()).days
+        point_prevu = mandat.maison.taches.filter(faite_le__isnull=True, titre__startswith="Faire le point").exists()
+        if restant <= 30 and not point_prevu:
+            echeances.append({"mandat": mandat, "maison": mandat.maison, "jours": restant, "fin": fin_du_mandat(mandat)})
+    echeances.sort(key=lambda e: e["jours"])
     a_valider = a_lui(CompteRendu.objects.filter(valide_par__isnull=True), utilisateur, "mandat__responsable")
     return {
+        "echeances": echeances,
         "a_valider": list(a_valider.select_related("mandat__maison").order_by("semaine_du")),
         "en_retard": [t for t in taches if t.pour_le < maintenant],
         "aujourd_hui": [t for t in taches if t.pour_le >= maintenant],
@@ -197,7 +207,7 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
 
 @transaction.atomic
 def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="", suite="", quand=None,
-                            maintenant=None):
+                            maintenant=None, avis_prix=""):
     """Le retour du visiteur, saisi juste après.
 
     Deux textes : ce que le vendeur lira (sans le nom du visiteur), et la note de l'agent, qui reste à l'agence.
@@ -206,8 +216,9 @@ def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="",
     visite.retour = retour.strip()
     visite.note_interne = note_interne.strip()
     visite.interet = interet
+    visite.avis_prix = avis_prix if avis_prix in AVIS_PRIX else ""
     visite.retour_saisi_le = maintenant or timezone.now()
-    visite.save(update_fields=["retour", "note_interne", "interet", "retour_saisi_le"])
+    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le"])
     visiteur = visite.visiteurs.first()
     if visiteur and quand and suite in ("seconde_visite", "relance"):
         titre = f"Rappeler {visiteur}" + (" pour une seconde visite" if suite == "seconde_visite" else "")
@@ -216,6 +227,25 @@ def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="",
     Journal.objects.create(auteur=auteur, par_ia=False, action="retour de visite saisi",
                            objet=f"Visite {visite.pk}", detail=str(visite.maison))
     return visite
+
+
+def _mois(jour):
+    from .templatetags.affichage import MOIS
+    return MOIS[jour.month - 1]
+
+
+AVIS_PRIX = {"correct": "prix jugé correct", "cher": "prix jugé trop élevé", "bas": "prix jugé bas"}
+QUI_ANNULE = {"visiteur": "par le visiteur", "vendeur": "par le vendeur", "agence": "par l’agence"}
+
+
+def fin_du_mandat(mandat):
+    """Le mandat exclusif dure trois mois, de date à date. None tant qu'il n'est pas signé."""
+    if not mandat or not mandat.signe_le or mandat.etat != Mandat.Etat.SIGNE:
+        return None
+    from calendar import monthrange
+    jour = timezone.localdate(mandat.signe_le)
+    mois, annee = (jour.month + 3 - 1) % 12 + 1, jour.year + (jour.month + 3 - 1) // 12
+    return jour.replace(year=annee, month=mois, day=min(jour.day, monthrange(annee, mois)[1]))
 
 
 def chercher(utilisateur, texte):
@@ -262,14 +292,26 @@ def historique(personne=None, maison=None):
     for t in faites:
         lignes.append({"quand": t.faite_le, "genre": "tache", "titre": f"Fait : {t.titre}", "detail": "", "texte": ""})
     for v in visites.select_related("maison").prefetch_related("visiteurs"):
+        if v.creneau > timezone.now() and not v.annulee_le:
+            continue  # une visite à venir n'est pas encore de l'histoire
         if personne is not None:
             titre = f"Visite : {v.maison.lieu}"
         else:
             titre = "Visite avec " + " et ".join(str(p) for p in v.visiteurs.all())
         detail = {"fort": "Intérêt fort", "moyen": "Intérêt moyen", "faible": "Intérêt faible"}.get(v.interet, "")
+        if v.avis_prix in AVIS_PRIX:
+            detail = f"{detail}, {AVIS_PRIX[v.avis_prix]}" if detail else AVIS_PRIX[v.avis_prix].capitalize()
+        if v.annulee_le:
+            par = QUI_ANNULE.get(v.annulee_par, "")
+            titre = titre.replace("Visite", "Visite annulée", 1)
+            detail = ". ".join(morceau for morceau in (par.capitalize(), v.motif_annulation) if morceau)
         lignes.append({"quand": v.creneau, "genre": "visite", "titre": titre, "detail": detail, "texte": v.retour,
                        "note": v.note_interne})
     if maison is not None:
+        for mandat in maison.mandats.filter(signe_le__isnull=False):
+            fin = fin_du_mandat(mandat)
+            lignes.append({"quand": mandat.signe_le, "genre": "mandat", "titre": "Mandat exclusif signé", "texte": "",
+                           "detail": f"Jusqu’au {fin.day} {_mois(fin)} {fin.year}" if fin else ""})
         for cr in CompteRendu.objects.filter(mandat__maison=maison, valide_le__isnull=False):
             lignes.append({"quand": cr.valide_le, "genre": "compte_rendu", "titre": "Compte rendu validé",
                            "detail": "", "texte": ""})
@@ -281,7 +323,7 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
     from datetime import timedelta
     mandat = compte_rendu.mandat
     debut = compte_rendu.semaine_du
-    visites = Visite.objects.filter(maison=mandat.maison, creneau__date__gte=debut,
+    visites = Visite.objects.filter(maison=mandat.maison, creneau__date__gte=debut, annulee_le__isnull=True,
                                     creneau__date__lt=debut + timedelta(days=7))
     retours = visites.exclude(retour="")
     annoncees = compte_rendu.chiffres.get("visites") if isinstance(compte_rendu.chiffres, dict) else None
@@ -292,7 +334,56 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
     jours = None
     if mandat.signe_le:
         jours = ((maintenant or timezone.now()) - mandat.signe_le).days
-    return {"prix": mandat.prix, "jours": jours, "retours": list(retours.order_by("creneau")), "ecart": ecart}
+    # Chaque contrôle donne sa propre alerte : l'agent les voit toutes avant de valider.
+    texte = sans_accents(compte_rendu.texte)
+    alertes = [ecart] if ecart else []
+    if visites.exists() and not retours.exists() and compte_rendu.texte.strip():
+        alertes.append("Aucun retour de visite n’est saisi cette semaine : ce que le texte dit des visiteurs ne "
+                       "s’appuie sur rien. Saisissez les retours, ou corrigez le texte.")
+    mot = next((m for m in MOTS_ENTHOUSIASTES if sans_accents(m) in texte), "")
+    if mot and not visites.filter(interet="fort").exists():
+        alertes.append(f"Le texte parle de « {mot} », mais aucune visite de la semaine n’est notée en intérêt fort.")
+    if "financement" in texte and any(m in texte for m in ("verifie", "valide", "confirme")):
+        if not Financement.objects.filter(personne__visites__in=visites, verifie_le__isnull=False).exists():
+            alertes.append("Le texte dit le financement vérifié, mais aucun visiteur de la semaine n’a de "
+                           "justificatif noté comme vu.")
+    if retours.filter(avis_prix="cher").exists() and not any(m in texte for m in MOTS_DE_PRIX):
+        alertes.append("Un visiteur a jugé le prix trop élevé : le texte ne le dit pas au vendeur.")
+    saisis = bool(isinstance(compte_rendu.chiffres, dict) and compte_rendu.chiffres.get("saisis"))
+    if not saisis and isinstance(compte_rendu.chiffres, dict) and (
+            compte_rendu.chiffres.get("demandes") is not None or compte_rendu.chiffres.get("vues") is not None):
+        alertes.append("Les demandes et les vues ne sont pas encore relevées par le logiciel : mettez vos chiffres "
+                       "avec « Corriger », ou vérifiez ceux-ci.")
+    return {"prix": mandat.prix, "jours": jours, "retours": list(retours.order_by("creneau")), "ecart": ecart,
+            "alertes": alertes, "visites": visites.count(), "chiffres_saisis": saisis}
+
+
+MOTS_DE_PRIX = ("trop cher", "trop eleve", "prix eleve", "juge le prix", "jugent le prix", "trouve le prix",
+                "trouvent le prix", "au-dessus de leur budget", "au-dessus du marche")
+MOTS_ENTHOUSIASTES = ("coup de cœur", "coup de coeur", "très intéressé", "enthousias", "séduit", "conquis",
+                      "offre imminente", "prêts à faire une offre")
+
+
+@transaction.atomic
+def modifier_visite(visite, auteur, action, quand=None, motif="", maintenant=None, par=""):
+    """Confirmer, déplacer ou annuler une visite à venir ; tout va à l'historique de la maison."""
+    maintenant = maintenant or timezone.now()
+    if action == "confirmer":
+        visite.confirmee_le = maintenant
+        detail = "confirmée"
+    elif action == "deplacer" and quand:
+        visite.creneau, visite.confirmee_le = quand, None
+        detail = "déplacée"
+    elif action == "annuler":
+        visite.annulee_le, visite.motif_annulation = maintenant, motif.strip()[:160]
+        visite.annulee_par = par if par in QUI_ANNULE else ""
+        detail = f"annulée. {motif.strip()}".strip()
+    else:
+        return None
+    visite.save()
+    Journal.objects.create(auteur=auteur, par_ia=False, action=f"visite {detail.split('.')[0]}",
+                           objet=f"Visite {visite.pk}", detail=str(visite.maison))
+    return visite
 
 
 def statut_parlant(maison, maintenant=None):

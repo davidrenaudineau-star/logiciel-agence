@@ -7,11 +7,11 @@
 <div><p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
 <h1>{{ maison.adresse }}</h1></div>
 </header>
-{% if statut %}<p class="etat"><span class="pastille pastille--etat">{{ statut }}</span>{% if mandat.numero %}Mandat n° {{ mandat.numero }}{% endif %}{% if mandat.signe_le %}{% if mandat.numero %} · {% endif %}signé le {{ mandat.signe_le|date:'j' }} {{ mandat.signe_le|date:'F'|lower }}{% endif %}</p>{% endif %}
+{% if statut %}<p class="etat"><span class="pastille pastille--etat">{{ statut }}</span>{% if mandat.numero %}<span>Mandat n° {{ mandat.numero }}</span>{% endif %}{% if echeance %}<span class="etat__terme{% if jours_restants <= 30 %} etat__terme--proche{% endif %}">Jusqu’au {{ echeance|date:'j' }}&nbsp;{{ echeance|date:'F'|lower }}{% if jours_restants >= 0 %}, encore {{ jours_restants }}&nbsp;jour{{ jours_restants|pluralize }}{% else %}, terme dépassé{% endif %}</span>{% endif %}</p>{% endif %}
 <dl class="chiffres chiffres--ligne">
 <div><dt>Surface</dt><dd>{% if maison.surface_m2 %}{{ maison.surface_m2|milliers }} <small>m²</small>{% else %}–{% endif %}</dd></div>
 <div><dt>Terrain</dt><dd>{% if maison.terrain_m2 %}{{ maison.terrain_m2|milliers }} <small>m²</small>{% else %}–{% endif %}</dd></div>
-<div><dt>Prix</dt><dd>{% if mandat.prix %}{{ mandat.prix|milliers }} <small>€</small>{% else %}–{% endif %}</dd></div>
+<div><dt>Prix, hon. inclus</dt><dd>{% if mandat.prix %}{{ mandat.prix|milliers }} <small>€</small>{% else %}–{% endif %}</dd></div>
 </dl>
 
 <ul class="liste liste--seule"><li><a href="{% url 'estimation' maison.pk %}">
@@ -28,15 +28,17 @@
 </section>
 
 <section aria-labelledby="t-faire"><div class="section__tete"><h2 id="t-faire">À faire</h2><a class="plus-discret" href="{% url 'nouvelle_tache' %}?maison={{ maison.pk }}">+ Tâche</a></div>
+{% if a_valider %}<ul class="liste liste--avant">{% for cr in a_valider %}<li><a href="{% url 'compte_rendu' cr.pk %}">
+<span class="liste__texte"><b>Compte rendu à relire</b><span>Semaine du {{ cr.semaine_du|jour_long }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>{% endif %}
 {% if taches %}<ul class="pile">{% for tache in taches %}{% include "agence/_tache.html" with retard=tache.en_retard %}{% endfor %}</ul>
-{% else %}<p class="vide">Rien à faire sur cette maison.</p>{% endif %}
+{% elif not a_valider %}<p class="vide">{% if a_venir %}Rien d’autre que les visites ci-dessous.{% else %}Rien à faire sur cette maison.{% endif %}</p>{% endif %}
 </section>
 
 {% if a_venir %}<section aria-labelledby="t-visites"><h2 id="t-visites">Visites à venir</h2>
-<ul class="lignes">{% for visite in a_venir %}<li>
-<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-<span class="lignes__nom">{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</span>
-<span class="lignes__detail">{{ visite.creneau|jour_long|capfirst }}, {{ visite.creneau|heure }}</span></li>{% endfor %}</ul>
+<ul class="liste">{% for visite in a_venir %}{% if not visite.annulee_le %}<li><a href="{% url 'modifier_visite' visite.pk %}">
+<span class="liste__texte"><b>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</b><span>{{ visite.creneau|jour_long|capfirst }}, {{ visite.creneau|heure }}{% if visite.confirmee_le %} · confirmée{% else %} · à confirmer{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}{% endfor %}</ul>
 </section>{% endif %}
 
 <section aria-labelledby="t-histo"><h2 id="t-histo">Historique</h2>

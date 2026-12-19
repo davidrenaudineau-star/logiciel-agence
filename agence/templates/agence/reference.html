@@ -1,0 +1,41 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Nouvelle référence{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'estimation' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Estimation</a>
+<header class="tete">
+<p class="etiquette">{{ maison.commune }}</p>
+<h1>Nouvelle référence</h1>
+<p class="guide guide--petit">Une maison que vous connaissez et que le fichier public n’a pas encore.</p>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<fieldset class="choix"><legend>Cette maison est</legend>
+<div class="choix__options choix__options--pile">
+<label><input type="radio" name="genre" value="agence"{% if saisie.genre != "en_vente" and saisie.genre != "compromis" %} checked{% endif %}><span>Vendue, acte signé</span></label>
+<label><input type="radio" name="genre" value="compromis"{% if saisie.genre == "compromis" %} checked{% endif %}><span>Sous compromis</span></label>
+<label><input type="radio" name="genre" value="en_vente"{% if saisie.genre == "en_vente" %} checked{% endif %}><span>À vendre</span></label>
+</div></fieldset>
+<div class="groupe">
+<p class="champ"><label for="id_voie"><span>Rue ou chemin</span></label>
+<input id="id_voie" name="voie" value="{{ saisie.voie }}" autocapitalize="words" placeholder="Chemin des Lauves"></p>
+<p class="champ"><label for="id_jour"><span>Mois de la vente, du compromis ou de l’annonce</span></label>
+<input type="month" id="id_jour" name="jour" value="{{ saisie.jour|default:mois }}" max="{{ mois }}"></p>
+</div>
+<div class="groupe groupe--deux">
+<p class="champ"><label for="id_surface"><span>Surface</span><i>m²</i></label>
+<input id="id_surface" name="surface" inputmode="numeric" value="{{ saisie.surface }}"></p>
+<p class="champ"><label for="id_terrain"><span>Terrain</span><i>m²</i></label>
+<input id="id_terrain" name="terrain" inputmode="numeric" value="{{ saisie.terrain }}"></p>
+</div>
+<div class="groupe">
+<p class="champ"><label for="id_prix"><span>Prix</span><i>€, vendu ou affiché</i></label>
+<input id="id_prix" name="prix" inputmode="numeric" value="{{ saisie.prix }}"></p>
+<p class="champ"><label for="id_note"><span>Note pour vous</span><i>jamais montrée au vendeur</i></label>
+<input id="id_note" name="note" maxlength="200" value="{{ saisie.note }}" placeholder="Piscine, à refaire, vendue par un confrère"></p>
+</div>
+<p class="note">Seule une maison vendue, acte signé, entre dans les repères. Une maison sous compromis ou à vendre est montrée à part : rien n’est encore vendu. Dans le dossier du vendeur, la rue, la surface et le prix apparaissent ; pas votre note.</p>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter la référence</button></div>
+</form>
+{% endblock %}

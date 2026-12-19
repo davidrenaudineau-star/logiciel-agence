@@ -89,11 +89,14 @@ def comparables(maison, estimation=None):
     huit ventes. Les ventes très loin du prix au mètre carré de la commune (cession partielle, vente en famille,
     erreur de saisie) sont montrées mais sorties du calcul, comme celles que l'agent écarte.
     """
-    resultat = {"ventes": [], "reperes": None, "criteres": "", "dans_la_commune": 0, "retenues": 0, "depuis": None, "suite": [], "gardees": []}
+    resultat = {"ventes": [], "reperes": None, "criteres": "", "dans_la_commune": 0, "retenues": 0, "depuis": None, "suite": [], "gardees": [], "en_vente": []}
     if not maison.surface_m2 or not maison.commune:
         return resultat
     debut = timezone.localdate() - timedelta(days=ANCIENNETE_JOURS)
-    commune = VenteReelle.objects.filter(cle_commune=cle_de_commune(maison.commune), date__gte=debut)
+    toutes = VenteReelle.objects.filter(cle_commune=cle_de_commune(maison.commune), date__gte=debut)
+    # À vendre ou sous compromis : rien n'est encore vendu, donc jamais dans les repères.
+    resultat["en_vente"] = list(toutes.filter(source__in=EN_COURS).order_by("-date"))
+    commune = toutes.exclude(source__in=EN_COURS)
     resultat["dans_la_commune"] = commune.count()
     if not resultat["dans_la_commune"]:
         return resultat
@@ -122,6 +125,9 @@ def comparables(maison, estimation=None):
     return resultat
 
 
+EN_COURS = ("en_vente", "compromis")
+
+
 def _milliers(nombre):
     return f"{nombre:,}".replace(",", "\u202f")
 
@@ -143,7 +149,7 @@ def resume(maison):
     """En une ligne, où en est l'estimation : pour la fiche de la maison."""
     estimation = maison.estimations.order_by("-pk").first()
     if estimation and estimation.remise_le:
-        return f"{_milliers(estimation.prix_conseille)} € · remise le {estimation.remise_le.day} {MOIS_COURTS[estimation.remise_le.month - 1]}"
+        return f"{_milliers(estimation.prix_conseille)} € · remise le {estimation.remise_le.day}\u00a0{MOIS_COURTS[estimation.remise_le.month - 1]}"
     if estimation and estimation.prix_conseille:
         return f"{_milliers(estimation.prix_conseille)} € · à remettre"
     if not maison.surface_m2:
@@ -200,9 +206,11 @@ def vendeur_de(maison):
     return demande.personne if demande else None
 
 
-def enregistrer(estimation, points_forts="", points_faibles="", basse=None, haute=None, prix=None, espere=None):
+def enregistrer(estimation, points_forts="", points_faibles="", basse=None, haute=None, prix=None, espere=None,
+                justification=""):
     """Garde le travail en cours. Rien n'est dit au vendeur."""
     estimation.points_forts, estimation.points_faibles = points_forts.strip(), points_faibles.strip()
+    estimation.justification = justification.strip()
     estimation.fourchette_basse, estimation.fourchette_haute, estimation.prix_conseille = basse, haute, prix
     estimation.prix_espere = espere
     estimation.save()
@@ -222,6 +230,12 @@ def verifier(estimation):
         raise ValidationError("La fourchette va du prix le plus bas au prix le plus haut.")
     if basse and not basse <= estimation.prix_conseille <= haute:
         raise ValidationError("Le prix conseillé doit se trouver dans la fourchette.")
+    reperes = comparables(estimation.maison, estimation)["reperes"]
+    if reperes and not estimation.justification.strip():
+        if not reperes[0]["prix"] < estimation.prix_conseille < reperes[2]["prix"]:
+            cote = "en haut" if estimation.prix_conseille >= reperes[2]["prix"] else "en bas"
+            raise ValidationError(f"Ce prix est {cote} des repères, ou au-delà : dites pourquoi en une phrase. "
+                                  "Le vendeur la lira dans son dossier.")
 
 
 def figer(estimation):
@@ -231,13 +245,29 @@ def figer(estimation):
         "criteres": trouvees["criteres"], "retenues": trouvees["retenues"], "reperes": trouvees["reperes"],
         "surface_m2": estimation.maison.surface_m2, "terrain_m2": estimation.maison.terrain_m2,
         "ventes": [_copie(v) for v in trouvees["gardees"]],
+        "ecartees": sum(1 for v in trouvees["ventes"] + trouvees["suite"] if v.ecartee),
+        "en_vente": [_copie(v) for v in trouvees["en_vente"]],
         "hors_calcul": [dict(_copie(v), atypique=v.atypique, ecartee=v.ecartee)
                         for v in trouvees["ventes"] + trouvees["suite"] if v.atypique or v.ecartee]}
 
 
 def _copie(vente):
     return {"voie": vente.voie, "date": vente.date.isoformat(), "surface_m2": vente.surface_m2,
-            "terrain_m2": vente.terrain_m2, "prix": vente.prix, "prix_m2": vente.prix_m2}
+            "terrain_m2": vente.terrain_m2, "prix": vente.prix, "prix_m2": vente.prix_m2,
+            "source": vente.source, "note": vente.note}
+
+
+def ajouter_reference(maison, auteur, genre, voie, surface, prix, terrain=None, jour=None, note=""):
+    """Une vente que l'agent connaît, ou un bien à vendre aujourd'hui : ce que le fichier public ne dit pas encore."""
+    import uuid
+    if genre not in ("agence", "en_vente", "compromis"):
+        raise ValidationError("Indiquez si la maison est vendue, sous compromis ou encore à vendre.")
+    if not voie.strip() or not surface or not prix:
+        raise ValidationError("Il faut au moins la rue, la surface et le prix.")
+    return VenteReelle.objects.create(
+        reference=f"{genre}-{uuid.uuid4().hex[:12]}", source=genre, voie=voie.strip()[:120], surface_m2=surface,
+        terrain_m2=terrain or 0, prix=prix, date=jour or timezone.localdate(), commune=maison.commune,
+        code_postal=maison.code_postal, note=note.strip()[:200], ajoutee_par=auteur)
 
 
 def honoraires_de(maison):
@@ -251,13 +281,14 @@ def nouvelle_version(estimation, auteur):
         maison=estimation.maison, responsable=estimation.responsable or auteur,
         points_forts=estimation.points_forts, points_faibles=estimation.points_faibles,
         fourchette_basse=estimation.fourchette_basse, fourchette_haute=estimation.fourchette_haute,
-        prix_conseille=estimation.prix_conseille, prix_espere=estimation.prix_espere)
+        prix_conseille=estimation.prix_conseille, prix_espere=estimation.prix_espere,
+        justification=estimation.justification)
     suivante.ecartees.set(estimation.ecartees.all())
     return suivante
 
 
 @transaction.atomic
-def remettre(estimation, auteur, maintenant=None):
+def remettre(estimation, auteur, maintenant=None, jour=None):
     """L'estimation a été présentée au vendeur : le dossier avance et la relance se programme d'elle-même."""
     maintenant = maintenant or timezone.now()
     verifier(estimation)
@@ -266,7 +297,10 @@ def remettre(estimation, auteur, maintenant=None):
     taux = honoraires_de(maison)
     estimation.preuves = dict(figer(estimation), taux=str(taux), net=net_vendeur(estimation.prix_conseille, taux),
                               vendeur=str(vendeur_de(maison)))
-    estimation.remise_le = timezone.localdate(maintenant)
+    aujourd_hui = timezone.localdate(maintenant)
+    estimation.remise_le = jour if jour and aujourd_hui - timedelta(days=30) <= jour <= aujourd_hui else aujourd_hui
+    if estimation.remise_le < aujourd_hui:  # présentée hier, saisie ce matin : le rappel part du vrai jour
+        maintenant = maintenant - (aujourd_hui - estimation.remise_le)
     estimation.save(update_fields=["remise_le", "preuves"])
     mandat = maison.mandats.order_by("-pk").first()
     if mandat is None:

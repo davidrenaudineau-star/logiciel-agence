@@ -49,6 +49,7 @@ class Utilisateur(AbstractUser):
         CLIENT = "client", "Client"
 
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.CLIENT)
+    telephone = models.CharField(max_length=30, blank=True)  # le numéro que le client appelle
     personne = models.OneToOneField(
         "Personne", null=True, blank=True, on_delete=models.SET_NULL, related_name="compte"
     )
@@ -80,12 +81,16 @@ class Personne(AvecResponsable):
     courriel_normalise = models.CharField(max_length=254, blank=True, db_index=True, editable=False)
     telephone_normalise = models.CharField(max_length=20, blank=True, db_index=True, editable=False)
     origine = models.CharField(max_length=40, blank=True)
+    telephone_2 = models.CharField(max_length=30, blank=True)
+    conjoint = models.CharField(max_length=120, blank=True)  # prénom et nom de la personne qui décide avec elle
+    situation = models.CharField(max_length=160, blank=True)  # locataire, propriétaire, bail jusqu'à…
+    adresse = models.CharField(max_length=250, blank=True)  # où lui écrire : pas forcément la maison à vendre
     cle_recherche = models.CharField(max_length=460, blank=True, editable=False)
 
     def save(self, *args, **kwargs):
         self.courriel_normalise = normaliser_courriel(self.courriel)
         self.telephone_normalise = normaliser_telephone(self.telephone)
-        self.cle_recherche = sans_accents(f"{self.prenom} {self.nom} {self.courriel}")
+        self.cle_recherche = sans_accents(f"{self.prenom} {self.nom} {self.courriel} {self.conjoint}")[:460]
         super().save(*args, **kwargs)
 
     @classmethod
@@ -193,6 +198,7 @@ class Estimation(AvecResponsable):
     points_faibles = models.TextField(blank=True)
     ecartees = models.ManyToManyField("VenteReelle", blank=True, related_name="+")  # comparables refusées par l'agent
     prix_espere = models.PositiveIntegerField(null=True, blank=True)  # ce que le vendeur a en tête, dit au rendez-vous
+    justification = models.TextField(blank=True)  # pourquoi ce prix : lu par le vendeur dans le dossier
     preuves = models.JSONField(default=dict, blank=True)  # ventes et repères figés le jour de la remise
 
 
@@ -211,6 +217,12 @@ class VenteReelle(models.Model):
     cle_commune = models.CharField(max_length=80, db_index=True, editable=False)
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
+    # « public » : fichier de l'État. « agence » : vente que l'agent connaît. « en_vente » : bien à vendre aujourd'hui,
+    # montré à part et jamais compté dans les repères (un prix affiché n'est pas un prix vendu).
+    source = models.CharField(max_length=10, default="public")
+    note = models.CharField(max_length=200, blank=True)
+    ajoutee_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name="+")
 
     class Meta:
         ordering = ["-date"]
@@ -423,6 +435,7 @@ class Financement(models.Model):
     piece_type = models.CharField(max_length=80, blank=True)
     piece_emetteur = models.CharField(max_length=120, blank=True)
     piece_date = models.DateField(null=True, blank=True)
+    apport = models.PositiveIntegerField(null=True, blank=True)
     verifie_par = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -449,6 +462,11 @@ class Visite(AvecResponsable):
     retour_saisi_le = models.DateTimeField(null=True, blank=True)
     interet = models.CharField(max_length=10, blank=True)  # fort, moyen, faible
     note_interne = models.TextField(blank=True)  # pour l'agence seulement, jamais montrée au vendeur
+    confirmee_le = models.DateTimeField(null=True, blank=True)  # le visiteur a confirmé sa venue
+    annulee_le = models.DateTimeField(null=True, blank=True)
+    motif_annulation = models.CharField(max_length=160, blank=True)
+    annulee_par = models.CharField(max_length=10, blank=True)  # visiteur, vendeur ou agence
+    avis_prix = models.CharField(max_length=10, blank=True)  # ce que le visiteur dit du prix : correct, cher, bas
 
 
 class CompteRendu(models.Model):

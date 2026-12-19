@@ -15,8 +15,23 @@
 </div>
 <div class="groupe">
 {% include "agence/_champ.html" with champ=formulaire.telephone sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.telephone_2 sans_mention=True %}
 {% include "agence/_champ.html" with champ=formulaire.courriel sans_mention=True %}
 </div>
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.conjoint sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.adresse sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.situation sans_mention=True %}
+</div>
+<h2 class="titre-de-groupe">S’il cherche à acheter</h2>
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.budget sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.financement sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.apport sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.justificatif sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.communes sans_mention=True %}
+</div>
+<p class="note">Le justificatif est vu, pas gardé : notez seulement ce que c’était. Laissez vide tant que vous ne l’avez pas eu sous les yeux.</p>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>
 {% endblock %}

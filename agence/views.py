@@ -12,13 +12,15 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import estimer
-from .models import CompteRendu, Demande, Echange, Maison, Tache, VenteReelle, Visite
+from .models import (CompteRendu, Demande, Echange, Financement, Maison, Recherche, Reglage, Tache, VenteReelle,
+                     Visite)
 from datetime import timedelta
 
 from .models import Personne
 from django.db.models import Q
 
 from .parcours import (a_lui, chercher, cocher_tache, corriger_compte_rendu, decocher_tache, demandes_sans_reponse,
+                       fin_du_mandat,
                        historique, liste_du_jour, noter_appel_abouti, noter_appel_sans_reponse, rattachement,
                        recevoir_demande, saisir_retour_de_visite, sources_du_compte_rendu, statut_parlant,
                        valider_compte_rendu)
@@ -133,14 +135,34 @@ def pas_joint(request, pk):
 def compte_rendu(request, pk):
     visibles = a_lui(CompteRendu.objects.select_related("mandat__maison"), request.user, "mandat__responsable")
     cr = get_object_or_404(visibles, pk=pk)
+    refus = ""
     if request.method == "POST":
         if request.POST.get("corriger"):
             corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
-        valider_compte_rendu(cr, request.user)
-        messages.success(request, "Compte rendu validé. L’envoi au vendeur n’est pas encore branché.")
-        return redirect("aujourd_hui")
+            # Demandes et vues ne sont pas encore relevées par le logiciel : l'agent met les vrais chiffres.
+            chiffres = dict(cr.chiffres or {})
+            for nom in ("demandes", "vues"):
+                if nom in request.POST:
+                    valeur = estimer.entier(request.POST[nom])
+                    if valeur is None:
+                        chiffres.pop(nom, None)
+                    else:
+                        chiffres[nom] = min(valeur, 999_999)
+            if chiffres != cr.chiffres:
+                chiffres["saisis"] = True
+                cr.chiffres = chiffres
+                cr.save(update_fields=["chiffres"])
+        # Une alerte ne bloque pas, mais elle ne se passe pas sans le dire : l'agent coche qu'il a vérifié.
+        if sources_du_compte_rendu(cr)["alertes"] and not request.POST.get("verifie"):
+            refus = "Des points restent à vérifier. Corrigez le texte, ou cochez « J’ai vérifié » pour valider."
+        else:
+            valider_compte_rendu(cr, request.user)
+            messages.success(request, "Compte rendu validé. L’envoi au vendeur n’est pas encore branché.")
+            return redirect("aujourd_hui")
+    chiffres = [(nom, valeur) for nom, valeur in (cr.chiffres or {}).items() if nom != "saisis"]
     return render(request, "agence/compte_rendu.html", {
-        "cr": cr, "onglet": "aujourd_hui", "sources": sources_du_compte_rendu(cr)})
+        "cr": cr, "onglet": "aujourd_hui", "sources": sources_du_compte_rendu(cr), "refus": refus,
+        "chiffres": chiffres})
 
 
 @reserve_a_l_agence
@@ -167,6 +189,8 @@ class NouvelleDemande(forms.Form):
         attrs={"autocomplete": "off", "autocapitalize": "words"}))
     telephone = forms.CharField(label="Téléphone", max_length=30, widget=forms.TextInput(
         attrs={"type": "tel", "inputmode": "tel", "autocomplete": "off"}))
+    courriel = forms.EmailField(label="Courriel", required=False, widget=forms.EmailInput(
+        attrs={"autocomplete": "off", "inputmode": "email"}))
     objet = forms.ChoiceField(label="Sa demande", choices=OBJETS, initial="estimation", widget=forms.RadioSelect)
     adresse = forms.CharField(label="Adresse de la maison", max_length=200, required=False)
     commune = forms.CharField(label="Commune", max_length=80, required=False)
@@ -207,7 +231,8 @@ def nouvelle_demande(request):
                                   cree_le__gte=timezone.now() - timedelta(minutes=2)).exists():
             return redirect("aujourd_hui")
         demande = recevoir_demande(
-            prenom=prenom, nom=nom.strip(), telephone=d["telephone"], canal=d["canal"], objet=d["objet"],
+            prenom=prenom, nom=nom.strip(), telephone=d["telephone"], courriel=d["courriel"], canal=d["canal"],
+            objet=d["objet"],
             texte=d["texte"], adresse=d["adresse"], commune=d["commune"], responsable=request.user,
             maison=d["maison"] if d["objet"] == "visite" else None,
         )
@@ -264,7 +289,8 @@ def retour_de_visite(request, pk):
         else:
             saisir_retour_de_visite(visite, request.user, request.POST["retour"], request.POST.get("interet", ""),
                                     note_interne=request.POST.get("note_interne", ""),
-                                    suite=request.POST.get("suite", ""), quand=_quand(request))
+                                    suite=request.POST.get("suite", ""), quand=_quand(request),
+                                    avis_prix=request.POST.get("avis_prix", ""))
             messages.success(request, "Retour de visite enregistré. Il nourrira le compte rendu du vendeur.")
             return redirect("aujourd_hui")
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
@@ -282,6 +308,7 @@ def dossiers(request):
         maisons = list(a_lui(Maison.objects.all(), request.user).order_by("-cree_le")[:50])
         for maison in maisons:
             maison.statut = statut_parlant(maison)
+            maison.prix_affiche = maison.mandats.order_by("-pk").values_list("prix", flat=True).first()
     else:
         personnes = a_lui(Personne.objects.all(), request.user)
         if vue == "vendeurs":
@@ -294,6 +321,7 @@ def dossiers(request):
     if resultats:
         for maison in resultats["maisons"]:
             maison.statut = statut_parlant(maison)
+            maison.prix_affiche = maison.mandats.order_by("-pk").values_list("prix", flat=True).first()
     for personne in list(personnes) + (resultats["personnes"] if resultats else []):
         personne.lien = rattachement(personne)
     return render(request, "agence/dossiers.html", {
@@ -314,10 +342,14 @@ def fiche_maison(request, pk):
     taches = list(_taches_de(request.user).filter(maison=maison, faite_le__isnull=True).order_by("pour_le"))
     for tache in taches:
         tache.en_retard = tache.pour_le < maintenant
+    echeance = fin_du_mandat(mandat)
     return render(request, "agence/maison.html", {
         "onglet": "dossiers", "maison": maison, "mandat": mandat, "contacts": list(contacts.values()),
         "taches": taches, "maintenant": maintenant, "statut": statut_parlant(maison),
         "estimation": estimer.resume(maison),
+        "echeance": echeance, "jours_restants": (echeance - timezone.localdate()).days if echeance else None,
+        "a_valider": a_lui(CompteRendu.objects.filter(valide_par__isnull=True, mandat__maison=maison),
+                           request.user, "mandat__responsable"),
         "a_venir": maison.visites.filter(creneau__gte=maintenant).prefetch_related("visiteurs").order_by("creneau"),
         "historique": historique(maison=maison)})
 
@@ -345,9 +377,13 @@ def estimation(request, pk):
             return redirect(reverse("estimation", args=[maison.pk]) + f"#vente-{vente.pk}")
         if action == "confirmer":
             try:
-                estimer.remettre(fiche, request.user)
-            except ValidationError as refus:
-                messages.error(request, refus.messages[0])
+                jour = None
+                if request.POST.get("jour"):
+                    from datetime import date
+                    jour = date.fromisoformat(request.POST["jour"])
+                estimer.remettre(fiche, request.user, jour=jour)
+            except (ValidationError, ValueError) as refus:
+                messages.error(request, refus.messages[0] if isinstance(refus, ValidationError) else "Date illisible.")
                 return redirect("estimation", maison.pk)
             messages.success(request, "Estimation remise. Le rappel du vendeur est programmé.")
             return redirect("fiche_maison", maison.pk)
@@ -358,7 +394,7 @@ def estimation(request, pk):
                 ("basse", "La fourchette basse"), ("haute", "La fourchette haute"), ("prix", "Le prix conseillé"),
                 ("espere", "Le prix espéré par le vendeur"))]
             estimer.enregistrer(fiche, request.POST.get("points_forts", ""), request.POST.get("points_faibles", ""),
-                                *montants)
+                                *montants, justification=request.POST.get("justification", ""))
             if action == "remettre":
                 estimer.verifier(fiche)
         except ValidationError as refus:
@@ -375,11 +411,11 @@ def estimation(request, pk):
     valeurs = {nom: request.POST.get(nom, "") if erreur else (estimer._milliers(v) if v else "")
                for nom, v in champs.items()}
     textes = {nom: request.POST.get(nom, "") if erreur else getattr(fiche, nom)
-              for nom in ("points_forts", "points_faibles")}
+              for nom in ("points_forts", "points_faibles", "justification")}
     return render(request, "agence/estimation.html", {
         "onglet": "dossiers", "maison": maison, "fiche": fiche, "erreur": erreur, "a_confirmer": a_confirmer,
         "trouvees": None if fiche.remise_le else estimer.comparables(maison, fiche), "valeurs": valeurs,
-        "textes": textes, "faute_prix": "prix conseillé" in erreur.lower(), "faute_fourchette": "fourchette" in erreur.lower(),
+        "textes": textes, "aujourd_hui": timezone.localdate().isoformat(), "faute_prix": "prix conseillé" in erreur.lower(), "faute_pourquoi": "dites pourquoi" in erreur, "faute_fourchette": "fourchette" in erreur.lower(),
         "taux": taux, "net": fiche.preuves.get("net") or estimer.net_vendeur(fiche.prix_conseille, taux),
         "vendeur": fiche.preuves.get("vendeur") or estimer.vendeur_de(maison),
         "precedentes": maison.estimations.filter(remise_le__isnull=False).exclude(pk=fiche.pk).order_by("-pk")})
@@ -404,7 +440,9 @@ def fiche_personne(request, pk):
         maisons.setdefault(visite.maison_id, (visite.maison, "Visitée"))
     return render(request, "agence/personne.html", {
         "onglet": "dossiers", "personne": personne, "taches": taches, "maisons": list(maisons.values()),
-        "maintenant": maintenant, "historique": historique(personne=personne),
+        "maintenant": maintenant, "historique": historique(personne=personne), "projet": projet_d_achat(personne),
+        "retours": a_lui(personne.visites.filter(creneau__lt=maintenant, retour_saisi_le__isnull=True,
+                                                 annulee_le__isnull=True), request.user).select_related("maison"),
         "role": "Propriétaire" if personne.proprietes.exists() else (
             "Acheteur" if personne.visites.exists() or personne.recherches.exists()
             or personne.demandes.filter(objet="visite").exists() else (
@@ -431,7 +469,8 @@ def nouvelle_tache(request):
     maison = a_lui(Maison.objects.all(), request.user).filter(pk=request.GET.get("maison") or 0).first()
     personne = a_lui(Personne.objects.all(), request.user).filter(pk=request.GET.get("personne") or 0).first()
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
-    formulaire = NouvelleTache(request.POST or None, initial={"quand": demain})
+    formulaire = NouvelleTache(request.POST or None, initial={
+        "quand": demain, "titre": request.GET.get("titre", "")[:120]})
     formulaire.fields["dossier"].queryset = a_lui(Maison.objects.all(), request.user)
     formulaire.fields["dossier"].label_from_instance = lambda m: m.lieu
     if request.method == "POST" and formulaire.is_valid():
@@ -449,28 +488,176 @@ def nouvelle_tache(request):
 
 
 class FichePersonne(forms.Form):
+    FINANCEMENTS = [("", "Pas encore dit")] + list(Financement.Type.choices)
+
     prenom = forms.CharField(label="Prénom", max_length=80, required=False)
     nom = forms.CharField(label="Nom", max_length=120)
     telephone = forms.CharField(label="Téléphone", max_length=30, required=False,
                                 widget=forms.TextInput(attrs={"type": "tel", "inputmode": "tel"}))
+    telephone_2 = forms.CharField(label="Second téléphone", max_length=30, required=False,
+                                  widget=forms.TextInput(attrs={"type": "tel", "inputmode": "tel"}))
     courriel = forms.EmailField(label="Courriel", required=False)
+    conjoint = forms.CharField(label="Décide avec", max_length=120, required=False,
+                               widget=forms.TextInput(attrs={"placeholder": "Conjoint, frère, sœur…"}))
+    adresse = forms.CharField(label="Adresse postale", max_length=250, required=False,
+                              widget=forms.Textarea(attrs={"rows": 2}))
+    situation = forms.CharField(label="Logement actuel", max_length=160, required=False,
+                                widget=forms.TextInput(attrs={"placeholder": "Locataire, propriétaire, bail jusqu’à…"}))
+    apport = forms.CharField(label="Apport", max_length=20, required=False,
+                             widget=forms.TextInput(attrs={"inputmode": "numeric"}))
+    justificatif = forms.CharField(
+        label="Justificatif vu", max_length=80, required=False,
+        widget=forms.TextInput(attrs={"placeholder": "Accord de banque, relevé"}))
+    budget = forms.CharField(label="Budget maximum", max_length=20, required=False,
+                             widget=forms.TextInput(attrs={"inputmode": "numeric"}))
+    financement = forms.ChoiceField(label="Financement annoncé", choices=FINANCEMENTS, required=False)
+    communes = forms.CharField(label="Communes recherchées", max_length=200, required=False)
+
+    def clean_budget(self):
+        try:
+            return estimer.montant(self.cleaned_data["budget"], "Le budget")
+        except ValidationError as refus:
+            raise forms.ValidationError(refus.messages[0])
+
+    def clean_apport(self):
+        valeur = self.cleaned_data["apport"].strip()
+        if valeur and estimer.entier(valeur) is None:
+            raise forms.ValidationError("L’apport s’écrit en euros, en chiffres : 300 000.")
+        return estimer.entier(valeur)
+
+    def clean(self):
+        donnees = super().clean()
+        if donnees.get("justificatif") and not donnees.get("financement"):
+            self.add_error("financement", "Indiquez d’abord le financement annoncé.")
+        return donnees
+
+
+def projet_d_achat(personne):
+    """Ce que l'acheteur a dit de son projet : budget, financement annoncé (déclaré, pas encore vérifié), communes."""
+    recherche = personne.recherches.order_by("-pk").first()
+    financement = personne.financements.order_by("-pk").first()
+    return {"recherche": recherche, "financement": financement,
+            "budget": recherche.budget_max if recherche else None,
+            "communes": recherche.communes if recherche else "",
+            "type": financement.type if financement else "",
+            "apport": financement.apport if financement else None,
+            "piece": financement.piece_type if financement and financement.verifie_le else "",
+            "verifie": bool(financement and financement.verifie_le)}
 
 
 @reserve_a_l_agence
 def modifier_personne(request, pk):
-    from .models import Personne
     personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
-    formulaire = FichePersonne(request.POST or None, initial={
-        "prenom": personne.prenom, "nom": personne.nom, "telephone": personne.telephone,
-        "courriel": personne.courriel})
+    projet = projet_d_achat(personne)
+    simples = ("prenom", "nom", "telephone", "telephone_2", "courriel", "conjoint", "adresse", "situation")
+    initial = {champ: getattr(personne, champ) for champ in simples}
+    initial.update(budget=estimer._milliers(projet["budget"]) if projet["budget"] else "",
+                   financement=projet["type"], communes=projet["communes"], justificatif=projet["piece"],
+                   apport=estimer._milliers(projet["apport"]) if projet["apport"] else "")
+    formulaire = FichePersonne(request.POST or None, initial=initial)
     if request.method == "POST" and formulaire.is_valid():
-        for champ, valeur in formulaire.cleaned_data.items():
-            setattr(personne, champ, valeur)
+        d = formulaire.cleaned_data
+        for champ in simples:
+            setattr(personne, champ, d[champ])
         personne.save()
+        if d["budget"] or d["communes"] or projet["recherche"]:
+            recherche = projet["recherche"] or Recherche(personne=personne, responsable=request.user)
+            recherche.budget_max, recherche.communes = d["budget"], d["communes"]
+            if d["financement"] and recherche.etat == Recherche.Etat.NOUVEAU:
+                recherche.etat = Recherche.Etat.DECLARE
+            recherche.save()
+        financement = projet["financement"]
+        if d["financement"] and d["financement"] != projet["type"]:
+            financement = Financement.objects.create(personne=personne, type=d["financement"])
+        if financement and d["financement"]:
+            financement.apport = d["apport"]
+            # Le justificatif est vu, pas gardé : on note ce que c'était, qui l'a vu et quand.
+            if d["justificatif"] and d["justificatif"] != financement.piece_type:
+                financement.piece_type, financement.piece_date = d["justificatif"], timezone.localdate()
+                financement.verifie_par, financement.verifie_le = request.user, timezone.now()
+            elif not d["justificatif"]:
+                financement.piece_type, financement.verifie_par, financement.verifie_le = "", None, None
+            financement.save()
         messages.success(request, "Fiche mise à jour.")
         return redirect("fiche_personne", personne.pk)
     return render(request, "agence/modifier_personne.html", {
         "formulaire": formulaire, "personne": personne, "onglet": "dossiers"})
+
+
+@reserve_a_l_agence
+def modifier_visite(request, pk):
+    """Une visite à venir : la confirmer, la déplacer ou l'annuler."""
+    from .parcours import modifier_visite as appliquer
+    visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user).filter(
+        annulee_le__isnull=True, retour_saisi_le__isnull=True), pk=pk)
+    erreur = ""
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        quand = _quand(request)
+        if action == "deplacer" and not quand:
+            erreur = "Indiquez le nouveau jour et la nouvelle heure."
+        elif appliquer(visite, request.user, action, quand, request.POST.get("motif", ""),
+                       par=request.POST.get("par", "")):
+            messages.success(request, {"confirmer": "Visite confirmée.", "deplacer": "Visite déplacée.",
+                                       "annuler": "Visite annulée. Elle reste dans l’historique de la maison."}[action])
+            return redirect("aujourd_hui")
+    return render(request, "agence/modifier_visite.html", {
+        "visite": visite, "erreur": erreur, "onglet": "aujourd_hui",
+        "vendeur": estimer.vendeur_de(visite.maison), "visiteur": visite.visiteurs.first(),
+        "creneau": timezone.localtime(visite.creneau).strftime("%Y-%m-%dT%H:%M")})
+
+
+@reserve_a_l_agence
+def reference(request, pk):
+    """Ajouter à l'estimation une vente que l'agent connaît, ou un bien à vendre en ce moment."""
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    erreur = ""
+    if request.method == "POST":
+        try:
+            jour = None
+            if request.POST.get("jour"):
+                from datetime import date
+                jour = date.fromisoformat(request.POST["jour"] + "-01")
+            estimer.ajouter_reference(
+                maison, request.user, request.POST.get("genre", ""), request.POST.get("voie", ""),
+                estimer.mesure(request.POST.get("surface")), estimer.montant(request.POST.get("prix"), "Le prix"),
+                estimer.mesure(request.POST.get("terrain")), jour, request.POST.get("note", ""))
+        except (ValidationError, ValueError) as refus:
+            erreur = refus.messages[0] if isinstance(refus, ValidationError) else "Le mois de la vente est mal écrit."
+        else:
+            messages.success(request, "Référence ajoutée à l’estimation.")
+            return redirect(reverse("estimation", args=[maison.pk]) + "#ventes")
+    return render(request, "agence/reference.html", {
+        "maison": maison, "erreur": erreur, "saisie": request.POST, "onglet": "dossiers",
+        "mois": timezone.localdate().strftime("%Y-%m")})
+
+
+@reserve_a_l_agence
+def dossier_estimation(request, pk):
+    """Le dossier à montrer au vendeur, puis à lui laisser : prix, preuves, ce que la visite a montré."""
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    fiche = maison.estimations.filter(remise_le__isnull=False).order_by("-pk").first()
+    brouillon = fiche is None
+    if brouillon:
+        fiche = estimer.estimation_de(maison, request.user)
+        preuves = estimer.figer(fiche)
+        taux = estimer.honoraires_de(maison)
+        preuves.update(taux=str(taux), net=estimer.net_vendeur(fiche.prix_conseille, taux),
+                       vendeur=str(estimer.vendeur_de(maison) or ""))
+    else:
+        preuves = fiche.preuves
+    taux = preuves.get("taux") or 5
+    agence = {cle: Reglage.valeur_de(f"agence_{cle}", "") for cle in ("nom", "siege", "carte", "telephone", "courriel")}
+    import re
+    agence["carte"] = re.sub(r"(?<=\d) (?=\d)", "\u00a0", agence["carte"])  # un numéro ne se coupe pas en bout de ligne
+    auteur = fiche.responsable or request.user
+    return render(request, "agence/dossier_estimation.html", {
+        "maison": maison, "fiche": fiche, "preuves": preuves, "brouillon": brouillon, "onglet": "dossiers",
+        "net_bas": estimer.net_vendeur(fiche.fourchette_basse, taux),
+        "net_haut": estimer.net_vendeur(fiche.fourchette_haute, taux),
+        "agence": agence, "sans_mentions": not (agence["nom"] and agence["siege"] and agence["carte"]),
+        "agent": auteur.get_full_name() or auteur.username,
+        "agent_telephone": auteur.telephone or agence["telephone"]})
 
 
 @reserve_a_l_agence

@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from agence.models import (CompteRendu, Echange, Estimation, Maison, Mandat, Personne, Proprietaire, Tache, Utilisateur,
+from agence.models import (CompteRendu, Echange, Estimation, Financement, Maison, Mandat, Personne, Proprietaire, Recherche, Reglage, Tache, Utilisateur,
                            VenteReelle, Visite)
 from agence import estimer
 from agence.parcours import cocher_tache, recevoir_demande
@@ -74,12 +74,17 @@ class Command(BaseCommand):
                 etat=Mandat.Etat.SIGNE, prix=prix, signe_le=maintenant - timedelta(days=jours))
             Echange.objects.create(personne=vendeur, maison=maisons[rang], auteur=agent,
                                    quand=maintenant - timedelta(days=jours + 9), suite="Rendez-vous fixé",
-                                   texte="Souhaite vendre avant la rentrée. Tient au prix, ouvert à la discussion.")
+                                   texte="Souhaite vendre avant l’été. Tient au prix, ouvert à la discussion.")
             Estimation.objects.create(
                 maison=maisons[rang], responsable=agent, prix_conseille=prix, fourchette_basse=prix - 45000,
                 fourchette_haute=prix + 30000, remise_le=(maintenant - timedelta(days=jours + 4)).date(),
                 points_forts="Jardin plat et arboré, pièce de vie traversante, quartier calme.",
-                points_faibles="Cuisine et salle d’eau à reprendre.")
+                points_faibles="Cuisine et salle d’eau à reprendre.",
+                justification="Le jardin plat et la pièce de vie traversante placent la maison en haut des ventes "
+                              "du secteur ; la cuisine à reprendre empêche d’aller au-delà.")
+            Echange.objects.create(personne=vendeur, maison=maisons[rang], auteur=agent, canal="estimation", texte="",
+                                   quand=maintenant - timedelta(days=jours + 4),
+                                   suite=f"{prix:,} € honoraires inclus".replace(",", "\u202f"))
 
         # La maison à estimer a son vendeur : sans lui, l'estimation ne peut pas être remise.
         futur = Personne.objects.create(prenom="Étienne", nom="Laugier", telephone="06 39 98 01 44", origine="site",
@@ -97,24 +102,43 @@ class Command(BaseCommand):
                     terrain_m2=terrain, prix=prix, pieces=max(4, surface // 30),
                     date=(maintenant - timedelta(days=30 * mois + 7 * rang)).date())
 
+        # Ce que le fichier public ne dit pas encore : une vente suivie par l'agence, deux maisons à vendre.
+        estimer.ajouter_reference(maisons[4], agent, "agence", "Chemin de la Tuilière", 200, 1210000, terrain=2900,
+                                  jour=(maintenant - timedelta(days=40)).date(),
+                                  note="Vendue en six semaines, sans négociation.")
+        estimer.ajouter_reference(maisons[4], agent, "compromis", "Chemin du Bau Rouge", 225, 1320000, terrain=3600,
+                                  jour=(maintenant - timedelta(days=12)).date(), note="Acte prévu en février.")
+        # Les mentions de l'agence, imprimées au pied du dossier d'estimation (fictives ici).
+        for cle, valeur in [("nom", "Agence de démonstration"), ("siege", "Siège : 1 cours de la Démonstration, 13100 Aix-en-Provence"),
+                            ("carte", "Carte professionnelle CPI 0000 0000 000 000 000 (fictive), CCI Aix-Marseille-Provence"),
+                            ("telephone", "04 39 98 01 00"), ("courriel", "bonjour@agence-demonstration.exemple")]:
+            Reglage.objects.update_or_create(cle=f"agence_{cle}", defaults={"valeur": valeur})
+        agent.telephone = "06 39 98 01 01"
+        agent.save(update_fields=["telephone"])
+        estimer.ajouter_reference(maisons[4], agent, "en_vente", "Chemin de la Sarriette", 215, 1390000, terrain=3300,
+                                  note="En vente depuis cinq mois, prix baissé une fois.")
+        estimer.ajouter_reference(maisons[4], agent, "en_vente", "Traverse du Cabanon", 190, 1195000, terrain=2400,
+                                  note="En vente depuis trois semaines chez un confrère.")
+
         lundi = (matin - timedelta(days=matin.weekday() + 7)).date()  # la semaine passée
         CompteRendu.objects.create(
             mandat=maisons[0].mandats.first(), semaine_du=lundi,
             chiffres={"visites": 2, "demandes": 7, "vues": 412},
             texte="Bonjour,\n\nDeux visites ont eu lieu cette semaine. Une famille a eu un coup de cœur pour le "
-                  "jardin et la pièce de vie. Une remarque est revenue : la cuisine demandera des travaux.\n\n"
+                  "jardin et la pièce de vie. Une remarque est revenue : la cuisine demandera des travaux, "
+                  "et ce second visiteur trouve le prix élevé.\n\n"
                   "Cette famille souhaite revenir avec un artisan la semaine prochaine. "
                   "Nous vous proposons de garder le prix actuel et de refaire le point après cette seconde visite.",
         )
         CompteRendu.objects.create(
             mandat=maisons[2].mandats.first(), semaine_du=lundi,
             chiffres={"visites": 1, "demandes": 4, "vues": 268},
-            texte="Bonjour,\n\nUne visite cette semaine, avec un couple qui cherche à Ventabren depuis six mois. "
-                  "Ils ont apprécié la vue et le calme. Leur financement est vérifié.\n\n"
-                  "Nous attendons leur retour d’ici mardi.",
+            texte="Bonjour,\n\nUne visite cette semaine, avec un acheteur qui cherche à Ventabren depuis six mois. "
+                  "Il a apprécié la vue et le calme. Son financement est vérifié.\n\n"
+                  "Nous attendons son retour d’ici mardi.",
         )
 
-        Tache.objects.create(titre="Relancer le diagnostiqueur", maison=maisons[3],
+        Tache.objects.create(titre="Relancer le diagnostiqueur", maison=maisons[2],
                              pour_le=matin - timedelta(days=1) + timedelta(hours=9), responsable=agent)
         recevoir_demande(prenom="Hélène", nom="Fabregat", telephone="06 39 98 01 12", canal="site",
                          objet="estimation", adresse="3 chemin de la Source", code_postal="13510",
@@ -134,7 +158,7 @@ class Command(BaseCommand):
 
         soir = matin.replace(hour=23, minute=30)
         for heures, minutes, titre, maison in [
-            (16, 0, "Envoyer les photos retouchées au vendeur", maisons[1]),
+            (16, 0, "Envoyer les photos retouchées au vendeur", maisons[2]),
             (18, 0, "Préparer l’estimation", maisons[4]),
         ]:
             Tache.objects.create(titre=titre, maison=maison, responsable=agent,
@@ -146,19 +170,27 @@ class Command(BaseCommand):
             Personne.objects.create(prenom="Claire", nom="Bellon", telephone="06 39 98 01 64", responsable=agent),
         ]
         visite = Visite.objects.create(
-            maison=maisons[1], responsable=agent,
+            maison=maisons[0], responsable=agent,
             creneau=min(max(matin.replace(hour=14, minute=30), maintenant + timedelta(minutes=45)), soir),
         )
         visite.visiteurs.set(visiteurs)
         # Visites de la semaine passée : deux retours saisis, un qui attend.
         lundi_passe = matin - timedelta(days=matin.weekday() + 7)
         famille = Personne.objects.create(prenom="Lucie", nom="Vidal", telephone="06 39 98 01 71", responsable=agent)
-        couple = Personne.objects.create(prenom="Marc", nom="Jourdan", telephone="06 39 98 01 78", responsable=agent)
+        couple = Personne.objects.create(
+            prenom="Marc", nom="Jourdan", telephone="06 39 98 01 78", telephone_2="06 39 98 01 79",
+            courriel="marc.jourdan@exemple.fr", conjoint="Élise Jourdan", adresse="12 rue Cardinale\n13100 Aix-en-Provence",
+            situation="Locataires, bail jusqu’en juin",
+            responsable=agent)
+        Recherche.objects.create(personne=couple, responsable=agent, etat=Recherche.Etat.DECLARE, budget_max=1200000,
+                                 communes="Ventabren, Éguilles, Aix ouest")
+        Financement.objects.create(personne=couple, type=Financement.Type.PRET, montant=700000, apport=500000)
         for jour, heure_, qui, interet, retour in [
             (1, 11, famille, "fort", "Coup de cœur pour le jardin et la pièce de vie. Reviendront avec un artisan."),
             (3, 15, couple, "moyen", "Aiment le quartier. La cuisine demandera des travaux."),
         ]:
             passee = Visite.objects.create(maison=maisons[0], responsable=agent, interet=interet, retour=retour,
+                                           avis_prix="correct" if interet == "fort" else "cher",
                                            note_interne="Budget à confirmer." if interet == "moyen" else "",
                                            creneau=lundi_passe + timedelta(days=jour, hours=heure_ - 8),
                                            retour_saisi_le=lundi_passe + timedelta(days=jour, hours=heure_ - 7))

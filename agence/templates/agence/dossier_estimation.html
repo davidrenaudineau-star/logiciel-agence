@@ -1,0 +1,72 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Dossier d’estimation · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre dossier{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<div class="dossier__outils">
+<a class="retour" href="{% url 'estimation' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Estimation</a>
+{% if not brouillon and not sans_mentions %}<button type="button" class="plus-discret js-imprimer">Enregistrer en PDF</button>{% endif %}
+</div>
+{% if brouillon %}<p class="alerte dossier__avis"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span>Brouillon, à ne pas remettre. {% if not fiche.prix_conseille %}Le prix reste à fixer. {% endif %}Le PDF s’ouvre quand l’estimation est remise.</span></p>
+{% elif sans_mentions %}<p class="alerte dossier__avis"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span>Le nom de l’agence et le numéro de carte professionnelle ne sont pas encore renseignés : le PDF s’ouvrira quand ils le seront.</span></p>{% endif %}
+
+<article class="dossier__page">
+{% if maison.photo %}<img class="dossier__photo" src="{% static maison.photo %}" alt="" width="350" height="220">{% endif %}
+<header class="dossier__tete">
+<p class="etiquette">{% if agence.nom %}<span>{{ agence.nom }}</span>{% endif %}<span>Dossier d’estimation</span></p>
+<h1>{{ maison.adresse }}</h1>
+<p class="guide guide--petit">{{ maison.commune }}{% if preuves.surface_m2 %} · {{ preuves.surface_m2 }}&nbsp;m²{% endif %}{% if preuves.terrain_m2 %} · terrain de {{ preuves.terrain_m2|milliers }}&nbsp;m²{% endif %}</p>
+<p class="dossier__pour">{% if preuves.vendeur %}Préparé pour <span class="insecable">{{ preuves.vendeur }}</span>{% endif %}{% if fiche.remise_le %}, le&nbsp;{{ fiche.remise_le|date:"j" }}&nbsp;{{ fiche.remise_le|date:"F"|lower }}&nbsp;{{ fiche.remise_le|date:"Y" }}{% endif %}{% if agent %}<br>par {{ agent }}{% endif %}</p>
+</header>
+
+{% if fiche.prix_conseille %}<section aria-labelledby="d-prix"><h2 id="d-prix">Notre avis de prix</h2>
+<div class="dossier__prix">
+<p class="dossier__montant">{{ fiche.prix_conseille|milliers }}&nbsp;€</p>
+<p>prix de mise en vente conseillé, honoraires&nbsp;inclus</p>
+</div>
+<div class="lecture">
+{% if fiche.justification %}<p><b>Pourquoi ce prix</b>{{ fiche.justification|linebreaksbr }}</p>{% endif %}
+{% if fiche.fourchette_basse %}<p><b>Fourchette de prix, honoraires inclus</b>De {{ fiche.fourchette_basse|milliers }} à {{ fiche.fourchette_haute|milliers }}&nbsp;€</p>{% endif %}
+{% if preuves.net %}<p><b>Si la maison se vend {{ fiche.prix_conseille|milliers }}&nbsp;€</b>Il vous reste {{ preuves.net|milliers }}&nbsp;€ une fois nos honoraires déduits ({{ preuves.taux|floatformat:"-2" }}&nbsp;% TTC du prix de vente).{% if net_bas and net_haut %} Aux deux bouts de la fourchette : {{ net_bas|milliers }}&nbsp;€ et {{ net_haut|milliers }}&nbsp;€.{% endif %} Restent à votre charge les diagnostics, le remboursement d’un prêt en cours et l’impôt éventuel sur la plus-value.</p>{% endif %}
+</div></section>{% endif %}
+
+{% if fiche.points_forts or fiche.points_faibles %}<section aria-labelledby="d-visite"><h2 id="d-visite">Ce que nous avons vu chez vous</h2>
+<div class="lecture">
+{% if fiche.points_forts %}<p><b>Ce qui fera la différence</b>{{ fiche.points_forts|linebreaksbr }}</p>{% endif %}
+{% if fiche.points_faibles %}<p><b>Ce que les acheteurs regarderont de près</b>{{ fiche.points_faibles|linebreaksbr }}</p>{% endif %}
+</div></section>{% endif %}
+
+{% if preuves.ventes %}<section aria-labelledby="d-ventes"><h2 id="d-ventes">Les ventes qui servent de repères</h2>
+<p class="guide guide--petit">{{ preuves.criteres }} {{ preuves.retenues }}&nbsp;vente{{ preuves.retenues|pluralize }} retenue{{ preuves.retenues|pluralize }}{% if preuves.ecartees %}, {{ preuves.ecartees }}&nbsp;écartée{{ preuves.ecartees|pluralize }} par votre conseiller{% endif %}.</p>
+{% if preuves.reperes %}<dl class="chiffres chiffres--ligne chiffres--egales">
+{% for repere in preuves.reperes %}<div><dt>{% if forloop.first %}Repère bas{% elif forloop.last %}Repère haut{% else %}Milieu{% endif %}</dt><dd>{{ repere.prix|milliers }} <small>€</small></dd><dd class="chiffres__sous">{{ repere.m2|milliers }}&nbsp;€/m²</dd></div>{% endfor %}
+</dl>
+<p class="note note--haut">Chaque vente est ramenée à votre surface{% if preuves.surface_m2 %} ({{ preuves.surface_m2 }}&nbsp;m²){% endif %}, à partir de son prix au mètre carré. Calculées ainsi, la moitié d’entre elles donnent entre {{ preuves.reperes.0.prix|milliers }} et {{ preuves.reperes.2.prix|milliers }}&nbsp;€.</p>{% endif %}
+<ul class="liste ventes ventes--lecture">{% for vente in preuves.ventes %}<li class="vente"><div class="vente__ligne vente__ligne--lecture">{% include "agence/_vente.html" with pour_le_vendeur=True %}</div></li>{% endfor %}</ul>
+</section>{% endif %}
+
+{% if preuves.en_vente %}<section aria-labelledby="d-concurrence"><h2 id="d-concurrence">Les maisons à vendre ou en cours de vente</h2>
+<ul class="liste ventes ventes--lecture">{% for vente in preuves.en_vente %}<li class="vente"><div class="vente__ligne vente__ligne--lecture">{% include "agence/_vente.html" with pour_le_vendeur=True %}</div></li>{% endfor %}</ul>
+<p class="note">Ce sont des prix demandés ou des ventes pas encore signées chez le notaire, pas des prix acquis. Ce sont aussi les maisons que les acheteurs compareront à la vôtre.</p>
+</section>{% endif %}
+
+<section aria-labelledby="d-suite"><h2 id="d-suite">Si vous nous confiez la vente</h2>
+<div class="lecture">
+<p><b>Le mandat</b>Un mandat exclusif de trois mois. Nos honoraires, à la charge du vendeur, sont de {{ preuves.taux|default:5|floatformat:"-2" }}&nbsp;% TTC du prix de vente, compris dans le prix affiché, et ne sont dus que si la maison se vend.</p>
+<p><b>Ce qu’ils couvrent</b>L’estimation, les photos, la diffusion de l’annonce, les visites, la vérification du financement des acheteurs et le suivi jusqu’à la signature chez le notaire.</p>
+</div></section>
+
+<section aria-labelledby="d-lire"><h2 id="d-lire">Comment lire ce dossier</h2>
+<div class="lecture">
+<p><b>D’où viennent les ventes</b>Du fichier public de l’État sur les ventes immobilières (« Demandes de valeurs foncières »), publié avec plusieurs mois de retard, complété par les ventes que l’agence a suivies. Les prix sont ceux des actes ; selon les ventes, ils comprennent ou non des honoraires d’agence. Les surfaces sont celles déclarées aux impôts.</p>
+<p><b>Ce que les chiffres ne disent pas</b>L’état, la vue, l’exposition, les travaux, l’accès. C’est pour cela que le prix conseillé vient de la visite, et non d’une moyenne.</p>
+<p><b>Ce que ce dossier est</b>Un avis de valeur donné par votre agence pour préparer une mise en vente{% if fiche.remise_le %}, établi le {{ fiche.remise_le|date:"j" }}&nbsp;{{ fiche.remise_le|date:"F"|lower }}&nbsp;{{ fiche.remise_le|date:"Y" }}{% endif %}. Le marché bouge : au&#8209;delà de trois mois, il est à revoir. Ce n’est pas une expertise immobilière.</p>
+</div></section>
+
+<footer class="dossier__pied">
+<p><b>{{ agent }}</b>{% if agent_telephone %}<br>{{ agent_telephone }}{% endif %}{% if agence.courriel %}<br>{{ agence.courriel }}{% endif %}</p>
+<p>{% if agence.nom %}{{ agence.nom }}{% else %}Nom de l’agence à renseigner{% endif %}{% if agence.siege %}<br>{{ agence.siege }}{% endif %}<br>{% if agence.carte %}{{ agence.carte }}{% else %}Carte professionnelle : numéro à renseigner{% endif %}</p>
+</footer>
+{% if brouillon %}<p class="dossier__filigrane" aria-hidden="true">Brouillon</p>{% endif %}
+</article>
+{% endblock %}

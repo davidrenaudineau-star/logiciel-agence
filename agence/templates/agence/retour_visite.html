@@ -19,6 +19,12 @@
 <label><input type="radio" name="interet" value="moyen" checked><span>Moyen</span></label>
 <label><input type="radio" name="interet" value="faible"><span>Faible</span></label>
 </div></fieldset>
+<fieldset class="choix"><legend>Leur avis sur le prix</legend>
+<div class="choix__options">
+<label><input type="radio" name="avis_prix" value="correct"><span>Correct</span></label>
+<label><input type="radio" name="avis_prix" value="cher"><span>Trop cher</span></label>
+<label><input type="radio" name="avis_prix" value="" checked><span>Pas dit</span></label>
+</div></fieldset>
 <div class="groupe">
 <p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce que le vendeur lira</span><i>sans leur nom</i></label>
 <textarea id="id_retour" name="retour" rows="4" placeholder="Ce qui a plu, ce qui a gêné">{{ visite.retour }}</textarea>

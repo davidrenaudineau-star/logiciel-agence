@@ -18,8 +18,11 @@
 <div class="lecture lecture--haut">
 <p><b>Présentée à</b>{{ vendeur }}</p>
 {% if fiche.fourchette_basse %}<p><b>Fourchette, honoraires inclus</b>De {{ fiche.fourchette_basse|milliers }} à {{ fiche.fourchette_haute|milliers }} €</p>{% endif %}
+{% if fiche.justification %}<p><b>Pourquoi ce prix</b>{{ fiche.justification|linebreaksbr }}</p>{% endif %}
 {% if fiche.prix_espere %}<p><b>Prix espéré par le vendeur</b>{{ fiche.prix_espere|milliers }} €</p>{% endif %}
 </div>
+<div class="groupe groupe--date"><p class="champ"><label for="id_jour"><span>Présentée le</span></label>
+<input type="date" id="id_jour" name="jour" value="{{ aujourd_hui }}" max="{{ aujourd_hui }}"></p></div>
 <p class="note">Une fois remise, cette estimation ne se modifie plus et ses ventes comparables sont figées. Pour changer le prix plus tard, vous en ouvrirez une nouvelle. Le rappel du vendeur se programme tout seul.</p>
 </div>
 <div class="actions actions--collees actions--deux">
@@ -40,6 +43,7 @@
 <div><dt>Net vendeur</dt><dd>{{ net|milliers }} <small>€</small></dd><dd class="chiffres__sous">honoraires de {{ taux|floatformat:"-2" }} % déduits</dd></div>
 </dl>
 <div class="lecture lecture--haut">
+{% if fiche.justification %}<p><b>Pourquoi ce prix</b>{{ fiche.justification|linebreaksbr }}</p>{% endif %}
 {% if fiche.fourchette_basse %}<p><b>Fourchette, honoraires inclus</b>De {{ fiche.fourchette_basse|milliers }} à {{ fiche.fourchette_haute|milliers }} €</p>{% endif %}
 {% if fiche.prix_espere %}<p><b>Prix espéré par le vendeur</b>{{ fiche.prix_espere|milliers }} €</p>{% endif %}
 {% if fiche.points_forts %}<p><b>Points forts</b>{{ fiche.points_forts|linebreaksbr }}</p>{% endif %}
@@ -57,6 +61,7 @@
 <p class="note">Source : ventes publiques de l’État (fichier DVF), telles qu’elles étaient connues le jour de la remise.</p>
 {% else %}<p class="vide">Aucune vente publique n’a été retenue : l’estimation repose sur la visite.</p>{% endif %}
 </section>
+<a class="bouton bouton--plein bouton--lien" href="{% url 'dossier_estimation' maison.pk %}">Ouvrir le dossier pour le vendeur</a>
 <form method="post" class="suite-estimation">{% csrf_token %}
 <p class="note">Pour réestimer plus tard ou corriger un prix, ouvrez-en une nouvelle. Celle-ci reste gardée, à sa date.</p>
 <button type="submit" name="action" value="nouvelle" class="bouton bouton--doux bouton--large">Ouvrir une nouvelle estimation</button>
@@ -73,7 +78,7 @@
 {% else %}<button type="submit" class="bouton bouton--doux bouton--large">Chercher les ventes comparables</button>{% endif %}
 </form>
 
-<section aria-labelledby="t-ventes" id="ventes"><h2 id="t-ventes">Ventes comparables</h2>
+<section aria-labelledby="t-ventes" id="ventes"><div class="section__tete"><h2 id="t-ventes">Ventes comparables</h2>{% if maison.commune %}<a class="plus-discret" href="{% url 'reference' maison.pk %}">+ Référence</a>{% endif %}</div>
 {% if not maison.surface_m2 %}<p class="vide">Indiquez la surface habitable : le logiciel cherchera les maisons semblables vendues dans la commune.</p>
 {% elif not trouvees.dans_la_commune %}<p class="vide">Aucune vente publique récente n’est enregistrée pour {{ maison.commune }}. L’estimation reposera sur votre visite.</p>
 {% elif not trouvees.ventes %}<p class="vide">Aucune maison de cette taille vendue à {{ maison.commune }} depuis {{ trouvees.depuis|mois_an }}. L’estimation reposera sur votre visite.</p>
@@ -84,11 +89,16 @@
 </dl>
 <p class="note note--haut">Des repères, pas un prix : la moitié de ces ventes se sont conclues entre le quart bas et le quart haut, rapportés à {{ maison.surface_m2 }} m². L’état, la vue et les travaux ne s’y lisent pas. Touchez une vente pour l’écarter du calcul.</p>
 {% else %}<p class="note note--haut">Moins de quatre ventes retenues : pas de repère calculé. Touchez une vente pour l’écarter ou la reprendre.</p>{% endif %}
-<ul class="liste ventes">{% for vente in trouvees.ventes %}{% include "agence/_vente_ligne.html" %}{% endfor %}</ul>
+<ul class="liste ventes">{% for vente in trouvees.ventes|slice:":5" %}{% include "agence/_vente_ligne.html" %}{% endfor %}</ul>
+{% if trouvees.ventes|length > 5 %}{% with reste=trouvees.ventes|length|add:"-5" %}<details class="ventes__suite"><summary>Voir {% if reste > 1 %}les {{ reste }} autres ventes{% else %}la dernière vente{% endif %}</summary>{% endwith %}
+<ul class="liste ventes">{% for vente in trouvees.ventes|slice:"5:" %}{% include "agence/_vente_ligne.html" %}{% endfor %}</ul></details>{% endif %}
 {% if trouvees.suite %}<details class="ventes__suite"><summary>Voir les {{ trouvees.suite|length }} ventes plus anciennes</summary>
 <ul class="liste ventes">{% for vente in trouvees.suite %}{% include "agence/_vente_ligne.html" %}{% endfor %}</ul></details>{% endif %}
-<p class="note">Source : ventes publiques de l’État (fichier DVF), publiées avec plusieurs mois de retard. Prix de l’acte, surfaces du fichier fiscal.</p>
+<p class="note">Source : ventes publiques de l’État (fichier DVF), publiées avec plusieurs mois de retard, et vos propres références. Prix de l’acte, surfaces du fichier fiscal.</p>
 {% endif %}
+{% if trouvees.en_vente %}<h2 class="titre-suite">À vendre ou sous compromis</h2>
+<ul class="liste ventes ventes--lecture">{% for vente in trouvees.en_vente %}<li class="vente"><div class="vente__ligne vente__ligne--lecture">{% include "agence/_vente.html" %}</div></li>{% endfor %}</ul>
+<p class="note">Rien n’est encore vendu : ces prix ne comptent pas dans les repères.</p>{% endif %}
 </section>
 
 <form method="post" class="saisie" novalidate>{% csrf_token %}
@@ -111,11 +121,13 @@
 <p class="champ"><label for="id_haute"><span>Fourchette haute</span><i>€</i></label>
 <input id="id_haute" name="haute" inputmode="numeric" value="{{ valeurs.haute }}"></p>
 </div>
-<div class="groupe groupe--prix{% if erreur and faute_prix %} groupe--faute{% endif %}">
+<div class="groupe groupe--prix{% if erreur and faute_prix or faute_pourquoi %} groupe--faute{% endif %}">
 <p class="champ"><label for="id_prix"><span>Prix conseillé</span><i>€, honoraires inclus</i></label>
 <input id="id_prix" name="prix" inputmode="numeric" value="{{ valeurs.prix }}"{% if erreur and faute_prix %} aria-invalid="true" autofocus{% endif %}></p>
+<p class="champ"><label for="id_justification"><span>Pourquoi ce prix</span><i>lu par le vendeur</i></label>
+<textarea id="id_justification" name="justification" rows="3" placeholder="Ce qui place la maison en haut, au milieu ou en bas des repères"{% if faute_pourquoi %} aria-invalid="true" autofocus{% endif %}>{{ textes.justification }}</textarea></p>
 </div>
-<p class="note">{% if net and not erreur %}Soit {{ net|milliers }} € net vendeur, honoraires de {{ taux|floatformat:"-2" }} % déduits. {% endif %}C’est vous qui fixez le prix. Le vendeur ne voit rien tant que l’estimation n’est pas remise.</p>
+<p class="note">{% if fiche.prix_conseille and not erreur %}<a class="lien" href="{% url 'dossier_estimation' maison.pk %}">Voir le dossier tel que le vendeur le lira</a>. {% endif %}{% if net and not erreur %}Soit {{ net|milliers }} € net vendeur, honoraires de {{ taux|floatformat:"-2" }} % déduits. {% endif %}C’est vous qui fixez le prix. Le vendeur ne voit rien tant que l’estimation n’est pas remise.</p>
 </section>
 <div class="actions actions--collees actions--deux">
 <button type="submit" name="action" value="enregistrer" class="bouton bouton--doux">Enregistrer</button>

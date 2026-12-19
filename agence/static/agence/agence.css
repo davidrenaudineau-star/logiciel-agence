@@ -131,7 +131,7 @@ section{margin-bottom:32px}
 .chiffres dd:has(small){font-size:22px}
 .lettre{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:22px 20px 8px;font:400 18px/28px var(--titre)}
 .lettre p{margin-bottom:14px}
-.lecture{display:flex;flex-direction:column;flex:1}
+.relecture{display:flex;flex-direction:column;flex:1}
 .bascule{position:absolute;opacity:0;pointer-events:none}
 .lettre--saisie{display:none;width:100%;min-height:340px;border:1.5px solid var(--action);padding:22px 20px;color:var(--encre);resize:none}
 .lettre--saisie:focus{outline:0;box-shadow:0 0 0 1px var(--action)}
@@ -324,3 +324,76 @@ a.bouton{text-decoration:none}
 .mesures .bouton--large{margin-top:12px}
 .suite-estimation .note{margin:0 0 12px}
 @media (max-width:359px){.vente__ligne--fixe .vente__prix{margin-left:0}.groupe--deux .champ{padding-left:10px;padding-right:10px}.groupe--deux .champ label span{font-size:12.5px}}
+
+/* Fiche personne, visite, références */
+.lecture--fiche{margin-bottom:28px}
+.lecture a{color:var(--action)}
+.choix--titre legend{font:500 20px/26px var(--titre);color:var(--encre);margin-bottom:10px}
+.carte__gestes--trois .geste{flex:1;padding-left:6px;padding-right:6px}
+.bloc-action{display:grid;gap:12px;margin-bottom:32px}
+.bloc-action h2{margin-bottom:0}
+.bouton--grave{background:var(--retard-fond);color:var(--retard)}
+.bloc-action .note{margin-top:0}
+.sous-titre{font:600 15px/20px var(--texte);color:#3F4963;margin:24px 0 8px}
+.vente__texte .vente__note{font-style:italic}
+.groupe--date{margin:0 0 14px}
+.bouton--lien{margin-bottom:14px}
+.lien{color:var(--action);font-weight:600}
+
+/* Dossier d'estimation : ce que le vendeur lit */
+.dossier__outils{display:flex;justify-content:space-between;align-items:center}
+.dossier__outils .retour{margin-bottom:0}
+.dossier__outils .plus-discret{background:none;border:0;cursor:pointer;margin:0}
+.alerte.dossier__outils{justify-content:flex-start;margin:8px 0 0}
+.dossier__page{margin-top:16px;padding-bottom:40px}
+.dossier__photo{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;border-radius:16px}
+.dossier__tete{margin:20px 0 32px}
+.dossier__tete h1{margin-top:4px}
+.dossier__tete .guide{margin:6px 0 0}
+.dossier__pour{margin-top:14px;color:var(--second);font-size:15px;line-height:22px}
+.dossier__prix{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:22px 16px 20px;text-align:center;margin-bottom:12px}
+.dossier__montant{font:500 40px/44px var(--titre);letter-spacing:-.01em}
+.dossier__prix p + p{margin-top:6px;color:var(--second);font-size:15px;line-height:21px}
+@page{margin:18mm 16mm 20mm;@bottom-center{content:counter(page) " / " counter(pages);font:400 9pt Figtree,sans-serif;color:#5B6479}}
+@media print{
+  .dossier__outils,.dossier__avis,.annonce{display:none!important}
+  body{background:#fff}
+  .dossier .page{max-width:150mm;margin:0 auto;padding:0}
+  .dossier__filigrane{display:block;position:fixed;top:56%;left:0;right:0;text-align:center;font:600 84px/1 var(--titre);color:rgba(154,79,15,.11);transform:rotate(-24deg)}
+  .vente,.lecture p,.dossier__prix,.dossier__pied{break-inside:avoid}
+  .dossier h2{break-after:avoid}
+  .dossier__photo{max-height:62mm}
+  .lecture{break-inside:avoid}
+  .ventes--lecture{box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  .dossier__pied{break-before:avoid}
+}
+
+/* Tour de relecture du 19 décembre : compte rendu, visite, fiche, dossier */
+.bascule:not(:checked) ~ .correction{display:none}
+.correction{margin-top:12px}
+.titre-de-groupe,.titre-suite{margin:28px 0 10px}
+.tete h1 + .guide--petit{margin-top:8px}
+.etat__terme{display:block;margin-top:8px}
+.etat__terme--proche{color:var(--retard);font-weight:600}
+.liste__texte .liste__etat{white-space:normal;color:#3F4963;font-size:14px;line-height:19px;margin-top:1px}
+.contact--noms{margin:12px 0 20px}
+.contact--noms .geste{justify-content:flex-start;padding:8px 14px;min-height:56px}
+.contact--noms .geste span{display:grid;text-align:left;font:400 13px/17px var(--texte);color:var(--second)}
+.contact--noms .geste b{font:600 15px/20px var(--texte);color:var(--action)}
+.bouton--second{min-height:48px;height:48px;font-size:15px}
+.dossier__avis{margin:8px 0 0}
+.dossier__avis .icone{flex:none}
+.dossier__tete h1,.dossier__prix p + p,.dossier__pied p{text-wrap:balance}
+.dossier__tete .etiquette span{display:block}
+.insecable{white-space:nowrap}
+.dossier__pied{margin-top:36px;padding-top:18px;border-top:1px solid var(--filet);display:grid;gap:12px;color:var(--second);font-size:15px;line-height:22px}
+.dossier__pied b{color:var(--encre);font-weight:600}
+@media screen{.dossier__filigrane{display:none}}
+.dossier section + section{margin-top:32px}
+@media (max-width:359px){.vente__ligne--lecture .vente__prix{margin-left:0}.actions--deux .bouton{padding:0 10px;font-size:15px}}
+.coche-simple{display:flex;align-items:center;gap:10px;margin-top:14px;min-height:44px;font:500 16px/22px var(--texte);cursor:pointer}
+.coche-simple input{width:22px;height:22px;accent-color:var(--action);flex:none}
+.liste--avant{margin-bottom:12px}
+@media (max-width:359px){.liste__texte span{white-space:normal}}
+.lecture b{text-wrap:balance}
+.relecture:has(.coche-simple input:not(:checked)) .actions .bouton{opacity:.45}
