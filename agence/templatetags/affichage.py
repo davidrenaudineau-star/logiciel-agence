@@ -54,3 +54,17 @@ def initiales(personne):
 def milliers(nombre):
     """685 000, avec des espaces insécables."""
     return f"{int(nombre):,}".replace(",", "\u202f")
+
+
+@register.filter
+def quand_passe(moment, maintenant):
+    """« de ce matin à 9 h », « d'hier », « de samedi »"""
+    m, n = _locale(moment), _locale(maintenant)
+    ecart = (n.date() - m.date()).days
+    if ecart <= 0:
+        return f"de {heure(m)}"
+    if ecart == 1:
+        return "d’hier"
+    if ecart < 7:
+        return f"de {JOURS[m.weekday()]}"
+    return f"du {m.day} {MOIS[m.month - 1]}"

@@ -407,6 +407,7 @@ class Visite(AvecResponsable):
     retour = models.TextField(blank=True)  # montré au vendeur sans le nom du visiteur
     retour_saisi_le = models.DateTimeField(null=True, blank=True)
     interet = models.CharField(max_length=10, blank=True)  # fort, moyen, faible
+    note_interne = models.TextField(blank=True)  # pour l'agence seulement, jamais montrée au vendeur
 
 
 class CompteRendu(models.Model):

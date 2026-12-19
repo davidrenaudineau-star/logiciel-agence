@@ -14,9 +14,12 @@ from .models import CompteRendu, Demande, Echange, Maison, Tache, Visite
 from datetime import timedelta
 
 from .models import Personne
-from .parcours import (a_lui, cocher_tache, corriger_compte_rendu, decocher_tache, demandes_sans_reponse,
-                       historique, liste_du_jour, noter_appel_abouti, noter_appel_sans_reponse, recevoir_demande,
-                       saisir_retour_de_visite, sources_du_compte_rendu, valider_compte_rendu, chercher)
+from django.db.models import Q
+
+from .parcours import (a_lui, chercher, cocher_tache, corriger_compte_rendu, decocher_tache, demandes_sans_reponse,
+                       historique, liste_du_jour, noter_appel_abouti, noter_appel_sans_reponse, rattachement,
+                       recevoir_demande, saisir_retour_de_visite, sources_du_compte_rendu, statut_parlant,
+                       valider_compte_rendu)
 from .templatetags.affichage import JOURS, heure
 
 
@@ -254,20 +257,46 @@ def retour_de_visite(request, pk):
     if request.method == "POST":
         if not request.POST.get("retour", "").strip():
             erreur = "Notez au moins une phrase : c’est ce que lira le vendeur."
+        elif request.POST.get("suite") in ("seconde_visite", "relance") and not _quand(request):
+            erreur = "Indiquez la date du rappel, ou choisissez « Pas de suite »."
         else:
-            saisir_retour_de_visite(visite, request.user, request.POST["retour"], request.POST.get("interet", ""))
+            saisir_retour_de_visite(visite, request.user, request.POST["retour"], request.POST.get("interet", ""),
+                                    note_interne=request.POST.get("note_interne", ""),
+                                    suite=request.POST.get("suite", ""), quand=_quand(request))
             messages.success(request, "Retour de visite enregistré. Il nourrira le compte rendu du vendeur.")
             return redirect("aujourd_hui")
-    return render(request, "agence/retour_visite.html", {"visite": visite, "erreur": erreur, "onglet": "aujourd_hui"})
+    demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    return render(request, "agence/retour_visite.html", {
+        "visite": visite, "erreur": erreur, "onglet": "aujourd_hui", "propose": demain.strftime("%Y-%m-%dT%H:%M")})
 
 
 @reserve_a_l_agence
 def dossiers(request):
     texte = request.GET.get("q", "")
-    maisons = a_lui(Maison.objects.all(), request.user).prefetch_related("mandats").order_by("-cree_le")[:50]
+    from .models import Personne
+    vue = request.GET.get("vue", "maisons")
+    maisons, personnes = [], []
+    if vue == "maisons":
+        maisons = list(a_lui(Maison.objects.all(), request.user).order_by("-cree_le")[:50])
+        for maison in maisons:
+            maison.statut = statut_parlant(maison)
+    else:
+        personnes = a_lui(Personne.objects.all(), request.user)
+        if vue == "vendeurs":
+            personnes = personnes.filter(Q(proprietes__isnull=False) | Q(demandes__objet="estimation"))
+        else:
+            personnes = personnes.filter(Q(visites__isnull=False) | Q(recherches__isnull=False)
+                                         | Q(demandes__objet="visite"))
+        personnes = list(personnes.distinct().order_by("nom", "prenom")[:100])
+    resultats = chercher(request.user, texte) if texte.strip() else None
+    if resultats:
+        for maison in resultats["maisons"]:
+            maison.statut = statut_parlant(maison)
+    for personne in list(personnes) + (resultats["personnes"] if resultats else []):
+        personne.lien = rattachement(personne)
     return render(request, "agence/dossiers.html", {
-        "onglet": "dossiers", "q": texte, "resultats": chercher(request.user, texte) if texte.strip() else None,
-        "maisons": maisons, "sans_reponse": demandes_sans_reponse(request.user).count()})
+        "onglet": "dossiers", "q": texte, "resultats": resultats, "vue": vue, "maisons": maisons,
+        "personnes": personnes})
 
 
 @reserve_a_l_agence
@@ -285,7 +314,7 @@ def fiche_maison(request, pk):
         tache.en_retard = tache.pour_le < maintenant
     return render(request, "agence/maison.html", {
         "onglet": "dossiers", "maison": maison, "mandat": mandat, "contacts": list(contacts.values()),
-        "taches": taches, "maintenant": maintenant,
+        "taches": taches, "maintenant": maintenant, "statut": statut_parlant(maison),
         "a_venir": maison.visites.filter(creneau__gte=maintenant).prefetch_related("visiteurs").order_by("creneau"),
         "historique": historique(maison=maison)})
 
@@ -311,7 +340,9 @@ def fiche_personne(request, pk):
         "onglet": "dossiers", "personne": personne, "taches": taches, "maisons": list(maisons.values()),
         "maintenant": maintenant, "historique": historique(personne=personne),
         "role": "Propriétaire" if personne.proprietes.exists() else (
-            "Acheteur" if personne.visites.exists() or personne.recherches.exists() else "Contact")})
+            "Acheteur" if personne.visites.exists() or personne.recherches.exists()
+            or personne.demandes.filter(objet="visite").exists() else (
+                "Vendeur" if personne.demandes.filter(objet="estimation").exists() else "Contact"))})
 
 
 def models_q(personne):
@@ -320,7 +351,10 @@ def models_q(personne):
 
 
 class NouvelleTache(forms.Form):
-    titre = forms.CharField(label="À faire", max_length=200)
+    titre = forms.CharField(label="À faire", max_length=200, widget=forms.TextInput(
+        attrs={"placeholder": "Rappeler le notaire, envoyer le diagnostic…", "autocomplete": "off"}))
+    dossier = forms.ModelChoiceField(label="Dossier", queryset=Maison.objects.none(), required=False,
+                                     empty_label="Aucun")
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
         attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"), input_formats=["%Y-%m-%dT%H:%M"])
 
@@ -332,7 +366,10 @@ def nouvelle_tache(request):
     personne = a_lui(Personne.objects.all(), request.user).filter(pk=request.GET.get("personne") or 0).first()
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
     formulaire = NouvelleTache(request.POST or None, initial={"quand": demain})
+    formulaire.fields["dossier"].queryset = a_lui(Maison.objects.all(), request.user)
+    formulaire.fields["dossier"].label_from_instance = lambda m: m.lieu
     if request.method == "POST" and formulaire.is_valid():
+        maison = maison or formulaire.cleaned_data["dossier"]
         Tache.objects.create(titre=formulaire.cleaned_data["titre"], pour_le=formulaire.cleaned_data["quand"],
                              maison=maison, personne=personne, responsable=request.user)
         messages.success(request, "Tâche ajoutée.")
@@ -343,3 +380,46 @@ def nouvelle_tache(request):
         return redirect("aujourd_hui")
     return render(request, "agence/nouvelle_tache.html", {
         "formulaire": formulaire, "maison": maison, "personne": personne, "onglet": "aujourd_hui"})
+
+
+class FichePersonne(forms.Form):
+    prenom = forms.CharField(label="Prénom", max_length=80, required=False)
+    nom = forms.CharField(label="Nom", max_length=120)
+    telephone = forms.CharField(label="Téléphone", max_length=30, required=False,
+                                widget=forms.TextInput(attrs={"type": "tel", "inputmode": "tel"}))
+    courriel = forms.EmailField(label="Courriel", required=False)
+
+
+@reserve_a_l_agence
+def modifier_personne(request, pk):
+    from .models import Personne
+    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
+    formulaire = FichePersonne(request.POST or None, initial={
+        "prenom": personne.prenom, "nom": personne.nom, "telephone": personne.telephone,
+        "courriel": personne.courriel})
+    if request.method == "POST" and formulaire.is_valid():
+        for champ, valeur in formulaire.cleaned_data.items():
+            setattr(personne, champ, valeur)
+        personne.save()
+        messages.success(request, "Fiche mise à jour.")
+        return redirect("fiche_personne", personne.pk)
+    return render(request, "agence/modifier_personne.html", {
+        "formulaire": formulaire, "personne": personne, "onglet": "dossiers"})
+
+
+@reserve_a_l_agence
+def noter(request, pk):
+    """Une note libre sur une personne : un appel passé depuis la fiche, une information apprise ailleurs."""
+    from .models import Personne
+    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
+    erreur = ""
+    if request.method == "POST":
+        texte = request.POST.get("note", "").strip()
+        if not texte:
+            erreur = "Écrivez au moins une phrase."
+        else:
+            Echange.objects.create(personne=personne, auteur=request.user, texte=texte,
+                                   canal="téléphone" if request.POST.get("genre") == "appel" else "note")
+            messages.success(request, "Note ajoutée à l’historique.")
+            return redirect("fiche_personne", personne.pk)
+    return render(request, "agence/noter.html", {"personne": personne, "erreur": erreur, "onglet": "dossiers"})

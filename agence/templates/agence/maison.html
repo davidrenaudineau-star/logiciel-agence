@@ -7,10 +7,10 @@
 <div><p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
 <h1>{{ maison.adresse }}</h1></div>
 </header>
-{% if mandat %}<p class="etat"><span class="pastille pastille--etat">{{ mandat.get_etat_display }}</span>{% if mandat.numero %} Mandat n° {{ mandat.numero }}{% endif %}{% if mandat.exclusif %} · exclusif{% endif %}</p>{% endif %}
-<dl class="chiffres">
-<div><dt>Surface</dt><dd>{% if maison.surface_m2 %}{{ maison.surface_m2 }} <small>m²</small>{% else %}–{% endif %}</dd></div>
-<div><dt>Terrain</dt><dd>{% if maison.terrain_m2 %}{{ maison.terrain_m2 }} <small>m²</small>{% else %}–{% endif %}</dd></div>
+{% if statut %}<p class="etat"><span class="pastille pastille--etat">{{ statut }}</span>{% if mandat.numero %}Mandat n° {{ mandat.numero }}{% endif %}{% if mandat.signe_le %}{% if mandat.numero %} · {% endif %}signé le {{ mandat.signe_le|date:'j' }} {{ mandat.signe_le|date:'F'|lower }}{% endif %}</p>{% endif %}
+<dl class="chiffres chiffres--ligne">
+<div><dt>Surface</dt><dd>{% if maison.surface_m2 %}{{ maison.surface_m2|milliers }} <small>m²</small>{% else %}–{% endif %}</dd></div>
+<div><dt>Terrain</dt><dd>{% if maison.terrain_m2 %}{{ maison.terrain_m2|milliers }} <small>m²</small>{% else %}–{% endif %}</dd></div>
 <div><dt>Prix</dt><dd>{% if mandat.prix %}{{ mandat.prix|milliers }} <small>€</small>{% else %}–{% endif %}</dd></div>
 </dl>
 

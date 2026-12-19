@@ -141,6 +141,10 @@ def noter_appel_sans_reponse(tache, auteur, maintenant=None):
     tache.essais += 1
     tache.pour_le = ajouter_heures_ouvrees(maintenant, delai)
     tache.save(update_fields=["essais", "pour_le"])
+    if tache.contact:
+        # La tentative reste dans l'historique : « vous ne m'avez jamais rappelé » doit pouvoir se vérifier.
+        Echange.objects.create(personne=tache.contact, maison=tache.maison, auteur=auteur, quand=maintenant,
+                               suite="Pas de réponse")
     Journal.objects.create(auteur=auteur, par_ia=False, action="appel sans réponse", objet=f"Tâche {tache.pk}",
                            detail=f"{tache.titre} (essai {tache.essais})")
     return tache
@@ -174,7 +178,8 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
     echange = Echange.objects.create(personne=personne, maison=tache.maison, auteur=auteur, quand=maintenant,
                                      texte=note.strip(), suite=SUITES.get(suite, ""))
     if suite == "rendez_vous" and quand:
-        Tache.objects.create(titre=f"Rendez-vous avec {personne}", pour_le=quand, maison=tache.maison,
+        objet = "d’estimation " if tache.demande_id and tache.demande.objet == "estimation" else ""
+        Tache.objects.create(titre=f"Rendez-vous {objet}avec {personne}", pour_le=quand, maison=tache.maison,
                              personne=personne, genre="rendez_vous", responsable=tache.responsable or auteur)
         mandat = tache.maison.mandats.order_by("-pk").first() if tache.maison_id else None
         if mandat and mandat.etat == Mandat.Etat.DEMANDE:
@@ -188,12 +193,23 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
 
 
 @transaction.atomic
-def saisir_retour_de_visite(visite, auteur, retour, interet="", maintenant=None):
-    """Le retour du visiteur, saisi juste après. Le vendeur le lira sans le nom du visiteur."""
+def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="", suite="", quand=None,
+                            maintenant=None):
+    """Le retour du visiteur, saisi juste après.
+
+    Deux textes : ce que le vendeur lira (sans le nom du visiteur), et la note de l'agent, qui reste à l'agence.
+    La suite (seconde visite, à rappeler) crée le rappel.
+    """
     visite.retour = retour.strip()
+    visite.note_interne = note_interne.strip()
     visite.interet = interet
     visite.retour_saisi_le = maintenant or timezone.now()
-    visite.save(update_fields=["retour", "interet", "retour_saisi_le"])
+    visite.save(update_fields=["retour", "note_interne", "interet", "retour_saisi_le"])
+    visiteur = visite.visiteurs.first()
+    if visiteur and quand and suite in ("seconde_visite", "relance"):
+        titre = f"Rappeler {visiteur}" + (" pour une seconde visite" if suite == "seconde_visite" else "")
+        Tache.objects.create(titre=titre, pour_le=quand, maison=visite.maison, personne=visiteur, genre="appel",
+                             responsable=visite.responsable or auteur)
     Journal.objects.create(auteur=auteur, par_ia=False, action="retour de visite saisi",
                            objet=f"Visite {visite.pk}", detail=str(visite.maison))
     return visite
@@ -232,15 +248,23 @@ def historique(personne=None, maison=None):
         lignes.append({"quand": d.recue_le, "genre": "demande", "titre": f"Demande : {d.objet}",
                        "detail": f"{qui}reçue par {d.canal}", "texte": d.texte})
     for e in echanges.select_related("personne"):
-        qui = "" if personne is not None else f" avec {e.personne}"
-        lignes.append({"quand": e.quand, "genre": "appel", "titre": f"Appel{qui}", "detail": e.suite, "texte": e.texte})
+        qui = "" if personne is not None else f" · {e.personne}"
+        titre = "Note" if e.canal == "note" else ("Appel sans réponse" if e.suite == "Pas de réponse" else "Appel")
+        detail = "" if e.suite == "Pas de réponse" else e.suite
+        lignes.append({"quand": e.quand, "genre": "appel", "titre": f"{titre}{qui}", "detail": detail,
+                       "texte": e.texte})
+    faites = Tache.objects.filter(faite_le__isnull=False, genre="")
+    faites = faites.filter(personne=personne) if personne is not None else faites.filter(maison=maison)
+    for t in faites:
+        lignes.append({"quand": t.faite_le, "genre": "tache", "titre": f"Fait : {t.titre}", "detail": "", "texte": ""})
     for v in visites.select_related("maison").prefetch_related("visiteurs"):
         if personne is not None:
             titre = f"Visite : {v.maison.lieu}"
         else:
             titre = "Visite avec " + " et ".join(str(p) for p in v.visiteurs.all())
         detail = {"fort": "Intérêt fort", "moyen": "Intérêt moyen", "faible": "Intérêt faible"}.get(v.interet, "")
-        lignes.append({"quand": v.creneau, "genre": "visite", "titre": titre, "detail": detail, "texte": v.retour})
+        lignes.append({"quand": v.creneau, "genre": "visite", "titre": titre, "detail": detail, "texte": v.retour,
+                       "note": v.note_interne})
     if maison is not None:
         for cr in CompteRendu.objects.filter(mandat__maison=maison, valide_le__isnull=False):
             lignes.append({"quand": cr.valide_le, "genre": "compte_rendu", "titre": "Compte rendu validé",
@@ -253,9 +277,55 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
     from datetime import timedelta
     mandat = compte_rendu.mandat
     debut = compte_rendu.semaine_du
-    retours = Visite.objects.filter(maison=mandat.maison, creneau__date__gte=debut,
-                                    creneau__date__lt=debut + timedelta(days=7)).exclude(retour="")
+    visites = Visite.objects.filter(maison=mandat.maison, creneau__date__gte=debut,
+                                    creneau__date__lt=debut + timedelta(days=7))
+    retours = visites.exclude(retour="")
+    annoncees = compte_rendu.chiffres.get("visites") if isinstance(compte_rendu.chiffres, dict) else None
+    ecart = ""
+    if isinstance(annoncees, int) and annoncees != visites.count():
+        ecart = (f"Le compte rendu annonce {annoncees} visite{'s' if annoncees > 1 else ''}, "
+                 f"{visites.count()} {'sont enregistrées' if visites.count() > 1 else 'est enregistrée'} cette semaine.")
     jours = None
     if mandat.signe_le:
         jours = ((maintenant or timezone.now()) - mandat.signe_le).days
-    return {"prix": mandat.prix, "jours": jours, "retours": list(retours.order_by("creneau"))}
+    return {"prix": mandat.prix, "jours": jours, "retours": list(retours.order_by("creneau")), "ecart": ecart}
+
+
+def statut_parlant(maison, maintenant=None):
+    """En une ligne, où en est une maison : la prochaine chose à faire, sinon l'état de son mandat."""
+    from .templatetags.affichage import JOURS, MOIS
+    prochaine = maison.taches.filter(faite_le__isnull=True).order_by("pour_le").first()
+    action = ""
+    if prochaine and prochaine.genre == "appel":
+        action = "À rappeler"
+    elif prochaine and prochaine.genre == "rendez_vous":
+        jour = timezone.localtime(prochaine.pour_le)
+        action = f"Rendez-vous {JOURS[jour.weekday()]} {jour.day} {MOIS[jour.month - 1]}"
+    mandat = maison.mandats.order_by("-pk").first()
+    if mandat is None:
+        return action
+    if mandat.etat == Mandat.Etat.DEMANDE:
+        return action or "Estimation demandée"
+    if mandat.etat == Mandat.Etat.SIGNE:
+        etat = "Mandat exclusif signé" if mandat.exclusif else "Mandat signé"
+    else:
+        etat = mandat.get_etat_display()
+    return f"{etat} · {action[0].lower()}{action[1:]}" if action else etat
+
+
+def rattachement(personne):
+    """En une ligne, ce qui relie une personne à l'agence : sa maison, ou la maison qu'elle a visitée ou demandée."""
+    from .templatetags.affichage import JOURS
+    propriete = personne.proprietes.select_related("maison").first()
+    if propriete:
+        return propriete.maison.adresse
+    visite = personne.visites.select_related("maison").order_by("-creneau").first()
+    if visite:
+        jour = JOURS[timezone.localtime(visite.creneau).weekday()]
+        interet = f", intérêt {visite.interet}" if visite.interet else ""
+        return f"Visite de {jour}{interet} · {visite.maison.adresse}"
+    demande = personne.demandes.select_related("maison").filter(maison__isnull=False).order_by("-recue_le").first()
+    if demande:
+        debut = "Souhaite visiter" if demande.objet == "visite" else "Estimation demandée"
+        return f"{debut} · {demande.maison.adresse}"
+    return personne.telephone or personne.courriel

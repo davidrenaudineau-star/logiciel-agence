@@ -6,6 +6,7 @@
 <span class="tete__photo vignette--lettres" aria-hidden="true">{{ personne|initiales }}</span>
 <div><p class="etiquette">{{ role }}</p>
 <h1>{{ personne }}</h1></div>
+<a class="plus-discret tete__geste" href="{% url 'modifier_personne' personne.pk %}">Modifier</a>
 </header>
 {% if personne.telephone or personne.courriel %}<div class="contact">
 {% if personne.telephone %}<a class="geste geste--appel" href="tel:{{ personne.telephone_normalise|default:personne.telephone }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>{{ personne.telephone }}</a>{% endif %}
@@ -24,7 +25,7 @@
 {% else %}<p class="vide">Rien à faire avec cette personne.</p>{% endif %}
 </section>
 
-<section aria-labelledby="t-histo"><h2 id="t-histo">Historique</h2>
+<section aria-labelledby="t-histo"><div class="section__tete"><h2 id="t-histo">Historique</h2><a class="plus-discret" href="{% url 'noter' personne.pk %}">+ Note</a></div>
 {% include "agence/_historique.html" %}
 </section>
 {% endblock %}

@@ -12,6 +12,7 @@
 <div class="groupe">
 {% include "agence/_champ.html" with champ=formulaire.titre %}
 {% include "agence/_champ.html" with champ=formulaire.quand %}
+{% if not maison and not personne %}{% include "agence/_champ.html" with champ=formulaire.dossier %}{% endif %}
 </div>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter la tâche</button></div>
 </form>

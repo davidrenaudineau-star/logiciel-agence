@@ -1,4 +1,4 @@
 <li><a href="{% url 'fiche_maison' maison.pk %}">
 {% include "agence/_vignette.html" with personne=None %}
-<span class="liste__texte"><b>{{ maison.adresse }}</b><span>{{ maison.commune }}{% with mandat=maison.mandats.all.0 %}{% if mandat %} · {{ mandat.get_etat_display }}{% endif %}{% endwith %}</span></span>
+<span class="liste__texte"><b>{{ maison.adresse }}</b><span>{% if maison.statut %}{{ maison.statut }} · {% endif %}{{ maison.commune }}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>

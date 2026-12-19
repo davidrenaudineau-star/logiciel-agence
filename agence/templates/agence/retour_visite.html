@@ -8,10 +8,10 @@
 <p class="etiquette">Visite du {{ visite.creneau|jour_long }}, {{ visite.creneau|heure }}</p>
 <h1>Retour de visite</h1>
 </header>
-<div class="maison">
-{% if visite.maison.photo %}<img src="{% static visite.maison.photo %}" alt="" width="72" height="72">{% endif %}
-<p><b>{{ visite.maison.adresse }}</b><br>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</p>
-</div>
+<ul class="liste liste--fixe"><li><div>
+{% include "agence/_vignette.html" with maison=visite.maison %}
+<span class="liste__texte"><b>{{ visite.maison.adresse }}</b><span>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</span></span>
+</div></li></ul>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>Leur intérêt</legend>
 <div class="choix__options">
@@ -20,11 +20,22 @@
 <label><input type="radio" name="interet" value="faible"><span>Faible</span></label>
 </div></fieldset>
 <div class="groupe">
-<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce qu’ils ont dit</span><i>dictée possible</i></label>
-<textarea id="id_retour" name="retour" rows="5" placeholder="Ce qui a plu, ce qui a gêné, la suite envisagée">{{ visite.retour }}</textarea>
+<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce que le vendeur lira</span><i>sans leur nom</i></label>
+<textarea id="id_retour" name="retour" rows="4" placeholder="Ce qui a plu, ce qui a gêné">{{ visite.retour }}</textarea>
 {% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
+<p class="champ"><label for="id_note_interne"><span>Note pour l’agence</span><i>jamais montrée</i></label>
+<textarea id="id_note_interne" name="note_interne" rows="3" placeholder="Budget, qui décide, ce que vous en pensez">{{ visite.note_interne }}</textarea></p>
 </div>
-<p class="note">Le vendeur lira ce retour dans son suivi, sans le nom des visiteurs.</p>
+<fieldset class="choix"><legend>La suite</legend>
+<div class="choix__options choix__options--pile">
+<label><input type="radio" name="suite" value="seconde_visite"><span>Seconde visite à organiser</span></label>
+<label><input type="radio" name="suite" value="relance" checked><span>À rappeler</span></label>
+<label><input type="radio" name="suite" value="sans_suite"><span>Pas de suite</span></label>
+</div></fieldset>
+<div class="groupe pour-date">
+<p class="champ"><label for="id_quand"><span>Rappel le</span></label>
+<input type="datetime-local" id="id_quand" name="quand" value="{{ propose }}"></p>
+</div>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer le retour</button></div>
 </form>
 {% endblock %}

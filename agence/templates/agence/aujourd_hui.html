@@ -36,7 +36,7 @@
 <ul class="liste">
 {% for visite in liste.retours_a_saisir %}<li><a href="{% url 'retour_de_visite' visite.pk %}">
 {% include "agence/_vignette.html" with maison=visite.maison %}
-<span class="liste__texte"><b>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</b><span>{{ visite.maison.adresse }} · {{ visite.creneau|depuis:maintenant|cut:"depuis " }}</span></span>
+<span class="liste__texte"><b>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</b><span class="une-ligne">Visite {{ visite.creneau|quand_passe:maintenant }} · {{ visite.maison.adresse }}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}
 </ul>
 </section>

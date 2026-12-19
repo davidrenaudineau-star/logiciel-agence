@@ -307,6 +307,56 @@ class FichesEtRecherche(Base):
         self.assertEqual(Demande.objects.get(objet="visite").maison, self.maison)
         self.assertEqual(Maison.objects.count(), 1)
 
+    def test_dossiers_par_vendeurs_et_acheteurs_avec_statut_parlant(self):
+        self.assertContains(self.client.get(reverse("dossiers")), "À rappeler")
+        self.assertContains(self.client.get(reverse("dossiers"), {"vue": "vendeurs"}), "Anne Durand")
+        self.assertNotContains(self.client.get(reverse("dossiers"), {"vue": "acheteurs"}), "Anne Durand")
+        recevoir_demande(nom="Martin", prenom="Paul", telephone="06 39 98 00 07", canal="téléphone", objet="visite",
+                         maison=self.maison, responsable=self.titulaire)
+        acheteurs = self.client.get(reverse("dossiers"), {"vue": "acheteurs"})
+        self.assertContains(acheteurs, "Paul Martin")
+        self.assertContains(acheteurs, "Souhaite visiter · 12 chemin des Oliviers")
+        self.assertContains(self.client.get(reverse("fiche_personne", args=[self.personne.pk])), "Vendeur")
+        Mandat.objects.filter(maison=self.maison).update(etat=Mandat.Etat.SIGNE)
+        self.assertContains(self.client.get(reverse("dossiers")), "Mandat exclusif signé · à rappeler")
+        self.assertNotContains(acheteurs, "Anne Durand")
+
+    def test_modifier_une_personne_et_la_retrouver(self):
+        adresse = reverse("modifier_personne", args=[self.personne.pk])
+        self.assertContains(self.client.get(adresse), "Durand")
+        reponse = self.client.post(adresse, {"prenom": "Anne", "nom": "Durand-Élie", "telephone": "06 39 98 00 02",
+                                             "courriel": "anne@exemple.fr"}, follow=True)
+        self.assertContains(reponse, "Anne Durand-Élie")
+        self.assertContains(self.client.get(reverse("dossiers"), {"q": "elie"}), "Durand-Élie")
+        self.assertContains(self.client.post(adresse, {"prenom": "Anne", "nom": ""}), "obligatoire")
+
+    def test_note_libre_dans_l_historique(self):
+        adresse = reverse("noter", args=[self.personne.pk])
+        self.assertContains(self.client.post(adresse, {"note": " "}), "au moins une phrase")
+        reponse = self.client.post(adresse, {"note": "Vend pour se rapprocher de ses enfants"}, follow=True)
+        self.assertContains(reponse, "Vend pour se rapprocher de ses enfants")
+        self.assertEqual(Echange.objects.get(canal="note").auteur, self.titulaire)
+
+    def test_un_negociateur_ne_modifie_ni_ne_note_la_fiche_d_un_autre(self):
+        self.client.force_login(self.nego)
+        for nom in ("modifier_personne", "noter"):
+            self.assertEqual(self.client.post(reverse(nom, args=[self.personne.pk]), {"note": "x", "nom": "x"}).status_code, 404)
+        self.assertEqual(Echange.objects.count(), 0)
+
+    def test_pas_joint_et_tache_faite_se_lisent_dans_l_historique(self):
+        rappel = Tache.objects.get(demande=self.demande)
+        self.client.post(reverse("pas_joint", args=[rappel.pk]))
+        self.assertContains(self.client.get(reverse("fiche_personne", args=[self.personne.pk])), "Appel sans réponse")
+        autre = Tache.objects.create(titre="Envoyer le plan cadastral", pour_le=timezone.now(), maison=self.maison,
+                                     responsable=self.titulaire)
+        self.client.post(reverse("tache_faite", args=[autre.pk]))
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "Envoyer le plan cadastral")
+
+    def test_tache_a_la_main_avec_dossier_choisi(self):
+        self.client.post(reverse("nouvelle_tache"), {"titre": "Relancer le notaire", "quand": "2027-01-12T09:00",
+                                                     "dossier": self.maison.pk})
+        self.assertEqual(Tache.objects.get(titre="Relancer le notaire").maison, self.maison)
+
 
 class RetourDeVisite(Base):
     def test_saisir_le_retour_puis_le_retrouver_dans_les_sources(self):
@@ -329,6 +379,33 @@ class RetourDeVisite(Base):
         self.assertContains(reponse, "Ont aimé le jardin")
         self.assertContains(reponse, "850\u202f000")
         self.assertContains(self.client.get(reverse("fiche_maison", args=[maison.pk])), "Intérêt fort")
+
+    def test_note_interne_cachee_au_vendeur_et_suite_qui_cree_le_rappel(self):
+        maison = Maison.objects.create(adresse="1 rue Essai", code_postal="13100", commune="Aix")
+        mandat = Mandat.objects.create(maison=maison, prix=850000)
+        visiteur = Personne.objects.create(nom="Vidal", prenom="Lucie")
+        hier = timezone.now() - timedelta(days=1)
+        visite = Visite.objects.create(maison=maison, creneau=hier)
+        visite.visiteurs.add(visiteur)
+        self.client.force_login(self.titulaire)
+        self.client.post(reverse("retour_de_visite", args=[visite.pk]), {
+            "retour": "Ont aimé le jardin", "interet": "fort", "note_interne": "Budget serré, prêt non vu",
+            "suite": "seconde_visite", "quand": "2027-01-12T09:00"})
+        self.assertContains(self.client.post(reverse("retour_de_visite", args=[visite.pk]), {
+            "retour": "Ont aimé", "suite": "relance", "quand": ""}), "date du rappel")
+        rappel = Tache.objects.get(personne=visiteur)
+        self.assertEqual((rappel.genre, rappel.maison), ("appel", maison))
+        self.assertIn("seconde visite", rappel.titre)
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[maison.pk])), "Budget serré")
+        cr = CompteRendu.objects.create(mandat=mandat, semaine_du=timezone.localdate(hier), texte="Bonjour",
+                                        chiffres={"visites": 3})
+        reponse = self.client.get(reverse("compte_rendu", args=[cr.pk]))
+        self.assertNotContains(reponse, "Budget serré")
+        self.assertContains(reponse, "Le compte rendu annonce 3 visites, 1 est enregistrée")
+        self.assertContains(reponse, "(intérêt fort)")
+        cr.chiffres = {"visites": 1}
+        cr.save()
+        self.assertNotContains(self.client.get(reverse("compte_rendu", args=[cr.pk])), "À vérifier avant de valider")
 
 
 class Affichage(TestCase):

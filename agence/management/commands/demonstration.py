@@ -58,10 +58,10 @@ class Command(BaseCommand):
         lundi = (matin - timedelta(days=matin.weekday() + 7)).date()  # la semaine passée
         CompteRendu.objects.create(
             mandat=maisons[0].mandats.first(), semaine_du=lundi,
-            chiffres={"visites": 3, "demandes": 7, "vues": 412},
-            texte="Bonjour,\n\nTrois visites ont eu lieu cette semaine. Deux familles ont beaucoup aimé le jardin "
-                  "et la pièce de vie. Une remarque revient : la cuisine demandera des travaux.\n\n"
-                  "Une des deux familles souhaite revenir avec un artisan la semaine prochaine. "
+            chiffres={"visites": 2, "demandes": 7, "vues": 412},
+            texte="Bonjour,\n\nDeux visites ont eu lieu cette semaine. Une famille a eu un coup de cœur pour le "
+                  "jardin et la pièce de vie. Une remarque est revenue : la cuisine demandera des travaux.\n\n"
+                  "Cette famille souhaite revenir avec un artisan la semaine prochaine. "
                   "Nous vous proposons de garder le prix actuel et de refaire le point après cette seconde visite.",
         )
         CompteRendu.objects.create(
@@ -79,7 +79,7 @@ class Command(BaseCommand):
                          texte="Maison de famille, souhaite vendre avant l’été. Joignable le matin.",
                          commune="Éguilles", responsable=agent, recue_le=maintenant - timedelta(hours=5))
         recevoir_demande(prenom="Julien", nom="Mercadier", telephone="06 39 98 01 27", canal="application",
-                         objet="visite", responsable=agent, recue_le=maintenant - timedelta(minutes=20))
+                         objet="visite", maison=maisons[2], responsable=agent, recue_le=maintenant - timedelta(minutes=20))
         ancienne = recevoir_demande(prenom="Sophie", nom="Roumanille", telephone="06 39 98 01 44", canal="Instagram",
                                     objet="question", responsable=agent, recue_le=maintenant - timedelta(days=2))
         cocher_tache(ancienne.taches.first(), agent, maintenant - timedelta(days=2) + timedelta(hours=1))
@@ -110,6 +110,7 @@ class Command(BaseCommand):
             (3, 15, couple, "moyen", "Aiment le quartier. La cuisine demandera des travaux."),
         ]:
             passee = Visite.objects.create(maison=maisons[0], responsable=agent, interet=interet, retour=retour,
+                                           note_interne="Budget à confirmer." if interet == "moyen" else "",
                                            creneau=lundi_passe + timedelta(days=jour, hours=heure_ - 8),
                                            retour_saisi_le=lundi_passe + timedelta(days=jour, hours=heure_ - 7))
             passee.visiteurs.set([qui])

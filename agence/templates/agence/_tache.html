@@ -3,7 +3,7 @@
 <div class="carte__texte">
 {% if retard %}<p class="pastille pastille--retard">{{ tache.pour_le|depuis:maintenant|capfirst }}</p>{% else %}<p class="carte__heure">{% if tache.genre == "appel" %}Avant {% endif %}{{ tache.pour_le|heure }}</p>{% endif %}
 {% if contact %}
-<p class="carte__titre"><a href="{% url 'fiche_personne' contact.pk %}">{% if tache.genre == "appel" %}Rappeler {{ contact }}{% else %}{{ tache.titre }}{% endif %}</a></p>
+<p class="carte__titre"><a href="{% url 'fiche_personne' contact.pk %}">{% if tache.demande %}Rappeler {{ contact }}{% else %}{{ tache.titre }}{% endif %}</a></p>
 <p class="carte__detail">{% if tache.demande %}{{ tache.demande.objet|capfirst }}{% if tache.maison %} · {% endif %}{% endif %}{% if tache.maison %}{{ tache.maison.lieu }}{% endif %}{% if tache.essais %} · déjà {{ tache.essais }} appel{{ tache.essais|pluralize }} sans réponse{% endif %}</p>
 {% if tache.demande.texte %}<p class="carte__note">« {{ tache.demande.texte }} »</p>{% endif %}
 {% else %}

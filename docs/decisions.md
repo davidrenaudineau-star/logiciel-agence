@@ -58,3 +58,12 @@ dépendre d'aucun hébergeur.
 - Corriger un compte rendu : la lettre est remplacée par un champ au même endroit ; la correction n'est prise en compte que si elle a été demandée.
 - Les champs de saisie vont par groupes ; le bouton principal d'une page de saisie est collé en bas de l'écran.
 - Apostrophes et espaces typographiques dans tous les textes affichés.
+
+## 17. Fiches, historique et recherche (19 décembre 2026)
+
+- Rubrique Dossiers : recherche par nom, numéro ou adresse (clé de recherche sans accents, enregistrée sur la fiche), trois vues : maisons, vendeurs, acheteurs. Chaque ligne dit où en est le dossier (état du mandat, puis prochaine action).
+- Une fiche par maison et par personne, avec ce qui reste à faire et un historique unique : demandes, appels (aboutis ou non), notes, tâches faites, visites, comptes rendus validés.
+- « Joint » ouvre un écran : ce qui s'est dit, la suite (rendez-vous, rappel, sans suite). Un rendez-vous fixé fait passer le mandat de « demande » à « rendez-vous ».
+- Retour de visite en deux textes : ce que le vendeur lira (sans le nom des visiteurs) et la note de l'agence, jamais montrée. La suite crée le rappel.
+- Compte rendu au vendeur : ses sources sont affichées (prix, jours de vente, retours et intérêt de chaque visite) ; une alerte apparaît quand le nombre de visites annoncé diffère des visites enregistrées. Reste à faire : origine des chiffres « demandes » et « vues », contrôle du ton par rapport aux retours.
+- Reste noté par le professionnel du métier : échéance du mandat sur la fiche, second téléphone, conjoint, adresse, budget et financement de l'acheteur, courriel à la saisie d'une demande, confirmer ou déplacer une visite depuis sa carte.

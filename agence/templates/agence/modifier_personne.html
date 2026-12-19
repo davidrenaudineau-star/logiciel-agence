@@ -1,0 +1,22 @@
+{% extends "agence/base.html" %}
+{% block titre %}Modifier{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_personne' personne.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ personne }}</a>
+<header class="tete">
+<p class="etiquette">Fiche</p>
+<h1>Modifier</h1>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.prenom sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.nom %}
+</div>
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.telephone sans_mention=True %}
+{% include "agence/_champ.html" with champ=formulaire.courriel sans_mention=True %}
+</div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "agence/base.html" %}
+{% block titre %}Note{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_personne' personne.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ personne }}</a>
+<header class="tete">
+<p class="etiquette">{{ personne }}</p>
+<h1>Nouvelle note</h1>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<fieldset class="choix"><legend>C’était</legend>
+<div class="choix__options choix__options--deux">
+<label><input type="radio" name="genre" value="appel" checked><span>Un appel</span></label>
+<label><input type="radio" name="genre" value="note"><span>Une simple note</span></label>
+</div></fieldset>
+<div class="groupe">
+<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_note"><span>À retenir</span><i>dictée possible</i></label>
+<textarea id="id_note" name="note" rows="5" placeholder="Ce qui s’est dit, ce qu’il faut savoir la prochaine fois"></textarea>
+{% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
+</div>
+<p class="note">Cette note reste à l’agence. Elle n’est jamais montrée au client.</p>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter à l’historique</button></div>
+</form>
+{% endblock %}

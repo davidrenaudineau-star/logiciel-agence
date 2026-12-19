@@ -23,11 +23,12 @@
 <input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule">
 <article class="lettre">{{ cr.texte|linebreaks }}</article>
 <textarea class="lettre lettre--saisie" id="id_texte" name="texte" rows="12" aria-label="Votre version du compte rendu">{{ cr.texte }}</textarea>
-<details class="sources"><summary>Sur quoi s’appuie ce texte</summary>
+{% if sources.ecart %}<p class="alerte"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span>À vérifier avant de valider : {{ sources.ecart }}</span></p>{% endif %}
+<details class="sources"{% if sources.ecart %} open{% endif %}><summary>Sur quoi s’appuie ce texte</summary>
 <ul>
 <li>Prix du mandat : {% if sources.prix %}{{ sources.prix|milliers }} €{% else %}pas encore fixé{% endif %}</li>
 {% if sources.jours != None %}<li>En vente depuis {{ sources.jours }} jour{{ sources.jours|pluralize }}</li>{% endif %}
-{% for visite in sources.retours %}<li>Visite du {{ visite.creneau|jour_long }} : « {{ visite.retour }} »</li>{% empty %}<li>Aucun retour de visite saisi cette semaine</li>{% endfor %}
+{% for visite in sources.retours %}<li>Visite du {{ visite.creneau|jour_long }}{% if visite.interet %} (intérêt {{ visite.interet }}){% endif %} : « {{ visite.retour }} »</li>{% empty %}<li>Aucun retour de visite saisi cette semaine</li>{% endfor %}
 </ul></details>
 {% if cr.ecrit_par_ia %}<p class="note">Texte rédigé par l’IA à partir des visites et des chiffres de la semaine. Rien ne part au vendeur sans votre validation.</p>{% endif %}
 <label for="id_corriger" class="bouton bouton--doux bascule__bouton"><span>Corriger le texte</span><span>Annuler la correction</span></label>
