@@ -1,17 +1,20 @@
-{% extends "agence/base.html" %}
+{% extends "agence/base.html" %}{% load static %}
 {% block titre %}Connexion{% endblock %}
-{% block classe %}sans-barre{% endblock %}
+{% block classe %}sans-barre accueil{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<header class="tete tete--seule">
+<header class="tete">
+<img class="accueil__photo" src="{% static 'agence/demo/accueil.jpg' %}" alt="" width="350" height="160">
 <p class="etiquette">Espace agence</p>
 <h1>Bonjour</h1>
 <p class="guide">Connectez-vous pour voir votre journée.</p>
 </header>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if form.errors %}<p class="erreur erreur--bloc">Identifiant ou mot de passe incorrect.</p>{% endif %}
+<div class="groupe">
 <p class="champ"><label for="id_username">Identifiant</label>{{ form.username }}</p>
 <p class="champ"><label for="id_password">Mot de passe</label>{{ form.password }}</p>
+</div>
 <input type="hidden" name="next" value="{{ next }}">
 <div class="actions"><button type="submit" class="bouton bouton--plein">Se connecter</button></div>
 </form>

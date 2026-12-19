@@ -1,4 +1,4 @@
-"""Remplit une base d'essai avec de faux dossiers, pour regarder les écrans. Jamais sur les données réelles."""
+"""Remplit une base d’essai avec de faux dossiers, pour regarder les écrans. Jamais sur les données réelles."""
 
 from datetime import timedelta
 
@@ -20,13 +20,13 @@ MAISONS = [
 
 
 class Command(BaseCommand):
-    help = "Crée de faux dossiers pour regarder les écrans (base d'essai seulement)."
+    help = "Crée de faux dossiers pour regarder les écrans (base d’essai seulement)."
 
     def handle(self, *args, **options):
         if settings.EN_REEL:
-            raise CommandError("Refusé : cette commande ne s'utilise jamais sur les données réelles.")
+            raise CommandError("Refusé : cette commande ne s’utilise jamais sur les données réelles.")
         if Maison.objects.exists():
-            raise CommandError("La base contient déjà des dossiers : rien n'a été ajouté.")
+            raise CommandError("La base contient déjà des dossiers : rien n’a été ajouté.")
 
         maintenant = timezone.now()
         matin = timezone.localtime(maintenant).replace(hour=8, minute=0, second=0, microsecond=0)
@@ -55,14 +55,14 @@ class Command(BaseCommand):
             chiffres={"visites": 1, "demandes": 4, "vues": 268},
             texte="Bonjour,\n\nUne visite cette semaine, avec un couple qui cherche à Ventabren depuis six mois. "
                   "Ils ont apprécié la vue et le calme. Leur financement est vérifié.\n\n"
-                  "Nous attendons leur retour d'ici mardi.",
+                  "Nous attendons leur retour d’ici mardi.",
         )
 
         Tache.objects.create(titre="Relancer le diagnostiqueur", maison=maisons[3],
                              pour_le=matin - timedelta(days=1) + timedelta(hours=9), responsable=agent)
         recevoir_demande(prenom="Hélène", nom="Fabregat", telephone="06 39 98 01 12", canal="site",
                          objet="estimation", adresse="3 chemin de la Source", code_postal="13510",
-                         texte="Maison de famille, souhaite vendre avant l'été. Joignable le matin.",
+                         texte="Maison de famille, souhaite vendre avant l’été. Joignable le matin.",
                          commune="Éguilles", responsable=agent, recue_le=maintenant - timedelta(hours=5))
         recevoir_demande(prenom="Julien", nom="Mercadier", telephone="06 39 98 01 27", canal="application",
                          objet="visite", responsable=agent, recue_le=maintenant - timedelta(minutes=20))
@@ -73,7 +73,7 @@ class Command(BaseCommand):
         soir = matin.replace(hour=23, minute=30)
         for heures, minutes, titre, maison in [
             (16, 0, "Envoyer les photos retouchées au vendeur", maisons[1]),
-            (18, 0, "Préparer le dossier d'estimation", maisons[4]),
+            (18, 0, "Préparer le dossier d’estimation", maisons[4]),
         ]:
             Tache.objects.create(titre=titre, maison=maison, responsable=agent,
                                  pour_le=min(max(matin.replace(hour=heures, minute=minutes),
@@ -87,6 +87,6 @@ class Command(BaseCommand):
             creneau=min(max(matin.replace(hour=14, minute=30), maintenant + timedelta(minutes=45)), soir),
         )
         visite.visiteurs.set(visiteurs)
-        Tache.objects.create(titre="Rendez-vous d'estimation chez Mme Fabregat", responsable=agent,
+        Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent,
                              pour_le=matin + timedelta(days=1, hours=2))
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

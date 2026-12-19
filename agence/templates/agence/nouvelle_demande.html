@@ -3,25 +3,27 @@
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd'hui</a>
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
 <header class="tete">
-<p class="etiquette">Moins d'une minute</p>
+<p class="etiquette">Moins d’une minute</p>
 <h1>Nouvelle demande</h1>
 </header>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
-{% for champ in formulaire %}
-{% if champ.name == "objet" %}
-<fieldset class="choix"><legend>{{ champ.label }}</legend>
-<div class="choix__options">{% for option in champ %}<label>{{ option.tag }}<span>{{ option.choice_label }}</span></label>{% endfor %}</div>
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.nom %}
+{% include "agence/_champ.html" with champ=formulaire.telephone %}
+</div>
+<fieldset class="choix"><legend>{{ formulaire.objet.label }}</legend>
+<div class="choix__options">{% for option in formulaire.objet %}<label>{{ option.tag }}<span>{{ option.choice_label }}</span></label>{% endfor %}</div>
 </fieldset>
-{% else %}
-<p class="champ{% if champ.errors %} champ--erreur{% endif %}{% if champ.name == 'adresse' or champ.name == 'commune' %} pour-estimation{% endif %}">
-<label for="{{ champ.id_for_label }}">{{ champ.label }}{% if not champ.field.required %} <i>facultatif</i>{% endif %}</label>
-{{ champ }}
-{% for erreur in champ.errors %}<span class="erreur">{{ erreur }}</span>{% endfor %}
-</p>
-{% endif %}
-{% endfor %}
-<div class="actions"><button type="submit" class="bouton bouton--plein">Enregistrer la demande</button></div>
+<div class="groupe pour-estimation">
+{% include "agence/_champ.html" with champ=formulaire.adresse %}
+{% include "agence/_champ.html" with champ=formulaire.commune %}
+</div>
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.texte %}
+{% include "agence/_champ.html" with champ=formulaire.canal %}
+</div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer la demande</button></div>
 </form>
 {% endblock %}

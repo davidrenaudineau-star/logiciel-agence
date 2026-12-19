@@ -1,12 +1,13 @@
 // Deux petits gestes, et l'écran marche aussi sans eux.
 
 // 1. Cocher : le cercle se remplit, la carte s'efface, puis la tâche est enregistrée.
-document.querySelectorAll(".cocher").forEach(function (formulaire) {
+document.querySelectorAll(".js-cocher").forEach(function (formulaire) {
   formulaire.addEventListener("submit", function (evenement) {
     if (formulaire.dataset.parti) return;
     evenement.preventDefault();
     formulaire.dataset.parti = "1";
     formulaire.querySelector("button").classList.add("fait");
+    if (!formulaire.closest(".carte")) { formulaire.submit(); return; }
     var carte = formulaire.closest(".carte");
     setTimeout(function () { carte.classList.add("part"); }, 250);
     setTimeout(function () { formulaire.submit(); }, 450);

@@ -20,7 +20,7 @@ from .templatetags.affichage import JOURS, heure
 
 
 def sante(request):
-    """Page de contrôle : répond « ok » si l'application tourne et si la base répond."""
+    """Page de contrôle : répond « ok » si l’application tourne et si la base répond."""
     try:
         with connection.cursor() as curseur:
             curseur.execute("SELECT 1")
@@ -30,7 +30,7 @@ def sante(request):
 
 
 def reserve_a_l_agence(vue):
-    """L'espace agence : il faut être connecté, et être de l'agence. Un client n'y entre jamais."""
+    """L’espace agence : il faut être connecté, et être de l’agence. Un client n’y entre jamais."""
 
     @wraps(vue)
     @login_required
@@ -43,7 +43,7 @@ def reserve_a_l_agence(vue):
 
 
 def _taches_de(utilisateur):
-    """Un négociateur ne touche qu'à ses tâches et à celles qui ne sont à personne ; le titulaire les voit toutes."""
+    """Un négociateur ne touche qu’à ses tâches et à celles qui ne sont à personne ; le titulaire les voit toutes."""
     return a_lui(Tache.objects.select_related("demande__personne", "maison"), utilisateur)
 
 
@@ -52,18 +52,21 @@ def _accord(nombre, singulier, pluriel):
 
 
 def phrase_du_jour(liste):
-    """La phrase qui résume la journée, en haut de l'écran."""
+    """La phrase qui résume la journée, en haut de l’écran."""
     urgent = []
     if liste["a_valider"]:
         urgent.append(_accord(len(liste["a_valider"]), "compte rendu à valider", "comptes rendus à valider"))
     if liste["en_retard"]:
         urgent.append(_accord(len(liste["en_retard"]), "tâche en retard", "tâches en retard"))
+    rappels = sum(1 for tache in liste["aujourd_hui"] if tache.demande_id)
+    if rappels:
+        urgent.append(_accord(rappels, "rappel à passer", "rappels à passer"))
     prevu = len(liste["aujourd_hui"]) + len(liste["visites"])
     if urgent:
         return ", ".join(urgent) + "."
     if prevu:
-        return "Rien d'urgent. " + _accord(prevu, "chose prévue", "choses prévues") + " aujourd'hui."
-    return "Rien à faire pour l'instant."
+        return "Rien d’urgent. " + _accord(prevu, "chose prévue", "choses prévues") + " aujourd’hui."
+    return "Rien à faire pour l’instant."
 
 
 @reserve_a_l_agence
@@ -113,7 +116,7 @@ def pas_joint(request, pk):
     noter_appel_sans_reponse(tache, request.user)
     quand = timezone.localtime(tache.pour_le)
     jour = "" if quand.date() == timezone.localdate() else f" {JOURS[quand.weekday()]}"
-    messages.success(request, f"Noté : {tache.demande.personne} n'a pas répondu. Nouveau rappel{jour} à {heure(quand)}.")
+    messages.success(request, f"Noté : {tache.demande.personne} n’a pas répondu. Nouveau rappel{jour} à {heure(quand)}.")
     return _retour(request)
 
 
@@ -122,9 +125,10 @@ def compte_rendu(request, pk):
     visibles = a_lui(CompteRendu.objects.select_related("mandat__maison"), request.user, "mandat__responsable")
     cr = get_object_or_404(visibles, pk=pk)
     if request.method == "POST":
-        corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
+        if request.POST.get("corriger"):
+            corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
         valider_compte_rendu(cr, request.user)
-        messages.success(request, "Compte rendu validé. L'envoi au vendeur n'est pas encore branché.")
+        messages.success(request, "Compte rendu validé. L’envoi au vendeur n’est pas encore branché.")
         return redirect("aujourd_hui")
     return render(request, "agence/compte_rendu.html", {"cr": cr, "onglet": "aujourd_hui"})
 

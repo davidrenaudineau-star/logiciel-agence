@@ -3,11 +3,12 @@
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd'hui</a>
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
 <header class="tete">
 <p class="etiquette">Semaine du {{ cr.semaine_du|jour_long }}</p>
-<h1>Compte rendu pour le vendeur</h1>
+<h1>Compte rendu vendeur</h1>
 </header>
+<form method="post" class="lecture">{% csrf_token %}
 <div class="maison">
 {% if cr.mandat.maison.photo %}<img src="{% static cr.mandat.maison.photo %}" alt="" width="72" height="72">{% endif %}
 <p><b>{{ cr.mandat.maison.adresse }}</b>{% if cr.mandat.maison.commune %}<br>{{ cr.mandat.maison.commune }}{% endif %}</p>
@@ -15,17 +16,16 @@
 {% if cr.chiffres %}<dl class="chiffres">
 {% for nom, valeur in cr.chiffres.items %}<div><dt>{{ nom|capfirst }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}
 </dl>{% endif %}
-<article class="lettre">
-{{ cr.texte|linebreaks }}
-</article>
 {% if cr.valide_par %}
+<article class="lettre">{{ cr.texte|linebreaks }}</article>
 <p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} le {{ cr.valide_le|jour_long }}{% endif %}.</p>
 {% else %}
-<form method="post">{% csrf_token %}
-<details class="corriger"><summary>Corriger le texte</summary>
-<p class="champ"><label for="id_texte">Votre version</label><textarea id="id_texte" name="texte" rows="12">{{ cr.texte }}</textarea></p>
-</details>
-{% if cr.ecrit_par_ia %}<p class="note">Texte rédigé par l'IA à partir des visites et des chiffres de la semaine. Rien ne part au vendeur sans votre validation.</p>{% endif %}
-<div class="actions"><button type="submit" class="bouton bouton--plein">Valider ce compte rendu</button></div></form>
+<input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule">
+<article class="lettre">{{ cr.texte|linebreaks }}</article>
+<textarea class="lettre lettre--saisie" id="id_texte" name="texte" rows="12" aria-label="Votre version du compte rendu">{{ cr.texte }}</textarea>
+{% if cr.ecrit_par_ia %}<p class="note">Texte rédigé par l’IA à partir des visites et des chiffres de la semaine. Rien ne part au vendeur sans votre validation.</p>{% endif %}
+<label for="id_corriger" class="bouton bouton--doux bascule__bouton"><span>Corriger le texte</span><span>Annuler la correction</span></label>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Valider ce compte rendu</button></div>
 {% endif %}
+</form>
 {% endblock %}

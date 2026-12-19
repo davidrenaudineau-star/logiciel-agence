@@ -37,7 +37,7 @@ class EcranAujourdHui(Base):
     def test_ecran_vide(self):
         self.client.force_login(self.titulaire)
         reponse = self.client.get(reverse("aujourd_hui"))
-        self.assertContains(reponse, "Rien à faire pour l&#x27;instant.")
+        self.assertContains(reponse, "Rien à faire pour l’instant.")
         self.assertNotContains(reponse, "En retard")
 
     def test_les_trois_parties_et_la_phrase(self):
@@ -50,7 +50,7 @@ class EcranAujourdHui(Base):
         reponse = self.client.get(reverse("aujourd_hui"))
         self.assertContains(reponse, "1 compte rendu à valider, 1 tâche en retard.")
         self.assertContains(reponse, "Rappeler Anne Durand")
-        self.assertContains(reponse, "Lire et valider")
+        self.assertContains(reponse, "Compte rendu à relire")
         self.assertContains(reponse, "Tâche du soir")
 
     def test_cocher_un_rappel_repond_a_la_demande(self):
@@ -113,8 +113,8 @@ class EcranAujourdHui(Base):
         self.assertIsNone(tache.faite_le)
 
     def test_phrase_quand_rien_n_est_urgent(self):
-        liste = {"a_valider": [], "en_retard": [], "aujourd_hui": [1, 2], "visites": [1]}
-        self.assertEqual(phrase_du_jour(liste), "Rien d'urgent. 3 choses prévues aujourd'hui.")
+        liste = {"a_valider": [], "en_retard": [], "aujourd_hui": [], "visites": [1, 2, 3]}
+        self.assertEqual(phrase_du_jour(liste), "Rien d’urgent. 3 choses prévues aujourd’hui.")
 
 
 class CompteRenduAValider(Base):
@@ -124,7 +124,7 @@ class CompteRenduAValider(Base):
                                         texte="Trois visites cette semaine.", chiffres={"visites": 3})
         self.client.force_login(self.titulaire)
         self.assertContains(self.client.get(reverse("compte_rendu", args=[cr.pk])), "Trois visites cette semaine.")
-        self.assertRedirects(self.client.post(reverse("compte_rendu", args=[cr.pk]), {"texte": "Texte repris."}),
+        self.assertRedirects(self.client.post(reverse("compte_rendu", args=[cr.pk]), {"texte": "Texte repris.", "corriger": "1"}),
                              reverse("aujourd_hui"))
         cr.refresh_from_db()
         self.assertEqual(cr.valide_par, self.titulaire)
@@ -132,7 +132,7 @@ class CompteRenduAValider(Base):
         self.assertEqual(cr.texte, "Texte repris.")
         self.assertTrue(Journal.objects.filter(action="compte rendu corrigé").exists())
         self.assertIsNone(cr.envoye_le)  # valider n'envoie rien
-        self.assertNotContains(self.client.get(reverse("aujourd_hui")), "Lire et valider")
+        self.assertNotContains(self.client.get(reverse("aujourd_hui")), "Compte rendu à relire")
 
 
     def test_un_negociateur_ne_voit_ni_ne_valide_le_compte_rendu_d_un_autre(self):
@@ -140,11 +140,22 @@ class CompteRenduAValider(Base):
         mandat = Mandat.objects.create(maison=maison, responsable=self.titulaire)
         cr = CompteRendu.objects.create(mandat=mandat, semaine_du="2027-01-04", texte="Bonjour")
         self.client.force_login(self.nego)
-        self.assertNotContains(self.client.get(reverse("aujourd_hui")), "Lire et valider")
+        self.assertNotContains(self.client.get(reverse("aujourd_hui")), "Compte rendu à relire")
         self.assertEqual(self.client.get(reverse("compte_rendu", args=[cr.pk])).status_code, 404)
         self.assertEqual(self.client.post(reverse("compte_rendu", args=[cr.pk])).status_code, 404)
         cr.refresh_from_db()
         self.assertIsNone(cr.valide_par)
+
+
+    def test_sans_demander_la_correction_le_texte_ne_change_pas(self):
+        maison = Maison.objects.create(adresse="1 rue Essai", code_postal="13100", commune="Aix")
+        cr = CompteRendu.objects.create(mandat=Mandat.objects.create(maison=maison), semaine_du="2027-01-04",
+                                        texte="Texte de départ.")
+        self.client.force_login(self.titulaire)
+        self.client.post(reverse("compte_rendu", args=[cr.pk]), {"texte": "Autre chose."})
+        cr.refresh_from_db()
+        self.assertEqual(cr.texte, "Texte de départ.")
+        self.assertIsNotNone(cr.valide_le)
 
 
 class SaisieDemande(Base):

@@ -49,3 +49,12 @@ dépendre d'aucun hébergeur.
 - Un négociateur voit ses dossiers et ce qui n'est encore à personne ; le titulaire voit tout. La règle est dans `parcours.a_lui`.
 - `manage.py demonstration` crée de faux dossiers (noms inventés, numéros réservés à la fiction, photos d'ambiance Unsplash). La commande est refusée en mode réel.
 - À faire avant toute mise en ligne : limiter les tentatives de connexion, ne plus activer le mode de mise au point par défaut, jours fériés dans les heures ouvrées, alerte avant l'échéance d'un rappel.
+
+## 16. Écrans de l'espace agence, version relue (19 décembre 2026)
+
+- Trois tours de relecture (directeur artistique : 7, puis 8, 8,5 et 9 sur 10 ; ergonome mobile : 7 puis 8).
+- Les comptes rendus à relire forment une liste de lignes entières à toucher ; les gestes d'une carte (appeler, joint, pas joint, itinéraire) sont dans son pied, sur toute la largeur.
+- Après avoir coché, un bandeau « Fait … Annuler » reste en bas d'écran pendant dix minutes.
+- Corriger un compte rendu : la lettre est remplacée par un champ au même endroit ; la correction n'est prise en compte que si elle a été demandée.
+- Les champs de saisie vont par groupes ; le bouton principal d'une page de saisie est collé en bas de l'écran.
+- Apostrophes et espaces typographiques dans tous les textes affichés.
