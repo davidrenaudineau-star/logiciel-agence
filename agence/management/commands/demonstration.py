@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from agence.models import (CompteRendu, Echange, Estimation, Maison, Mandat, Personne, Proprietaire, Tache, Utilisateur,
                            VenteReelle, Visite)
+from agence import estimer
 from agence.parcours import cocher_tache, recevoir_demande
 
 # Numéros réservés à la fiction (06 39 98 ..), noms et adresses inventés.
@@ -124,6 +125,12 @@ class Command(BaseCommand):
         ancienne = recevoir_demande(prenom="Sophie", nom="Roumanille", telephone="06 39 98 01 44", canal="Instagram",
                                     objet="question", responsable=agent, recue_le=maintenant - timedelta(days=2))
         cocher_tache(ancienne.taches.first(), agent, maintenant - timedelta(days=2) + timedelta(hours=1))
+
+        # Les estimations déjà remises gardent leurs preuves, comme dans le vrai parcours.
+        for remise in Estimation.objects.filter(remise_le__isnull=False):
+            remise.preuves = dict(estimer.figer(remise), taux="5.00", net=estimer.net_vendeur(remise.prix_conseille, 5),
+                                  vendeur=str(estimer.vendeur_de(remise.maison)))
+            remise.save(update_fields=["preuves"])
 
         soir = matin.replace(hour=23, minute=30)
         for heures, minutes, titre, maison in [
