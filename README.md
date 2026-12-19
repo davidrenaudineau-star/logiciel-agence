@@ -14,6 +14,8 @@ et leurs tests. Il n'y a encore aucun écran pour les clients.
 | `agence/registre.py` | Signature du mandat et inscription au registre, numéros qui se suivent |
 | `agence/acces.py` | Le cloisonnement : chaque client ne voit que son dossier |
 | `agence/migrations/0002_…` | Les réglages de départ |
+| `agence/sauvegarde.py` | Sauvegarde chiffrée de la base et restauration |
+| `Procfile`, `config/settings.py` | Démarrage standard, configuration par variables d'environnement |
 | `agence/tests/` | Les tests rejoués à chaque changement |
 | `docs/decisions.md` | Le journal des décisions techniques |
 
@@ -30,6 +32,6 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ## Ce qui manque encore au socle
 
-Hébergement et base réelle, sauvegardes, envoi des courriels et des SMS, import des ventes
-publiques, branchement de l'IA avec son plafond et son journal, copie d'essai et copie réelle.
-Ces points demandent un compte d'hébergement, qui n'est pas encore choisi.
+Envoi des courriels et des SMS, import des ventes publiques, branchement de l'IA avec son
+plafond et son journal, stockage des fichiers, dépôt des sauvegardes chez un second hébergeur.
+Aucun hébergement n'est souscrit : décision du 19 décembre 2026, voir `docs/decisions.md`.

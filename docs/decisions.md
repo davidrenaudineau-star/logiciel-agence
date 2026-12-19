@@ -17,3 +17,22 @@
 7. **Pièces d'identité et justificatifs de fonds ne sont pas stockés** en version 1 : le logiciel
    note ce qui a été vu, par qui et quand.
 8. **Durée de rétractation du mandat : 14 jours**, constante dans `models.py`, à confirmer par l'avocat.
+
+## 19 décembre 2026, soir : prêt à être hébergé n'importe où
+
+Étude de l'équipe technique (architecte, sécurité et données, exploitation) : aucun abonnement
+avant mi-février 2027, puis une plateforme française clé en main. En attendant, le code ne doit
+dépendre d'aucun hébergeur.
+
+9. **Toute la configuration vient de l'environnement** : `DATABASE_URL`, `CLE_SECRETE`, `HOTES`,
+   `MODE` (essai ou réel), `CLE_SAUVEGARDE`. Aucun secret dans le dépôt.
+10. **Les tests tournent sur PostgreSQL** dans l'intégration continue, comme en réel. SQLite reste
+    possible sur un poste, pour aller vite.
+11. **Démarrage standard** : `Procfile`, gunicorn, fichiers statiques servis par whitenoise,
+    page `/sante/` pour la surveillance.
+12. **Sauvegarde chiffrée** (`manage.py sauvegarder`) et **restauration** (`manage.py restaurer --oui`).
+    Le test « on sauvegarde, on efface, on restaure, la fiche revient » est rejoué à chaque
+    changement. La clé appartient au dirigeant ; sans elle, une sauvegarde est illisible.
+13. **Pas encore fait, volontairement** : dépôt des sauvegardes chez un second hébergeur, stockage
+    des fichiers (compatible S3), tâches de fond, module d'IA. Ils seront écrits quand un écran en
+    aura besoin, derrière des interfaces standard, sans service propre à un fournisseur.
