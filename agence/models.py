@@ -1,0 +1,492 @@
+"""Les fiches du logiciel de l'agence.
+
+Chaque classe correspond à une fiche du document « Du premier contact à l'acte ».
+Les règles (états, verrous, cloisonnement) sont dans etats.py, verrous.py et acces.py.
+"""
+
+import re
+
+from django.conf import settings
+from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.utils import timezone
+
+DELAI_RETRACTATION_MANDAT_JOURS = 14
+
+
+def normaliser_telephone(numero):
+    chiffres = re.sub(r"\D", "", numero or "")
+    if chiffres.startswith("0033"):
+        chiffres = chiffres[4:]
+    elif chiffres.startswith("33") and len(chiffres) == 11:
+        chiffres = chiffres[2:]
+    elif chiffres.startswith("0"):
+        chiffres = chiffres[1:]
+    return chiffres
+
+
+def normaliser_courriel(adresse):
+    return (adresse or "").strip().lower()
+
+
+class Utilisateur(AbstractUser):
+    class Role(models.TextChoices):
+        TITULAIRE = "titulaire", "Titulaire de la carte"
+        NEGOCIATEUR = "negociateur", "Négociateur"
+        CLIENT = "client", "Client"
+
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.CLIENT)
+    personne = models.OneToOneField(
+        "Personne", null=True, blank=True, on_delete=models.SET_NULL, related_name="compte"
+    )
+
+    @property
+    def est_de_l_agence(self):
+        return self.role in (self.Role.TITULAIRE, self.Role.NEGOCIATEUR)
+
+
+class AvecResponsable(models.Model):
+    """Chaque fiche porte son responsable dès la version 1."""
+
+    responsable = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        abstract = True
+
+
+class Personne(AvecResponsable):
+    """Une personne n'a pas de rôle : elle peut vendre une maison et en acheter une autre."""
+
+    prenom = models.CharField(max_length=80, blank=True)
+    nom = models.CharField(max_length=120)
+    courriel = models.EmailField(blank=True)
+    telephone = models.CharField(max_length=30, blank=True)
+    courriel_normalise = models.CharField(max_length=254, blank=True, db_index=True, editable=False)
+    telephone_normalise = models.CharField(max_length=20, blank=True, db_index=True, editable=False)
+    origine = models.CharField(max_length=40, blank=True)
+
+    def save(self, *args, **kwargs):
+        self.courriel_normalise = normaliser_courriel(self.courriel)
+        self.telephone_normalise = normaliser_telephone(self.telephone)
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def doublons_possibles(cls, courriel="", telephone=""):
+        """Les fiches qui ont le même courriel ou le même téléphone : « même personne ? »"""
+        filtre = models.Q(pk__in=[])
+        if normaliser_courriel(courriel):
+            filtre |= models.Q(courriel_normalise=normaliser_courriel(courriel))
+        if normaliser_telephone(telephone):
+            filtre |= models.Q(telephone_normalise=normaliser_telephone(telephone))
+        return cls.objects.filter(filtre)
+
+    def __str__(self):
+        return f"{self.prenom} {self.nom}".strip()
+
+
+class Accord(models.Model):
+    """Ce qu'une personne a accepté de recevoir, par quel canal, et quand elle l'a retiré."""
+
+    class Canal(models.TextChoices):
+        COURRIEL = "courriel", "Courriel"
+        SMS = "sms", "SMS"
+        TELEPHONE = "telephone", "Téléphone"
+
+    personne = models.ForeignKey(Personne, on_delete=models.CASCADE, related_name="accords")
+    finalite = models.CharField(max_length=40)  # alertes, chiffres de la commune, avis...
+    canal = models.CharField(max_length=20, choices=Canal.choices)
+    donne_le = models.DateTimeField(default=timezone.now)
+    source = models.CharField(max_length=80)
+    texte_accepte = models.TextField()
+    retire_le = models.DateTimeField(null=True, blank=True)
+
+
+class Maison(AvecResponsable):
+    adresse = models.CharField(max_length=200)
+    code_postal = models.CharField(max_length=5)
+    commune = models.CharField(max_length=80)
+    surface_m2 = models.PositiveIntegerField(null=True, blank=True)
+    terrain_m2 = models.PositiveIntegerField(null=True, blank=True)
+    description = models.TextField(blank=True)
+    classe_energie = models.CharField(max_length=1, blank=True)
+    classe_climat = models.CharField(max_length=1, blank=True)
+    depenses_energie = models.CharField(max_length=80, blank=True)
+    risques_renseignes = models.BooleanField(default=False)
+    debroussaillement = models.BooleanField(null=True, blank=True)  # None = question pas encore posée
+    audit_energetique_fourni = models.BooleanField(default=False)
+    points_douteux = models.TextField(blank=True)
+
+    @property
+    def audit_energetique_requis(self):
+        return self.classe_energie.upper() in ("E", "F", "G")
+
+    def __str__(self):
+        return f"{self.adresse}, {self.commune}"
+
+
+class Proprietaire(models.Model):
+    """Une ligne par propriétaire : à quel titre, doit-il signer, pièce qui le prouve."""
+
+    class Titre(models.TextChoices):
+        SEUL = "seul", "Seul propriétaire"
+        COUPLE = "couple", "Couple"
+        INDIVISION = "indivision", "Indivision"
+        SUCCESSION = "succession", "Succession"
+        SOCIETE = "societe", "Société"
+
+    maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="proprietaires")
+    personne = models.ForeignKey(Personne, on_delete=models.PROTECT, related_name="proprietes")
+    titre = models.CharField(max_length=20, choices=Titre.choices)
+    part = models.CharField(max_length=40, blank=True)
+    doit_signer = models.BooleanField(default=True)
+    justificatif_vu_le = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["maison", "personne"], name="un_lien_par_personne")]
+
+
+class Demande(AvecResponsable):
+    personne = models.ForeignKey(Personne, on_delete=models.CASCADE, related_name="demandes")
+    maison = models.ForeignKey(Maison, null=True, blank=True, on_delete=models.SET_NULL, related_name="demandes")
+    canal = models.CharField(max_length=40)  # site, application, Google, Instagram, téléphone...
+    objet = models.CharField(max_length=40)  # estimation, visite, question
+    texte = models.TextField(blank=True)
+    recue_le = models.DateTimeField(default=timezone.now)
+    traitee_le = models.DateTimeField(null=True, blank=True)
+
+
+class Estimation(AvecResponsable):
+    maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="estimations")
+    fourchette_basse = models.PositiveIntegerField(null=True, blank=True)
+    fourchette_haute = models.PositiveIntegerField(null=True, blank=True)
+    prix_conseille = models.PositiveIntegerField(null=True, blank=True)  # fixé par l'agent après visite
+    remise_le = models.DateField(null=True, blank=True)
+
+
+class Mandat(AvecResponsable):
+    class Etat(models.TextChoices):
+        DEMANDE = "demande", "Demande"
+        RENDEZ_VOUS = "rendez_vous", "Rendez-vous pris"
+        ESTIMEE = "estimee", "Estimée"
+        SIGNE = "signe", "Mandat signé"
+        RETRACTE = "retracte", "Rétracté"
+        TERMINE = "termine", "Terminé sans vente"
+        VENDU = "vendu", "Vendu"
+        A_SUIVRE = "a_suivre", "À suivre"
+        HORS_SEGMENT = "hors_segment", "Hors segment"
+
+    maison = models.ForeignKey(Maison, on_delete=models.PROTECT, related_name="mandats")
+    etat = models.CharField(max_length=20, choices=Etat.choices, default=Etat.DEMANDE)
+    motif_etat = models.CharField(max_length=200, blank=True)
+    numero = models.PositiveIntegerField(null=True, blank=True, unique=True)  # numéro au registre
+    prix = models.PositiveIntegerField(null=True, blank=True)
+    taux_honoraires = models.DecimalField(max_digits=4, decimal_places=2, default=5)
+    exclusif = models.BooleanField(default=True)
+    signe_hors_etablissement = models.BooleanField(default=True)  # agence sans local
+    fiche_information_remise_le = models.DateTimeField(null=True, blank=True)
+    bareme_remis_le = models.DateTimeField(null=True, blank=True)
+    exemplaire_remis_le = models.DateTimeField(null=True, blank=True)
+    signe_le = models.DateTimeField(null=True, blank=True)  # date de la dernière signature
+    demande_expresse_le = models.DateTimeField(null=True, blank=True)  # commencer avant la fin du délai
+
+    @property
+    def fin_retractation(self):
+        if not self.signe_le or not self.signe_hors_etablissement:
+            return None
+        return self.signe_le + timezone.timedelta(days=DELAI_RETRACTATION_MANDAT_JOURS)
+
+    def en_retractation(self, maintenant=None):
+        fin = self.fin_retractation
+        return bool(fin and (maintenant or timezone.now()) < fin)
+
+    def signataires_manquants(self):
+        signes = set(self.signatures.values_list("proprietaire_id", flat=True))
+        return [p for p in self.maison.proprietaires.filter(doit_signer=True) if p.pk not in signes]
+
+
+class SignatureMandat(models.Model):
+    mandat = models.ForeignKey(Mandat, on_delete=models.CASCADE, related_name="signatures")
+    proprietaire = models.ForeignKey(Proprietaire, on_delete=models.PROTECT)
+    signe_le = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["mandat", "proprietaire"], name="une_signature_par_proprietaire")]
+
+
+class Avenant(AvecResponsable):
+    mandat = models.ForeignKey(Mandat, on_delete=models.PROTECT, related_name="avenants")
+    numero = models.PositiveIntegerField(null=True, blank=True, unique=True)
+    nouveau_prix = models.PositiveIntegerField(null=True, blank=True)
+    objet = models.CharField(max_length=200, default="Baisse de prix")
+    signe_par_tous_le = models.DateTimeField(null=True, blank=True)
+
+
+class EntreeRegistre(models.Model):
+    """Le registre des mandats : numéros qui se suivent, rien de modifiable ni d'effaçable."""
+
+    numero = models.PositiveIntegerField(unique=True, editable=False)
+    inscrit_le = models.DateTimeField(default=timezone.now, editable=False)
+    nature = models.CharField(max_length=20)  # mandat, avenant, clôture
+    mandat = models.ForeignKey(Mandat, on_delete=models.PROTECT, related_name="entrees_registre")
+    contenu = models.JSONField(default=dict)  # copie figée de ce qui a été signé
+
+    class Meta:
+        ordering = ["numero"]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Une entrée du registre ne se modifie pas.")
+        with transaction.atomic():
+            derniere = EntreeRegistre.objects.select_for_update().order_by("-numero").first()
+            self.numero = (derniere.numero if derniere else 0) + 1
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Une entrée du registre ne s'efface pas.")
+
+
+class Controle(models.Model):
+    """Contrôle contre le blanchiment. La décision est toujours humaine."""
+
+    personne = models.ForeignKey(Personne, on_delete=models.PROTECT, related_name="controles")
+    maison = models.ForeignKey(Maison, on_delete=models.PROTECT, related_name="controles")
+    pieces_vues = models.TextField(blank=True)  # ce qui a été vu, et où la copie est gardée
+    niveau_risque = models.CharField(max_length=20, blank=True)
+    gel_avoirs_verifie_le = models.DateField(null=True, blank=True)
+    decision = models.CharField(max_length=200, blank=True)
+    valide_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    valide_le = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def valide(self):
+        return bool(self.valide_par_id and self.valide_le and self.gel_avoirs_verifie_le)
+
+
+class Piece(models.Model):
+    class Visibilite(models.TextChoices):
+        AGENCE = "agence", "Agence seulement"
+        VENDEUR = "vendeur", "Agence et vendeur"
+        ACHETEUR = "acheteur", "Agence, vendeur et acheteurs en visite"
+
+    maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="pieces")
+    type = models.CharField(max_length=60)
+    fichier = models.CharField(max_length=300, blank=True)  # emplacement dans le stockage
+    valable_jusqu_au = models.DateField(null=True, blank=True)
+    visibilite = models.CharField(max_length=20, choices=Visibilite.choices, default=Visibilite.AGENCE)
+    deposee_par = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.SET_NULL)
+
+
+class Annonce(AvecResponsable):
+    class Etat(models.TextChoices):
+        PREPARATION = "preparation", "En préparation"
+        AVANT_PREMIERE = "avant_premiere", "En avant-première"
+        EN_LIGNE = "en_ligne", "En ligne"
+        SUSPENDUE = "suspendue", "Suspendue"
+        RETIREE = "retiree", "Retirée"
+
+    mandat = models.OneToOneField(Mandat, on_delete=models.PROTECT, related_name="annonce")
+    etat = models.CharField(max_length=20, choices=Etat.choices, default=Etat.PREPARATION)
+    motif_etat = models.CharField(max_length=200, blank=True)
+    texte = models.TextField(blank=True)
+    prix_affiche = models.PositiveIntegerField(null=True, blank=True)
+    honoraires_a_la_charge_de = models.CharField(max_length=20, blank=True)  # vendeur ou acheteur
+    validee_par_le_vendeur_le = models.DateTimeField(null=True, blank=True)
+
+    def mentions_manquantes(self):
+        maison = self.mandat.maison
+        manques = []
+        if not self.texte:
+            manques.append("texte de l'annonce")
+        if not self.prix_affiche:
+            manques.append("prix")
+        if not self.honoraires_a_la_charge_de:
+            manques.append("qui paie les honoraires")
+        if not maison.classe_energie or not maison.classe_climat:
+            manques.append("étiquettes énergie et climat")
+        if not maison.depenses_energie:
+            manques.append("estimation des dépenses d'énergie")
+        if not maison.risques_renseignes:
+            manques.append("mention des risques")
+        if maison.debroussaillement is None:
+            manques.append("réponse sur l'obligation de débroussaillement")
+        if maison.audit_energetique_requis and not maison.audit_energetique_fourni:
+            manques.append("audit énergétique (classe E, F ou G)")
+        if not self.validee_par_le_vendeur_le:
+            manques.append("validation de l'annonce par le vendeur")
+        return manques
+
+
+class Parution(models.Model):
+    annonce = models.ForeignKey(Annonce, on_delete=models.CASCADE, related_name="parutions")
+    site = models.CharField(max_length=60)
+    parue_le = models.DateField()
+    lien = models.URLField(blank=True)
+    prix_affiche = models.PositiveIntegerField()
+    retiree_le = models.DateField(null=True, blank=True)
+
+
+class Recherche(AvecResponsable):
+    class Etat(models.TextChoices):
+        NOUVEAU = "nouveau", "Nouveau"
+        DECLARE = "declare", "Projet et financement déclarés"
+        VERIFIE = "verifie", "Financement vérifié"
+        EN_VISITES = "en_visites", "En visites"
+        OFFRE = "offre", "Offre en cours"
+        COMPROMIS = "compromis", "Sous compromis"
+        A_ACHETE = "a_achete", "A acheté"
+        DESINSCRIT = "desinscrit", "Désinscrit"
+
+    personne = models.ForeignKey(Personne, on_delete=models.CASCADE, related_name="recherches")
+    etat = models.CharField(max_length=20, choices=Etat.choices, default=Etat.NOUVEAU)
+    budget_max = models.PositiveIntegerField(null=True, blank=True)
+    communes = models.TextField(blank=True)
+    criteres = models.JSONField(default=dict, blank=True)
+
+
+class Financement(models.Model):
+    class Type(models.TextChoices):
+        COMPTANT = "comptant", "Comptant"
+        PRET = "pret", "Prêt"
+        PRET_RELAIS = "pret_relais", "Prêt relais"
+        VENTE_PREALABLE = "vente_prealable", "Vente d'un autre bien d'abord"
+
+    personne = models.ForeignKey(Personne, on_delete=models.CASCADE, related_name="financements")
+    type = models.CharField(max_length=20, choices=Type.choices)
+    montant = models.PositiveIntegerField(null=True, blank=True)
+    # La pièce est vue, pas gardée (version 1) : on note ce qu'elle était.
+    piece_type = models.CharField(max_length=80, blank=True)
+    piece_emetteur = models.CharField(max_length=120, blank=True)
+    piece_date = models.DateField(null=True, blank=True)
+    verifie_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    verifie_le = models.DateTimeField(null=True, blank=True)
+
+
+class Rapprochement(models.Model):
+    recherche = models.ForeignKey(Recherche, on_delete=models.CASCADE, related_name="rapprochements")
+    maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="rapprochements")
+    etat = models.CharField(max_length=20, default="proposee")  # proposee, vue, ecartee
+    motif = models.CharField(max_length=200, blank=True)
+    propose_le = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["recherche", "maison"], name="un_rapprochement_par_maison")]
+
+
+class Visite(AvecResponsable):
+    maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="visites")
+    visiteurs = models.ManyToManyField(Personne, related_name="visites")
+    creneau = models.DateTimeField()
+    bon_de_visite_signe_le = models.DateTimeField(null=True, blank=True)
+    retour = models.TextField(blank=True)  # montré au vendeur sans le nom du visiteur
+    retour_saisi_le = models.DateTimeField(null=True, blank=True)
+
+
+class CompteRendu(models.Model):
+    mandat = models.ForeignKey(Mandat, on_delete=models.CASCADE, related_name="comptes_rendus")
+    semaine_du = models.DateField()
+    chiffres = models.JSONField(default=dict)
+    texte = models.TextField()
+    ecrit_par_ia = models.BooleanField(default=True)
+    valide_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    envoye_le = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["mandat", "semaine_du"], name="un_compte_rendu_par_semaine")]
+
+
+class Offre(AvecResponsable):
+    maison = models.ForeignKey(Maison, on_delete=models.PROTECT, related_name="offres")
+    acheteur = models.ForeignKey(Personne, on_delete=models.PROTECT, related_name="offres")
+    montant = models.PositiveIntegerField()
+    conditions = models.TextField(blank=True)
+    recue_le = models.DateTimeField(default=timezone.now)
+    transmise_au_vendeur_le = models.DateTimeField(null=True, blank=True)
+    valable_jusqu_au = models.DateField(null=True, blank=True)
+    rang = models.PositiveSmallIntegerField(default=1)
+    etat = models.CharField(max_length=20, default="recue")  # recue, transmise, acceptee, refusee, contre_proposition
+
+    def au_prix_du_mandat(self):
+        mandat = self.maison.mandats.filter(etat=Mandat.Etat.SIGNE).first()
+        return bool(mandat and mandat.prix and self.montant >= mandat.prix)
+
+
+class Vente(AvecResponsable):
+    class Etat(models.TextChoices):
+        OFFRE_ACCEPTEE = "offre_acceptee", "Offre acceptée"
+        COMPROMIS = "compromis", "Sous compromis"
+        ACTE = "acte", "Acte signé"
+        OFFRE_ABANDONNEE = "offre_abandonnee", "Offre abandonnée"
+        RETRACTATION = "retractation", "Rétractation de l'acheteur"
+        PRET_REFUSE = "pret_refuse", "Prêt refusé"
+        PREEMPTION = "preemption", "Préemption"
+
+    mandat = models.ForeignKey(Mandat, on_delete=models.PROTECT, related_name="ventes")
+    offre = models.OneToOneField(Offre, on_delete=models.PROTECT, related_name="vente")
+    etat = models.CharField(max_length=20, choices=Etat.choices, default=Etat.OFFRE_ACCEPTEE)
+    motif_etat = models.CharField(max_length=200, blank=True)
+    notaire_vendeur = models.CharField(max_length=120, blank=True)
+    notaire_acheteur = models.CharField(max_length=120, blank=True)
+    compromis_le = models.DateField(null=True, blank=True)
+    fin_retractation_acheteur = models.DateField(null=True, blank=True)
+    depot_demandes_pret_avant = models.DateField(null=True, blank=True)
+    pret_avant = models.DateField(null=True, blank=True)
+    acte_prevu_le = models.DateField(null=True, blank=True)
+    acte_le = models.DateField(null=True, blank=True)
+    dossier_notaire_envoye_le = models.DateTimeField(null=True, blank=True)
+
+
+class Reclamation(AvecResponsable):
+    personne = models.ForeignKey(Personne, on_delete=models.PROTECT, related_name="reclamations")
+    recue_le = models.DateField(default=timezone.localdate)
+    objet = models.TextField()
+    reponse = models.TextField(blank=True)
+    repondue_le = models.DateField(null=True, blank=True)
+
+
+class Tache(AvecResponsable):
+    titre = models.CharField(max_length=200)
+    pour_le = models.DateTimeField()
+    faite_le = models.DateTimeField(null=True, blank=True)
+    maison = models.ForeignKey(Maison, null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
+
+    class Meta:
+        ordering = ["pour_le"]
+
+
+class Journal(models.Model):
+    """Qui a fait quoi, y compris ce que l'IA a écrit et qui l'a validé."""
+
+    quand = models.DateTimeField(default=timezone.now)
+    auteur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    par_ia = models.BooleanField(default=False)
+    action = models.CharField(max_length=80)
+    objet = models.CharField(max_length=120, blank=True)  # par exemple « Mandat 12 »
+    detail = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-quand"]
+
+
+class Reglage(models.Model):
+    """Les réglages de départ, modifiables sans développement."""
+
+    cle = models.CharField(max_length=60, unique=True)
+    valeur = models.CharField(max_length=120)
+    explication = models.CharField(max_length=200, blank=True)
+
+    @classmethod
+    def valeur_de(cls, cle, defaut=None):
+        reglage = cls.objects.filter(cle=cle).first()
+        return reglage.valeur if reglage else defaut
