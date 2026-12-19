@@ -1,0 +1,30 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Retour de visite{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
+<header class="tete">
+<p class="etiquette">Visite du {{ visite.creneau|jour_long }}, {{ visite.creneau|heure }}</p>
+<h1>Retour de visite</h1>
+</header>
+<div class="maison">
+{% if visite.maison.photo %}<img src="{% static visite.maison.photo %}" alt="" width="72" height="72">{% endif %}
+<p><b>{{ visite.maison.adresse }}</b><br>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</p>
+</div>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<fieldset class="choix"><legend>Leur intérêt</legend>
+<div class="choix__options">
+<label><input type="radio" name="interet" value="fort"><span>Fort</span></label>
+<label><input type="radio" name="interet" value="moyen" checked><span>Moyen</span></label>
+<label><input type="radio" name="interet" value="faible"><span>Faible</span></label>
+</div></fieldset>
+<div class="groupe">
+<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce qu’ils ont dit</span><i>dictée possible</i></label>
+<textarea id="id_retour" name="retour" rows="5" placeholder="Ce qui a plu, ce qui a gêné, la suite envisagée">{{ visite.retour }}</textarea>
+{% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
+</div>
+<p class="note">Le vendeur lira ce retour dans son suivi, sans le nom des visiteurs.</p>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer le retour</button></div>
+</form>
+{% endblock %}

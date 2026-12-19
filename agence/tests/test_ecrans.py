@@ -5,7 +5,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from agence.models import CompteRendu, Demande, Journal, Maison, Mandat, Personne, Tache, Utilisateur
+from agence.models import (CompteRendu, Demande, Echange, Journal, Maison, Mandat, Personne, Tache, Utilisateur,
+                           Visite)
 from agence.parcours import recevoir_demande
 from agence.templatetags.affichage import depuis, heure, jour_long
 from agence.views import phrase_du_jour
@@ -48,7 +49,7 @@ class EcranAujourdHui(Base):
         Tache.objects.create(titre="Tâche du soir", pour_le=timezone.now() + timedelta(seconds=30))
         self.client.force_login(self.titulaire)
         reponse = self.client.get(reverse("aujourd_hui"))
-        self.assertContains(reponse, "1 compte rendu à valider, 1 tâche en retard.")
+        self.assertContains(reponse, "1 à valider, 1 en retard.")
         self.assertContains(reponse, "Rappeler Anne Durand")
         self.assertContains(reponse, "Compte rendu à relire")
         self.assertContains(reponse, "Tâche du soir")
@@ -212,6 +213,124 @@ class ListeDesDemandes(Base):
         self.assertContains(self.client.get(reverse("demandes")), "Tout le monde a eu une réponse.")
 
 
+class SuiteDUnAppel(Base):
+    def setUp(self):
+        super().setUp()
+        self.demande = recevoir_demande(nom="Durand", prenom="Anne", telephone="06 39 98 00 01", canal="site",
+                                        objet="estimation", adresse="1 rue Essai", commune="Aix")
+        self.tache = self.demande.taches.get()
+        self.client.force_login(self.titulaire)
+
+    def test_rendez_vous_fixe(self):
+        reponse = self.client.post(reverse("appel_abouti", args=[self.tache.pk]), {
+            "note": "Veut vendre avant l'été", "suite": "rendez_vous", "quand": "2027-01-12T10:00"}, follow=True)
+        self.assertContains(reponse, "Rendez-vous noté")
+        self.demande.refresh_from_db()
+        self.assertIsNotNone(self.demande.traitee_le)
+        echange = Echange.objects.get()
+        self.assertEqual((echange.personne, echange.texte, echange.suite),
+                         (self.demande.personne, "Veut vendre avant l'été", "Rendez-vous fixé"))
+        rendez_vous = Tache.objects.get(genre="rendez_vous")
+        self.assertEqual(rendez_vous.personne, self.demande.personne)
+        self.assertEqual(self.demande.maison.mandats.get().etat, Mandat.Etat.RENDEZ_VOUS)
+
+    def test_a_rappeler_plus_tard_cree_un_nouveau_rappel(self):
+        self.client.post(reverse("appel_abouti", args=[self.tache.pk]),
+                         {"note": "", "suite": "relance", "quand": "2027-01-12T10:00"})
+        rappel = Tache.objects.get(faite_le__isnull=True)
+        self.assertEqual((rappel.genre, rappel.personne), ("appel", self.demande.personne))
+
+    def test_une_suite_datee_demande_une_date(self):
+        reponse = self.client.post(reverse("appel_abouti", args=[self.tache.pk]), {"suite": "rendez_vous", "quand": ""})
+        self.assertContains(reponse, "Indiquez le jour")
+        self.assertFalse(Echange.objects.exists())
+
+    def test_sans_suite(self):
+        self.client.post(reverse("appel_abouti", args=[self.tache.pk]), {"note": "Simple curiosité", "suite": "sans_suite"})
+        self.assertEqual(Tache.objects.filter(faite_le__isnull=True).count(), 0)
+        self.assertEqual(Echange.objects.get().suite, "Sans suite")
+
+
+class FichesEtRecherche(Base):
+    def setUp(self):
+        super().setUp()
+        self.demande = recevoir_demande(nom="Durand", prenom="Anne", telephone="06 39 98 00 01", canal="site",
+                                        objet="estimation", adresse="12 chemin des Oliviers", commune="Éguilles",
+                                        responsable=self.titulaire, texte="Maison de famille")
+        self.maison, self.personne = self.demande.maison, self.demande.personne
+        self.client.force_login(self.titulaire)
+
+    def test_fiche_personne_avec_historique(self):
+        reponse = self.client.get(reverse("fiche_personne", args=[self.personne.pk]))
+        self.assertContains(reponse, "Anne Durand")
+        self.assertContains(reponse, "Demande : estimation")
+        self.assertContains(reponse, "12 chemin des Oliviers")
+        self.assertContains(reponse, "Maison de famille")
+
+    def test_fiche_maison(self):
+        reponse = self.client.get(reverse("fiche_maison", args=[self.maison.pk]))
+        self.assertContains(reponse, "12 chemin des Oliviers")
+        self.assertContains(reponse, "Anne Durand")
+        self.assertContains(reponse, "Rappeler Anne Durand")
+
+    def test_recherche_par_nom_numero_adresse(self):
+        for texte in ("durand", "anne dur", "39 98 00 01", "0639980001", "oliviers", "éguilles", "eguilles"):
+            reponse = self.client.get(reverse("dossiers"), {"q": texte})
+            trouve = b"Anne Durand" in reponse.content or b"12 chemin des Oliviers" in reponse.content
+            self.assertTrue(trouve, texte)
+        self.assertContains(self.client.get(reverse("dossiers"), {"q": "zzz"}), "Rien ne correspond")
+
+    def test_un_negociateur_n_ouvre_pas_les_fiches_d_un_autre(self):
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.get(reverse("fiche_maison", args=[self.maison.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("fiche_personne", args=[self.personne.pk])).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("dossiers"), {"q": "durand"}), "Anne Durand")
+        self.assertNotContains(self.client.get(reverse("dossiers")), "12 chemin des Oliviers")
+
+    def test_un_client_n_ouvre_aucune_fiche(self):
+        self.client.force_login(self.client_final)
+        for nom, pk in (("fiche_maison", self.maison.pk), ("fiche_personne", self.personne.pk)):
+            self.assertEqual(self.client.get(reverse(nom, args=[pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("dossiers")).status_code, 403)
+
+    def test_tache_a_la_main_sur_une_maison(self):
+        reponse = self.client.post(reverse("nouvelle_tache") + f"?maison={self.maison.pk}",
+                                   {"titre": "Commander les diagnostics", "quand": "2027-01-12T09:00"}, follow=True)
+        self.assertContains(reponse, "Commander les diagnostics")
+        tache = Tache.objects.get(titre="Commander les diagnostics")
+        self.assertEqual((tache.maison, tache.responsable), (self.maison, self.titulaire))
+
+    def test_demande_de_visite_exige_la_maison(self):
+        saisie = {"nom": "Paul Martin", "telephone": "06 39 98 00 07", "objet": "visite", "canal": "téléphone"}
+        self.assertContains(self.client.post(reverse("nouvelle_demande"), saisie), "indiquez la maison")
+        self.client.post(reverse("nouvelle_demande"), dict(saisie, maison=self.maison.pk))
+        self.assertEqual(Demande.objects.get(objet="visite").maison, self.maison)
+        self.assertEqual(Maison.objects.count(), 1)
+
+
+class RetourDeVisite(Base):
+    def test_saisir_le_retour_puis_le_retrouver_dans_les_sources(self):
+        maison = Maison.objects.create(adresse="1 rue Essai", code_postal="13100", commune="Aix")
+        mandat = Mandat.objects.create(maison=maison, prix=850000)
+        visiteur = Personne.objects.create(nom="Vidal", prenom="Lucie")
+        hier = timezone.now() - timedelta(days=1)
+        visite = Visite.objects.create(maison=maison, creneau=hier)
+        visite.visiteurs.add(visiteur)
+        self.client.force_login(self.titulaire)
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "1 retour de visite.")
+        self.assertContains(self.client.post(reverse("retour_de_visite", args=[visite.pk]), {"retour": " "}),
+                            "au moins une phrase")
+        self.client.post(reverse("retour_de_visite", args=[visite.pk]), {"retour": "Ont aimé le jardin", "interet": "fort"})
+        visite.refresh_from_db()
+        self.assertEqual((visite.retour, visite.interet), ("Ont aimé le jardin", "fort"))
+        self.assertNotContains(self.client.get(reverse("aujourd_hui")), "à saisir")
+        cr = CompteRendu.objects.create(mandat=mandat, semaine_du=timezone.localdate(hier), texte="Bonjour")
+        reponse = self.client.get(reverse("compte_rendu", args=[cr.pk]))
+        self.assertContains(reponse, "Ont aimé le jardin")
+        self.assertContains(reponse, "850\u202f000")
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[maison.pk])), "Intérêt fort")
+
+
 class Affichage(TestCase):
     def test_heures_et_jours(self):
         from datetime import datetime
@@ -232,7 +351,7 @@ class FauxDossiers(Base):
         self.client.force_login(Utilisateur.objects.get(username="demonstration"))
         reponse = self.client.get(reverse("aujourd_hui"))
         self.assertContains(reponse, "agence/demo/maison-1.jpg")
-        self.assertContains(reponse, "2 comptes rendus à valider")
+        self.assertContains(reponse, "2 à valider")
 
     @override_settings(EN_REEL=True)
     def test_la_demonstration_est_refusee_en_reel(self):

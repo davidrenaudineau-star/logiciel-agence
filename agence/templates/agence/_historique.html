@@ -1,0 +1,7 @@
+{% load affichage %}{% if historique %}<ol class="fil">
+{% for ligne in historique %}<li class="fil__ligne fil__ligne--{{ ligne.genre }}">
+<p class="fil__date">{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }}</p>
+<p class="fil__titre">{{ ligne.titre|capfirst }}{% if ligne.detail %} <span>· {{ ligne.detail }}</span>{% endif %}</p>
+{% if ligne.texte %}<p class="fil__texte">« {{ ligne.texte }} »</p>{% endif %}
+</li>{% endfor %}
+</ol>{% else %}<p class="vide">Rien pour l’instant. Les appels, les visites et les demandes s’inscriront ici.</p>{% endif %}

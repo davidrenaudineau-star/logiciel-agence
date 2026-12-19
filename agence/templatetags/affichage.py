@@ -48,3 +48,9 @@ def depuis(moment, maintenant):
 def initiales(personne):
     lettres = [mot[0] for mot in f"{personne.prenom} {personne.nom}".split() if mot]
     return "".join(lettres[:2]).upper()
+
+
+@register.filter
+def milliers(nombre):
+    """685 000, avec des espaces insécables."""
+    return f"{int(nombre):,}".replace(",", "\u202f")

@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from agence.models import CompteRendu, Maison, Mandat, Personne, Tache, Utilisateur, Visite
+from agence.models import CompteRendu, Echange, Maison, Mandat, Personne, Proprietaire, Tache, Utilisateur, Visite
 from agence.parcours import cocher_tache, recevoir_demande
 
 # Numéros réservés à la fiction (06 39 98 ..), noms et adresses inventés.
@@ -40,6 +40,20 @@ class Command(BaseCommand):
                                            terrain_m2=terrain, photo=photo, responsable=agent)
             Mandat.objects.create(maison=maison, responsable=agent)
             maisons.append(maison)
+
+        # Deux maisons déjà en vente. Pour la démonstration, le mandat est posé directement à « signé » ;
+        # dans le vrai parcours, seul registre.signer_mandat le fait, après ses contrôles.
+        vendeurs = [("Bernard", "Castellan", "06 39 98 01 31", 0, 895000, 38),
+                    ("Nadine", "Rostaing", "06 39 98 01 52", 2, 1150000, 21)]
+        for prenom, nom, telephone, rang, prix, jours in vendeurs:
+            vendeur = Personne.objects.create(prenom=prenom, nom=nom, telephone=telephone, origine="site",
+                                              responsable=agent)
+            Proprietaire.objects.create(maison=maisons[rang], personne=vendeur, titre=Proprietaire.Titre.SEUL)
+            Mandat.objects.filter(maison=maisons[rang]).update(
+                etat=Mandat.Etat.SIGNE, prix=prix, signe_le=maintenant - timedelta(days=jours))
+            Echange.objects.create(personne=vendeur, maison=maisons[rang], auteur=agent,
+                                   quand=maintenant - timedelta(days=jours + 9), suite="Rendez-vous fixé",
+                                   texte="Souhaite vendre avant la rentrée. Tient au prix, ouvert à la discussion.")
 
         lundi = (matin - timedelta(days=matin.weekday() + 7)).date()  # la semaine passée
         CompteRendu.objects.create(
@@ -87,6 +101,22 @@ class Command(BaseCommand):
             creneau=min(max(matin.replace(hour=14, minute=30), maintenant + timedelta(minutes=45)), soir),
         )
         visite.visiteurs.set(visiteurs)
+        # Visites de la semaine passée : deux retours saisis, un qui attend.
+        lundi_passe = matin - timedelta(days=matin.weekday() + 7)
+        famille = Personne.objects.create(prenom="Lucie", nom="Vidal", telephone="06 39 98 01 71", responsable=agent)
+        couple = Personne.objects.create(prenom="Marc", nom="Jourdan", telephone="06 39 98 01 78", responsable=agent)
+        for jour, heure_, qui, interet, retour in [
+            (1, 11, famille, "fort", "Coup de cœur pour le jardin et la pièce de vie. Reviendront avec un artisan."),
+            (3, 15, couple, "moyen", "Aiment le quartier. La cuisine demandera des travaux."),
+        ]:
+            passee = Visite.objects.create(maison=maisons[0], responsable=agent, interet=interet, retour=retour,
+                                           creneau=lundi_passe + timedelta(days=jour, hours=heure_ - 8),
+                                           retour_saisi_le=lundi_passe + timedelta(days=jour, hours=heure_ - 7))
+            passee.visiteurs.set([qui])
+        en_attente = Visite.objects.create(maison=maisons[2], responsable=agent,
+                                           creneau=min(maintenant - timedelta(hours=1),
+                                                       matin - timedelta(days=2) + timedelta(hours=8, minutes=30)))
+        en_attente.visiteurs.set([couple])
         Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent,
                              pour_le=matin + timedelta(days=1, hours=2))
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

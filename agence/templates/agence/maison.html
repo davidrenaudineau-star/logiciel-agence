@@ -1,0 +1,40 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}{{ maison.adresse }}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'dossiers' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Dossiers</a>
+<header class="tete tete--fiche">
+{% if maison.photo %}<img class="tete__photo" src="{% static maison.photo %}" alt="" width="72" height="72">{% else %}<span class="tete__photo vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M4 11.2 12 4.5l8 6.7V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1v-7.8Z"/></svg></span>{% endif %}
+<div><p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
+<h1>{{ maison.adresse }}</h1></div>
+</header>
+{% if mandat %}<p class="etat"><span class="pastille pastille--etat">{{ mandat.get_etat_display }}</span>{% if mandat.numero %} Mandat n° {{ mandat.numero }}{% endif %}{% if mandat.exclusif %} · exclusif{% endif %}</p>{% endif %}
+<dl class="chiffres">
+<div><dt>Surface</dt><dd>{% if maison.surface_m2 %}{{ maison.surface_m2 }} <small>m²</small>{% else %}–{% endif %}</dd></div>
+<div><dt>Terrain</dt><dd>{% if maison.terrain_m2 %}{{ maison.terrain_m2 }} <small>m²</small>{% else %}–{% endif %}</dd></div>
+<div><dt>Prix</dt><dd>{% if mandat.prix %}{{ mandat.prix|milliers }} <small>€</small>{% else %}–{% endif %}</dd></div>
+</dl>
+
+<section aria-labelledby="t-contacts"><h2 id="t-contacts">Personnes</h2>
+{% if contacts %}<ul class="liste">{% for personne, role in contacts %}<li><a href="{% url 'fiche_personne' personne.pk %}">
+{% include "agence/_vignette.html" with maison=None %}
+<span class="liste__texte"><b>{{ personne }}</b><span>{{ role|capfirst }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
+{% else %}<p class="vide">Aucune personne rattachée pour l’instant.</p>{% endif %}
+</section>
+
+<section aria-labelledby="t-faire"><div class="section__tete"><h2 id="t-faire">À faire</h2><a class="plus-discret" href="{% url 'nouvelle_tache' %}?maison={{ maison.pk }}">+ Tâche</a></div>
+{% if taches %}<ul class="pile">{% for tache in taches %}{% include "agence/_tache.html" with retard=tache.en_retard %}{% endfor %}</ul>
+{% else %}<p class="vide">Rien à faire sur cette maison.</p>{% endif %}
+</section>
+
+{% if a_venir %}<section aria-labelledby="t-visites"><h2 id="t-visites">Visites à venir</h2>
+<ul class="lignes">{% for visite in a_venir %}<li>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+<span class="lignes__nom">{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</span>
+<span class="lignes__detail">{{ visite.creneau|jour_long|capfirst }}, {{ visite.creneau|heure }}</span></li>{% endfor %}</ul>
+</section>{% endif %}
+
+<section aria-labelledby="t-histo"><h2 id="t-histo">Historique</h2>
+{% include "agence/_historique.html" %}
+</section>
+{% endblock %}

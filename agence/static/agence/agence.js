@@ -21,6 +21,9 @@ function montrerAdresse() {
   document.querySelectorAll(".pour-estimation").forEach(function (champ) {
     champ.classList.toggle("masque", !estimation || estimation.value !== "estimation");
   });
+  document.querySelectorAll(".pour-visite").forEach(function (champ) {
+    champ.classList.toggle("masque", !estimation || estimation.value !== "visite");
+  });
 }
 choix.forEach(function (bouton) { bouton.addEventListener("change", montrerAdresse); });
 if (choix.length) montrerAdresse();
@@ -32,3 +35,14 @@ document.querySelectorAll("form.saisie").forEach(function (formulaire) {
     formulaire.dataset.parti = "1";
   });
 });
+
+// 4. Après un appel : la date ne sert que s'il y a une suite.
+var suites = document.querySelectorAll('input[name="suite"]');
+function montrerDate() {
+  var choisie = document.querySelector('input[name="suite"]:checked');
+  document.querySelectorAll(".pour-date").forEach(function (champ) {
+    champ.classList.toggle("masque", !choisie || choisie.value === "sans_suite");
+  });
+}
+suites.forEach(function (bouton) { bouton.addEventListener("change", montrerDate); });
+if (suites.length) montrerDate();

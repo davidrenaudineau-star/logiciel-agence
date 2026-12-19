@@ -1,0 +1,27 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Dossiers{% endblock %}
+{% block contenu %}
+<header class="tete">
+<p class="etiquette">Maisons et personnes</p>
+<h1>Dossiers</h1>
+</header>
+<form method="get" class="chercher" role="search">
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+<input type="search" name="q" value="{{ q }}" placeholder="Un nom, un numéro, une adresse" aria-label="Chercher" autocomplete="off" enterkeyhint="search">
+</form>
+{% if resultats %}
+{% if not resultats.personnes and not resultats.maisons %}<p class="vide">Rien ne correspond à « {{ q }} ».</p>{% endif %}
+{% if resultats.personnes %}<section aria-labelledby="t-personnes"><h2 id="t-personnes">Personnes</h2>
+<ul class="liste">{% for personne in resultats.personnes %}<li><a href="{% url 'fiche_personne' personne.pk %}">
+{% include "agence/_vignette.html" with maison=None %}
+<span class="liste__texte"><b>{{ personne }}</b><span>{{ personne.telephone|default:personne.courriel }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul></section>{% endif %}
+{% if resultats.maisons %}<section aria-labelledby="t-maisons"><h2 id="t-maisons">Maisons</h2>
+<ul class="liste">{% for maison in resultats.maisons %}{% include "agence/_ligne_maison.html" %}{% endfor %}</ul></section>{% endif %}
+{% else %}
+<section aria-labelledby="t-maisons"><h2 id="t-maisons">Maisons suivies</h2>
+{% if maisons %}<ul class="liste">{% for maison in maisons %}{% include "agence/_ligne_maison.html" %}{% endfor %}</ul>
+{% else %}<p class="vide">Les maisons apparaîtront ici dès la première demande d’estimation.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

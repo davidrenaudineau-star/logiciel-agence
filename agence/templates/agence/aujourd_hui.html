@@ -30,15 +30,27 @@
 </section>
 {% endif %}
 
+{% if liste.retours_a_saisir %}
+<section aria-labelledby="t-retours">
+<h2 id="t-retours">Retours de visite à saisir</h2>
+<ul class="liste">
+{% for visite in liste.retours_a_saisir %}<li><a href="{% url 'retour_de_visite' visite.pk %}">
+{% include "agence/_vignette.html" with maison=visite.maison %}
+<span class="liste__texte"><b>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</b><span>{{ visite.maison.adresse }} · {{ visite.creneau|depuis:maintenant|cut:"depuis " }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+
 <section aria-labelledby="t-jour">
-<h2 id="t-jour">Dans la journée</h2>
+<div class="section__tete"><h2 id="t-jour">Dans la journée</h2><a class="plus-discret" href="{% url 'nouvelle_tache' %}">+ Tâche</a></div>
 {% if programme %}
 <ul class="pile">
 {% for ligne in programme %}{% if ligne.tache %}{% include "agence/_tache.html" with tache=ligne.tache retard=False %}{% else %}{% with visite=ligne.visite %}<li class="carte" data-genre="visite">
 {% include "agence/_vignette.html" with maison=visite.maison %}
 <div class="carte__texte">
 <p class="carte__heure">{{ visite.creneau|heure }}</p>
-<p class="carte__titre">Visite avec {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</p>
+<p class="carte__titre"><a href="{% url 'fiche_maison' visite.maison.pk %}">Visite avec {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</a></p>
 <p class="carte__detail">{{ visite.maison.lieu }}</p>
 </div>
 <div class="carte__gestes">

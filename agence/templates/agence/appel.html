@@ -1,0 +1,29 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block titre %}Appel{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
+<header class="tete">
+<p class="etiquette">Appel abouti</p>
+<h1>{{ personne }}</h1>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}
+<div class="groupe">
+<p class="champ"><label for="id_note"><span>Ce qui s’est dit</span><i>dictée possible</i></label>
+<textarea id="id_note" name="note" rows="4" placeholder="Projet, délai, ce qui compte pour cette personne"></textarea></p>
+</div>
+<fieldset class="choix"><legend>La suite</legend>
+<div class="choix__options choix__options--pile">
+<label><input type="radio" name="suite" value="rendez_vous" checked><span>Rendez-vous fixé</span></label>
+<label><input type="radio" name="suite" value="relance"><span>À rappeler plus tard</span></label>
+<label><input type="radio" name="suite" value="sans_suite"><span>Sans suite</span></label>
+</div></fieldset>
+<div class="groupe pour-date">
+<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_quand"><span>Quand</span></label>
+<input type="datetime-local" id="id_quand" name="quand" value="{{ propose }}">
+{% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
+</div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer l’appel</button></div>
+</form>
+{% endblock %}

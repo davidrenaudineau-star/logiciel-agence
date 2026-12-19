@@ -26,6 +26,13 @@ def normaliser_telephone(numero):
     return chiffres
 
 
+def sans_accents(texte):
+    """« Éguilles » et « eguilles » doivent se trouver l'un l'autre."""
+    import unicodedata
+    decompose = unicodedata.normalize("NFKD", (texte or "").lower())
+    return "".join(c for c in decompose if not unicodedata.combining(c))
+
+
 def normaliser_courriel(adresse):
     return (adresse or "").strip().lower()
 
@@ -68,10 +75,12 @@ class Personne(AvecResponsable):
     courriel_normalise = models.CharField(max_length=254, blank=True, db_index=True, editable=False)
     telephone_normalise = models.CharField(max_length=20, blank=True, db_index=True, editable=False)
     origine = models.CharField(max_length=40, blank=True)
+    cle_recherche = models.CharField(max_length=460, blank=True, editable=False)
 
     def save(self, *args, **kwargs):
         self.courriel_normalise = normaliser_courriel(self.courriel)
         self.telephone_normalise = normaliser_telephone(self.telephone)
+        self.cle_recherche = sans_accents(f"{self.prenom} {self.nom} {self.courriel}")
         super().save(*args, **kwargs)
 
     @classmethod
@@ -120,6 +129,11 @@ class Maison(AvecResponsable):
     audit_energetique_fourni = models.BooleanField(default=False)
     points_douteux = models.TextField(blank=True)
     photo = models.CharField(max_length=300, blank=True)  # emplacement de la photo principale
+    cle_recherche = models.CharField(max_length=300, blank=True, editable=False)
+
+    def save(self, *args, **kwargs):
+        self.cle_recherche = sans_accents(f"{self.adresse} {self.code_postal} {self.commune}")
+        super().save(*args, **kwargs)
 
     @property
     def audit_energetique_requis(self):
@@ -392,6 +406,7 @@ class Visite(AvecResponsable):
     bon_de_visite_signe_le = models.DateTimeField(null=True, blank=True)
     retour = models.TextField(blank=True)  # montré au vendeur sans le nom du visiteur
     retour_saisi_le = models.DateTimeField(null=True, blank=True)
+    interet = models.CharField(max_length=10, blank=True)  # fort, moyen, faible
 
 
 class CompteRendu(models.Model):
@@ -467,9 +482,34 @@ class Tache(AvecResponsable):
     # Une tâche de rappel porte la demande : la cocher, c'est avoir répondu.
     demande = models.ForeignKey("Demande", null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
     essais = models.PositiveSmallIntegerField(default=0)  # appels restés sans réponse
+    # Pour un rendez-vous ou une relance : la personne concernée.
+    personne = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
+    genre = models.CharField(max_length=20, blank=True)  # appel, rendez_vous, ou rien pour une tâche simple
+
+    @property
+    def contact(self):
+        """La personne à appeler ou à rencontrer, s'il y en a une."""
+        return self.demande.personne if self.demande_id else self.personne
 
     class Meta:
         ordering = ["pour_le"]
+
+
+class Echange(models.Model):
+    """Ce qui s'est dit avec une personne : un appel, un rendez-vous, un message. C'est l'historique du dossier."""
+
+    personne = models.ForeignKey(Personne, on_delete=models.CASCADE, related_name="echanges")
+    maison = models.ForeignKey(Maison, null=True, blank=True, on_delete=models.SET_NULL, related_name="echanges")
+    auteur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    quand = models.DateTimeField(default=timezone.now)
+    canal = models.CharField(max_length=20, default="téléphone")
+    texte = models.TextField(blank=True)
+    suite = models.CharField(max_length=40, blank=True)  # rendez-vous fixé, à relancer, sans suite
+
+    class Meta:
+        ordering = ["-quand"]
 
 
 class Journal(models.Model):

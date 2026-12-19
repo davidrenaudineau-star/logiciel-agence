@@ -1,0 +1,18 @@
+{% extends "agence/base.html" %}
+{% block titre %}Nouvelle tâche{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% if maison %}{% url 'fiche_maison' maison.pk %}{% elif personne %}{% url 'fiche_personne' personne.pk %}{% else %}{% url 'aujourd_hui' %}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Retour</a>
+<header class="tete">
+<p class="etiquette">{% if maison %}{{ maison.lieu }}{% elif personne %}{{ personne }}{% else %}Pour moi{% endif %}</p>
+<h1>Nouvelle tâche</h1>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.titre %}
+{% include "agence/_champ.html" with champ=formulaire.quand %}
+</div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter la tâche</button></div>
+</form>
+{% endblock %}

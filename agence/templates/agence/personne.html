@@ -1,0 +1,30 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}{{ personne }}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'dossiers' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Dossiers</a>
+<header class="tete tete--fiche">
+<span class="tete__photo vignette--lettres" aria-hidden="true">{{ personne|initiales }}</span>
+<div><p class="etiquette">{{ role }}</p>
+<h1>{{ personne }}</h1></div>
+</header>
+{% if personne.telephone or personne.courriel %}<div class="contact">
+{% if personne.telephone %}<a class="geste geste--appel" href="tel:{{ personne.telephone_normalise|default:personne.telephone }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>{{ personne.telephone }}</a>{% endif %}
+{% if personne.courriel %}<a class="geste geste--appel" href="mailto:{{ personne.courriel }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></svg>Écrire</a>{% endif %}
+</div>{% endif %}
+
+{% if maisons %}<section aria-labelledby="t-maisons"><h2 id="t-maisons">Maisons</h2>
+<ul class="liste">{% for maison, role in maisons %}<li><a href="{% url 'fiche_maison' maison.pk %}">
+{% include "agence/_vignette.html" with personne=None %}
+<span class="liste__texte"><b>{{ maison.adresse }}</b><span>{{ maison.commune }} · {{ role }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
+</section>{% endif %}
+
+<section aria-labelledby="t-faire"><div class="section__tete"><h2 id="t-faire">À faire</h2><a class="plus-discret" href="{% url 'nouvelle_tache' %}?personne={{ personne.pk }}">+ Tâche</a></div>
+{% if taches %}<ul class="pile">{% for tache in taches %}{% include "agence/_tache.html" with retard=tache.en_retard %}{% endfor %}</ul>
+{% else %}<p class="vide">Rien à faire avec cette personne.</p>{% endif %}
+</section>
+
+<section aria-labelledby="t-histo"><h2 id="t-histo">Historique</h2>
+{% include "agence/_historique.html" %}
+</section>
+{% endblock %}

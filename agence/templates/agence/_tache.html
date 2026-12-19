@@ -1,22 +1,22 @@
-{% load affichage %}<li class="carte{% if retard %} carte--retard{% endif %}" data-genre="{% if tache.demande %}rappel{% else %}tache{% endif %}">
-{% include "agence/_vignette.html" with maison=tache.maison personne=tache.demande.personne %}
+{% load affichage %}{% with contact=tache.contact %}<li class="carte{% if retard %} carte--retard{% endif %}" data-genre="{{ tache.genre|default:'tache' }}">
+{% if contact %}{% include "agence/_vignette.html" with maison=None personne=contact %}{% else %}{% include "agence/_vignette.html" with maison=tache.maison personne=None %}{% endif %}
 <div class="carte__texte">
-{% if retard %}<p class="pastille pastille--retard">{{ tache.pour_le|depuis:maintenant|capfirst }}</p>{% else %}<p class="carte__heure">{% if tache.demande %}Avant {% endif %}{{ tache.pour_le|heure }}</p>{% endif %}
-{% if tache.demande %}
-<p class="carte__titre">Rappeler {{ tache.demande.personne }}</p>
-<p class="carte__detail">{{ tache.demande.objet|capfirst }}{% if tache.maison %} · {{ tache.maison.lieu }}{% endif %}{% if tache.essais %} · déjà {{ tache.essais }} appel{{ tache.essais|pluralize }} sans réponse{% endif %}</p>
+{% if retard %}<p class="pastille pastille--retard">{{ tache.pour_le|depuis:maintenant|capfirst }}</p>{% else %}<p class="carte__heure">{% if tache.genre == "appel" %}Avant {% endif %}{{ tache.pour_le|heure }}</p>{% endif %}
+{% if contact %}
+<p class="carte__titre"><a href="{% url 'fiche_personne' contact.pk %}">{% if tache.genre == "appel" %}Rappeler {{ contact }}{% else %}{{ tache.titre }}{% endif %}</a></p>
+<p class="carte__detail">{% if tache.demande %}{{ tache.demande.objet|capfirst }}{% if tache.maison %} · {% endif %}{% endif %}{% if tache.maison %}{{ tache.maison.lieu }}{% endif %}{% if tache.essais %} · déjà {{ tache.essais }} appel{{ tache.essais|pluralize }} sans réponse{% endif %}</p>
 {% if tache.demande.texte %}<p class="carte__note">« {{ tache.demande.texte }} »</p>{% endif %}
 {% else %}
-<p class="carte__titre">{{ tache.titre }}</p>
+<p class="carte__titre">{% if tache.maison %}<a href="{% url 'fiche_maison' tache.maison.pk %}">{{ tache.titre }}</a>{% else %}{{ tache.titre }}{% endif %}</p>
 {% if tache.maison %}<p class="carte__detail">{{ tache.maison.lieu }}</p>{% endif %}
 {% endif %}
 </div>
-{% if not tache.demande %}<form method="post" action="{% url 'tache_faite' tache.pk %}" class="cocher js-cocher">{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}
+{% if tache.genre != "appel" %}<form method="post" action="{% url 'tache_faite' tache.pk %}" class="cocher js-cocher">{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}
 <button type="submit" aria-label="Marquer comme fait : {{ tache.titre }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12.5 3.3 3.3L17 9"/></svg></button></form>{% endif %}
-{% if tache.demande %}<div class="carte__gestes">
-{% if tache.demande.personne.telephone %}<a class="geste geste--appel geste--large" href="tel:{{ tache.demande.personne.telephone_normalise|default:tache.demande.personne.telephone }}">
-<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>{{ tache.demande.personne.telephone }}</a>{% endif %}
-<form method="post" action="{% url 'tache_faite' tache.pk %}" class="js-cocher">{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}<button type="submit" class="geste geste--fait"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12.5 3.3 3.3L17 9"/></svg>Joint</button></form>
+{% if tache.genre == "appel" %}<div class="carte__gestes">
+{% if contact.telephone %}<a class="geste geste--appel geste--large" href="tel:{{ contact.telephone_normalise|default:contact.telephone }}">
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>{{ contact.telephone }}</a>{% endif %}
+<a class="geste geste--fait" href="{% url 'appel_abouti' tache.pk %}{% if retour %}?retour={{ retour }}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12.5 3.3 3.3L17 9"/></svg>Joint</a>
 <form method="post" action="{% url 'pas_joint' tache.pk %}">{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}<button type="submit" class="geste">Pas joint</button></form>
 </div>{% endif %}
-</li>
+</li>{% endwith %}

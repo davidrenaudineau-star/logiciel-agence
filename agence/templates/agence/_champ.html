@@ -1,5 +1,5 @@
 <p class="champ{% if champ.errors %} champ--erreur{% endif %}">
-<label for="{{ champ.id_for_label }}"><span>{{ champ.label }}</span>{% if not champ.field.required %}<i>facultatif</i>{% endif %}</label>
+<label for="{{ champ.id_for_label }}"><span>{{ champ.label }}</span>{% if not champ.field.required and not sans_mention %}<i>facultatif</i>{% endif %}</label>
 {{ champ }}
 {% for erreur in champ.errors %}<span class="erreur">{{ erreur }}</span>{% endfor %}
 </p>
