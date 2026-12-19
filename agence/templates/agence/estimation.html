@@ -65,9 +65,9 @@
 <form method="post" class="mesures">{% csrf_token %}<input type="hidden" name="action" value="maison">
 <div class="groupe groupe--deux">
 <p class="champ"><label for="id_surface"><span>Surface habitable</span><i>m²</i></label>
-<input id="id_surface" name="surface" inputmode="numeric" value="{{ maison.surface_m2|default_if_none:''|milliers }}" placeholder="150"></p>
+<input id="id_surface" name="surface" inputmode="numeric" value="{{ maison.surface_m2|default_if_none:''|milliers }}" placeholder="ex. 150"></p>
 <p class="champ"><label for="id_terrain"><span>Terrain</span><i>m²</i></label>
-<input id="id_terrain" name="terrain" inputmode="numeric" value="{{ maison.terrain_m2|default_if_none:''|milliers }}" placeholder="1 200"></p>
+<input id="id_terrain" name="terrain" inputmode="numeric" value="{{ maison.terrain_m2|default_if_none:''|milliers }}" placeholder="ex. 1 200"></p>
 </div>
 {% if maison.surface_m2 %}<button type="submit" class="plus-discret mesures__relance">Chercher à nouveau</button>
 {% else %}<button type="submit" class="bouton bouton--doux bouton--large">Chercher les ventes comparables</button>{% endif %}
