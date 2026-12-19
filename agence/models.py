@@ -119,13 +119,18 @@ class Maison(AvecResponsable):
     debroussaillement = models.BooleanField(null=True, blank=True)  # None = question pas encore posée
     audit_energetique_fourni = models.BooleanField(default=False)
     points_douteux = models.TextField(blank=True)
+    photo = models.CharField(max_length=300, blank=True)  # emplacement de la photo principale
 
     @property
     def audit_energetique_requis(self):
         return self.classe_energie.upper() in ("E", "F", "G")
 
+    @property
+    def lieu(self):
+        return ", ".join(morceau for morceau in (self.adresse, self.commune) if morceau)
+
     def __str__(self):
-        return f"{self.adresse}, {self.commune}"
+        return self.lieu
 
 
 class Proprietaire(models.Model):
@@ -398,6 +403,7 @@ class CompteRendu(models.Model):
     valide_par = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    valide_le = models.DateTimeField(null=True, blank=True)
     envoye_le = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -458,6 +464,9 @@ class Tache(AvecResponsable):
     pour_le = models.DateTimeField()
     faite_le = models.DateTimeField(null=True, blank=True)
     maison = models.ForeignKey(Maison, null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
+    # Une tâche de rappel porte la demande : la cocher, c'est avoir répondu.
+    demande = models.ForeignKey("Demande", null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
+    essais = models.PositiveSmallIntegerField(default=0)  # appels restés sans réponse
 
     class Meta:
         ordering = ["pour_le"]

@@ -140,3 +140,8 @@ if EN_REEL:
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_REDIRECT_EXEMPT = [r"^sante/$"]
+
+# Connexion à l'espace agence
+LOGIN_URL = "connexion"
+LOGIN_REDIRECT_URL = "aujourd_hui"
+LOGOUT_REDIRECT_URL = "connexion"

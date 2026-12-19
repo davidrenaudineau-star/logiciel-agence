@@ -40,3 +40,12 @@ dépendre d'aucun hébergeur.
     produit un fichier que cette base refuse à la restauration (vu le 19 décembre : outil 17,
     base 16). Les tests tournent donc sur PostgreSQL 17, et l'hébergement devra fournir la même
     version que ses outils.
+
+## 15. Premiers écrans de l'espace agence (19 décembre 2026)
+
+- Les écrans sont des pages Django classiques (gabarits, une feuille de style, très peu de JavaScript) : tout marche sans JavaScript, y compris cocher une tâche.
+- Direction « carnet de maison calme » : fond papier, cartes blanches sans ombre, bleu nuit, un seul bleu d'action, titres en Newsreader, texte en Figtree. Les deux polices (licence OFL) sont servies par le logiciel lui-même : aucun appel à un service extérieur.
+- Une tâche de rappel porte sa demande : la cocher marque la demande comme répondue ; « Pas joint » la laisse ouverte et reprogramme le rappel ; un appui par erreur s'annule.
+- Un négociateur voit ses dossiers et ce qui n'est encore à personne ; le titulaire voit tout. La règle est dans `parcours.a_lui`.
+- `manage.py demonstration` crée de faux dossiers (noms inventés, numéros réservés à la fiction, photos d'ambiance Unsplash). La commande est refusée en mode réel.
+- À faire avant toute mise en ligne : limiter les tentatives de connexion, ne plus activer le mode de mise au point par défaut, jours fériés dans les heures ouvrées, alerte avant l'échéance d'un rappel.

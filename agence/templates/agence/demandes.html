@@ -1,0 +1,33 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block titre %}Demandes{% endblock %}
+{% block contenu %}
+<header class="tete">
+<p class="etiquette">{{ maintenant|jour_long }}</p>
+<h1>Demandes</h1>
+<p class="guide">{% if sans_reponse_liste %}{{ sans_reponse_liste|length }} sans réponse.{% else %}Tout le monde a eu une réponse.{% endif %}</p>
+</header>
+
+<section aria-labelledby="t-sans">
+<h2 id="t-sans">Sans réponse</h2>
+{% if sans_reponse_liste %}
+<ul class="pile">
+{% for demande in sans_reponse_liste %}{% if demande.rappel %}{% include "agence/_tache.html" with tache=demande.rappel retard=demande.en_retard retour="demandes" %}{% else %}<li class="carte">
+{% include "agence/_vignette.html" with maison=demande.maison personne=demande.personne %}
+<div class="carte__texte"><p class="carte__titre">{{ demande.personne }}</p>
+<p class="carte__detail">{{ demande.objet|capfirst }} · reçue {{ demande.recue_le|jour_long }}</p></div></li>{% endif %}{% endfor %}
+</ul>
+{% else %}<p class="vide">Aucune demande en attente.</p>{% endif %}
+</section>
+
+<section aria-labelledby="t-repondues">
+<h2 id="t-repondues">Répondues</h2>
+{% if repondues %}
+<ul class="lignes">
+{% for demande in repondues %}<li>
+<svg class="icone fait" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12.5 3.3 3.3L17 9"/></svg>
+<span class="lignes__nom">{{ demande.personne }}</span>
+<span class="lignes__detail">{{ demande.objet|capfirst }} · {{ demande.traitee_le|jour_long }}</span></li>{% endfor %}
+</ul>
+{% else %}<p class="vide">Les demandes répondues s'afficheront ici.</p>{% endif %}
+</section>
+{% endblock %}

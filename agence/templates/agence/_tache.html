@@ -1,0 +1,20 @@
+{% load affichage %}<li class="carte{% if retard %} carte--retard{% endif %}">
+{% include "agence/_vignette.html" with maison=tache.maison personne=tache.demande.personne %}
+<div class="carte__texte">
+{% if tache.demande %}
+<p class="carte__titre">Rappeler {{ tache.demande.personne }}</p>
+<p class="carte__detail">{% if retard %}<span class="pastille pastille--retard">En retard {{ tache.pour_le|depuis:maintenant }}</span>{% else %}<b>Avant {{ tache.pour_le|heure }}</b>{% endif %}{{ tache.demande.objet|capfirst }}{% if tache.maison %} · {{ tache.maison.lieu }}{% endif %}{% if tache.essais %} · déjà {{ tache.essais }} appel{{ tache.essais|pluralize }} sans réponse{% endif %}</p>
+{% if tache.demande.texte %}<p class="carte__note">« {{ tache.demande.texte|truncatechars:90 }} »</p>{% endif %}
+<div class="carte__gestes">
+{% if tache.demande.personne.telephone %}<a class="appel" href="tel:{{ tache.demande.personne.telephone_normalise|default:tache.demande.personne.telephone }}">
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>{{ tache.demande.personne.telephone }}</a>{% endif %}
+<form method="post" action="{% url 'pas_joint' tache.pk %}">{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}<button type="submit" class="discret">Pas joint</button></form>
+</div>
+{% else %}
+<p class="carte__titre">{{ tache.titre }}</p>
+<p class="carte__detail">{% if retard %}<span class="pastille pastille--retard">En retard {{ tache.pour_le|depuis:maintenant }}</span>{% else %}<b>{{ tache.pour_le|heure }}</b>{% endif %}{% if tache.maison %}{{ tache.maison.lieu }}{% endif %}</p>
+{% endif %}
+</div>
+<form method="post" action="{% url 'tache_faite' tache.pk %}" class="cocher">{% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}
+<button type="submit" aria-label="Marquer comme fait : {% if tache.demande %}rappeler {{ tache.demande.personne }}{% else %}{{ tache.titre }}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 12.5 3.3 3.3L17 9"/></svg></button></form>
+</li>

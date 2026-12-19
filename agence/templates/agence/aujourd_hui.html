@@ -1,0 +1,66 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block contenu %}
+{% if cochee %}<form method="post" action="{% url 'tache_rouverte' cochee.pk %}" class="annonce">{% csrf_token %}
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/></svg>
+<span>Fait : {{ cochee.titre|truncatechars:60 }}</span><button type="submit" class="discret">Annuler</button></form>{% endif %}
+<header class="tete">
+<p class="etiquette">{{ maintenant|jour_long }}</p>
+<h1>Aujourd'hui</h1>
+<p class="guide">{{ phrase }}</p>
+</header>
+
+{% if liste.a_valider %}
+<section aria-labelledby="t-valider">
+<h2 id="t-valider">À valider</h2>
+<ul class="pile">
+{% for cr in liste.a_valider %}<li class="carte carte--valider">
+{% include "agence/_vignette.html" with maison=cr.mandat.maison %}
+<div class="carte__texte">
+<p class="carte__titre">{{ cr.mandat.maison.lieu }}</p>
+<p class="carte__detail">Compte rendu de la semaine à relire</p>
+<a class="bouton bouton--doux" href="{% url 'compte_rendu' cr.pk %}">Lire et valider</a>
+</div>
+</li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+
+{% if liste.en_retard %}
+<section aria-labelledby="t-retard">
+<h2 id="t-retard">En retard</h2>
+<ul class="pile">
+{% for tache in liste.en_retard %}{% include "agence/_tache.html" with retard=True %}{% endfor %}
+</ul>
+</section>
+{% endif %}
+
+<section aria-labelledby="t-jour">
+<h2 id="t-jour">Dans la journée</h2>
+{% if programme %}
+<ul class="pile">
+{% for ligne in programme %}{% if ligne.tache %}{% include "agence/_tache.html" with tache=ligne.tache retard=False %}{% else %}{% with visite=ligne.visite %}<li class="carte carte--visite">
+{% include "agence/_vignette.html" with maison=visite.maison %}
+<div class="carte__texte">
+<p class="carte__titre">Visite avec {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</p>
+<p class="carte__detail"><b>{{ visite.creneau|heure }}</b>{{ visite.maison.lieu }}</p>
+</div>
+</li>{% endwith %}{% endif %}{% endfor %}
+</ul>
+{% else %}<p class="vide">Rien d'autre de prévu aujourd'hui.</p>{% endif %}
+</section>
+
+{% if liste.ensuite %}
+<section aria-labelledby="t-ensuite">
+<h2 id="t-ensuite">Ensuite</h2>
+<ul class="lignes">
+{% for tache in liste.ensuite %}<li>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+<span class="lignes__nom">{{ tache.titre }}</span>
+<span class="lignes__detail">{{ tache.pour_le|jour_long|capfirst }}, {{ tache.pour_le|heure }}</span></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+
+<form method="post" action="{% url 'deconnexion' %}" class="pied">{% csrf_token %}
+<span>{{ user.get_full_name|default:user.username }}</span><button type="submit">Se déconnecter</button></form>
+{% endblock %}

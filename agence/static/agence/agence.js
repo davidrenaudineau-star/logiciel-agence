@@ -1,0 +1,33 @@
+// Deux petits gestes, et l'écran marche aussi sans eux.
+
+// 1. Cocher : le cercle se remplit, la carte s'efface, puis la tâche est enregistrée.
+document.querySelectorAll(".cocher").forEach(function (formulaire) {
+  formulaire.addEventListener("submit", function (evenement) {
+    if (formulaire.dataset.parti) return;
+    evenement.preventDefault();
+    formulaire.dataset.parti = "1";
+    formulaire.querySelector("button").classList.add("fait");
+    var carte = formulaire.closest(".carte");
+    setTimeout(function () { carte.classList.add("part"); }, 250);
+    setTimeout(function () { formulaire.submit(); }, 450);
+  });
+});
+
+// 2. Nouvelle demande : l'adresse de la maison ne sert que pour une estimation.
+var choix = document.querySelectorAll('input[name="objet"]');
+function montrerAdresse() {
+  var estimation = document.querySelector('input[name="objet"]:checked');
+  document.querySelectorAll(".pour-estimation").forEach(function (champ) {
+    champ.classList.toggle("masque", !estimation || estimation.value !== "estimation");
+  });
+}
+choix.forEach(function (bouton) { bouton.addEventListener("change", montrerAdresse); });
+if (choix.length) montrerAdresse();
+
+// 3. Un seul envoi par formulaire de saisie, même si le doigt appuie deux fois.
+document.querySelectorAll("form.saisie").forEach(function (formulaire) {
+  formulaire.addEventListener("submit", function (evenement) {
+    if (formulaire.dataset.parti) { evenement.preventDefault(); return; }
+    formulaire.dataset.parti = "1";
+  });
+});

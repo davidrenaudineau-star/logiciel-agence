@@ -1,0 +1,49 @@
+"""Petites mises en forme à la française pour les écrans."""
+
+from django import template
+from django.utils import timezone
+
+register = template.Library()
+
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+        "novembre", "décembre"]
+
+
+def _locale(moment):
+    return timezone.localtime(moment) if timezone.is_aware(moment) else moment
+
+
+@register.filter
+def heure(moment):
+    """11 h 30, ou 11 h quand l'heure est ronde."""
+    m = _locale(moment)
+    return f"{m.hour} h {m.minute:02d}" if m.minute else f"{m.hour} h"
+
+
+@register.filter
+def jour_long(moment):
+    """samedi 19 décembre"""
+    m = _locale(moment) if hasattr(moment, "hour") else moment
+    quantieme = "1er" if m.day == 1 else str(m.day)
+    return f"{JOURS[m.weekday()]} {quantieme} {MOIS[m.month - 1]}"
+
+
+@register.filter
+def depuis(moment, maintenant):
+    """Pour un retard : « depuis 9 h 40 », « depuis hier », « depuis jeudi »."""
+    m, n = _locale(moment), _locale(maintenant)
+    ecart = (n.date() - m.date()).days
+    if ecart <= 0:
+        return f"depuis {heure(m)}"
+    if ecart == 1:
+        return "depuis hier"
+    if ecart < 7:
+        return f"depuis {JOURS[m.weekday()]}"
+    return f"depuis le {m.day} {MOIS[m.month - 1]}"
+
+
+@register.filter
+def initiales(personne):
+    lettres = [mot[0] for mot in f"{personne.prenom} {personne.nom}".split() if mot]
+    return "".join(lettres[:2]).upper()
