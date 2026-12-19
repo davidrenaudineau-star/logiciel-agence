@@ -36,3 +36,7 @@ dépendre d'aucun hébergeur.
 13. **Pas encore fait, volontairement** : dépôt des sauvegardes chez un second hébergeur, stockage
     des fichiers (compatible S3), tâches de fond, module d'IA. Ils seront écrits quand un écran en
     aura besoin, derrière des interfaces standard, sans service propre à un fournisseur.
+14. **Outils de sauvegarde et base de la même version.** Un `pg_dump` plus récent que la base
+    produit un fichier que cette base refuse à la restauration (vu le 19 décembre : outil 17,
+    base 16). Les tests tournent donc sur PostgreSQL 17, et l'hébergement devra fournir la même
+    version que ses outils.
