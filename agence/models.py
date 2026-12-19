@@ -548,7 +548,7 @@ class Echange(models.Model):
     quand = models.DateTimeField(default=timezone.now)
     canal = models.CharField(max_length=20, default="téléphone")
     texte = models.TextField(blank=True)
-    suite = models.CharField(max_length=40, blank=True)  # rendez-vous fixé, à relancer, sans suite
+    suite = models.CharField(max_length=160, blank=True)  # rendez-vous fixé, à relancer, sans suite
 
     class Meta:
         ordering = ["-quand"]
