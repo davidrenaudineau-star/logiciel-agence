@@ -206,11 +206,11 @@ class Affichage(TestCase):
         from datetime import datetime
         from zoneinfo import ZoneInfo
         paris = ZoneInfo("Europe/Paris")
-        self.assertEqual(heure(datetime(2027, 1, 4, 11, 30, tzinfo=paris)), "11 h 30")
-        self.assertEqual(heure(datetime(2027, 1, 4, 9, 0, tzinfo=paris)), "9 h")
+        self.assertEqual(heure(datetime(2027, 1, 4, 11, 30, tzinfo=paris)), "11\u00a0h\u00a030")
+        self.assertEqual(heure(datetime(2027, 1, 4, 9, 0, tzinfo=paris)), "9\u00a0h")
         self.assertEqual(jour_long(datetime(2027, 1, 1, 9, 0, tzinfo=paris)), "vendredi 1er janvier")
         maintenant = datetime(2027, 1, 6, 15, 0, tzinfo=paris)
-        self.assertEqual(depuis(datetime(2027, 1, 6, 9, 40, tzinfo=paris), maintenant), "depuis 9 h 40")
+        self.assertEqual(depuis(datetime(2027, 1, 6, 9, 40, tzinfo=paris), maintenant), "depuis 9\u00a0h\u00a040")
         self.assertEqual(depuis(datetime(2027, 1, 5, 9, 40, tzinfo=paris), maintenant), "depuis hier")
         self.assertEqual(depuis(datetime(2027, 1, 4, 9, 40, tzinfo=paris), maintenant), "depuis lundi")
 

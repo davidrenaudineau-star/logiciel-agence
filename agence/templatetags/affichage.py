@@ -18,7 +18,8 @@ def _locale(moment):
 def heure(moment):
     """11 h 30, ou 11 h quand l'heure est ronde."""
     m = _locale(moment)
-    return f"{m.hour} h {m.minute:02d}" if m.minute else f"{m.hour} h"
+    # espaces insécables : l'heure ne se coupe jamais en fin de ligne
+    return f"{m.hour}\u00a0h\u00a0{m.minute:02d}" if m.minute else f"{m.hour}\u00a0h"
 
 
 @register.filter
