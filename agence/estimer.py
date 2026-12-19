@@ -184,7 +184,7 @@ def montant(texte, nom="Le montant"):
     brut = str(texte or "").replace("€", "").replace("\u202f", "").replace("\xa0", "").replace(" ", "").strip()
     if not brut:
         return None
-    if not brut.isdigit():
+    if len(brut) > 12 or not (brut.isascii() and brut.isdigit()):
         raise ValidationError(f"{nom} s’écrit en euros, en chiffres seulement : 895 000.")
     valeur = int(brut)
     if not PRIX_MINIMUM <= valeur <= PRIX_MAXIMUM:
@@ -306,13 +306,15 @@ def remettre(estimation, auteur, maintenant=None, jour=None):
     if mandat is None:
         mandat = Mandat.objects.create(maison=maison, responsable=maison.responsable or auteur)
     from .etats import changer_etat
-    if mandat.etat == Mandat.Etat.DEMANDE:
-        changer_etat(mandat, Mandat.Etat.RENDEZ_VOUS, auteur)
-    if mandat.etat in (Mandat.Etat.RENDEZ_VOUS, Mandat.Etat.A_SUIVRE):
-        changer_etat(mandat, Mandat.Etat.ESTIMEE, auteur)
-    if mandat.etat == Mandat.Etat.ESTIMEE:
-        mandat.prix = estimation.prix_conseille
-        mandat.save(update_fields=["prix"])
+    # Un mandat qui a pris son numéro au registre ne bouge plus : ni son état, ni son prix.
+    if not mandat.numero:
+        if mandat.etat == Mandat.Etat.DEMANDE:
+            changer_etat(mandat, Mandat.Etat.RENDEZ_VOUS, auteur)
+        if mandat.etat in (Mandat.Etat.RENDEZ_VOUS, Mandat.Etat.A_SUIVRE):
+            changer_etat(mandat, Mandat.Etat.ESTIMEE, auteur)
+        if mandat.etat == Mandat.Etat.ESTIMEE:
+            mandat.prix = estimation.prix_conseille
+            mandat.save(update_fields=["prix"])
     maison.taches.filter(genre="estimation", faite_le__isnull=True).update(faite_le=maintenant)
     personne = vendeur_de(maison)
     fourchette = f" (fourchette de {_milliers(basse)} à {_milliers(haute)} €)" if basse else ""

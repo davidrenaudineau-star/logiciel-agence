@@ -85,6 +85,8 @@ class Personne(AvecResponsable):
     conjoint = models.CharField(max_length=120, blank=True)  # prénom et nom de la personne qui décide avec elle
     situation = models.CharField(max_length=160, blank=True)  # locataire, propriétaire, bail jusqu'à…
     adresse = models.CharField(max_length=250, blank=True)  # où lui écrire : pas forcément la maison à vendre
+    ne_le = models.DateField(null=True, blank=True)  # pour le contrôle d'identité et le texte du mandat
+    ne_a = models.CharField(max_length=80, blank=True)
     cle_recherche = models.CharField(max_length=460, blank=True, editable=False)
 
     def save(self, *args, **kwargs):
@@ -162,10 +164,14 @@ class Proprietaire(models.Model):
 
     class Titre(models.TextChoices):
         SEUL = "seul", "Seul propriétaire"
-        COUPLE = "couple", "Couple"
-        INDIVISION = "indivision", "Indivision"
+        EPOUX = "epoux", "Époux"
+        INDIVISION = "indivision", "Indivision (pacsés, concubins, famille)"
+        USUFRUIT = "usufruit", "Usufruit ou nue-propriété"
         SUCCESSION = "succession", "Succession"
         SOCIETE = "societe", "Société"
+        PROTEGE = "protege", "Majeur sous tutelle"
+        CURATELLE = "curatelle", "Majeur sous curatelle"
+        CONJOINT = "conjoint", "Conjoint non propriétaire (logement de la famille)"
 
     maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="proprietaires")
     personne = models.ForeignKey(Personne, on_delete=models.PROTECT, related_name="proprietes")
@@ -173,6 +179,9 @@ class Proprietaire(models.Model):
     part = models.CharField(max_length=40, blank=True)
     doit_signer = models.BooleanField(default=True)
     justificatif_vu_le = models.DateField(null=True, blank=True)
+    # S'il ne signe pas lui-même : qui signe pour lui, et le jour où le pouvoir écrit a été vu.
+    represente_par = models.CharField(max_length=120, blank=True)
+    pouvoir_vu_le = models.DateField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["maison", "personne"], name="un_lien_par_personne")]
@@ -262,14 +271,35 @@ class Mandat(AvecResponsable):
     fiche_information_remise_le = models.DateTimeField(null=True, blank=True)
     bareme_remis_le = models.DateTimeField(null=True, blank=True)
     exemplaire_remis_le = models.DateTimeField(null=True, blank=True)
+    formulaire_retractation_remis_le = models.DateTimeField(null=True, blank=True)
+    signe_a = models.CharField(max_length=80, blank=True)  # la commune où le mandat a été signé
+    agence_signe_le = models.DateTimeField(null=True, blank=True)  # signé pour l'agence, par qui en a le droit
     signe_le = models.DateTimeField(null=True, blank=True)  # date de la dernière signature
     demande_expresse_le = models.DateTimeField(null=True, blank=True)  # commencer avant la fin du délai
 
     @property
-    def fin_retractation(self):
+    def dernier_jour_retractation(self):
+        """Le dernier jour où le vendeur peut envoyer sa rétractation.
+
+        Le jour de la signature ne compte pas ; le délai va jusqu'au soir du quatorzième jour, et jusqu'au
+        premier jour ouvrable suivant s'il tombe un samedi, un dimanche ou un jour férié.
+        """
         if not self.signe_le or not self.signe_hors_etablissement:
             return None
-        return self.signe_le + timezone.timedelta(days=DELAI_RETRACTATION_MANDAT_JOURS)
+        from .horaires import est_ferie
+        jour = timezone.localdate(self.signe_le) + timezone.timedelta(days=DELAI_RETRACTATION_MANDAT_JOURS)
+        while jour.weekday() >= 5 or est_ferie(jour):
+            jour += timezone.timedelta(days=1)
+        return jour
+
+    @property
+    def fin_retractation(self):
+        """L'instant où le délai est passé : minuit, à la fin du dernier jour."""
+        jour = self.dernier_jour_retractation
+        if jour is None:
+            return None
+        lendemain = timezone.datetime.combine(jour + timezone.timedelta(days=1), timezone.datetime.min.time())
+        return timezone.make_aware(lendemain)
 
     def en_retractation(self, maintenant=None):
         fin = self.fin_retractation
@@ -277,7 +307,8 @@ class Mandat(AvecResponsable):
 
     def signataires_manquants(self):
         signes = set(self.signatures.values_list("proprietaire_id", flat=True))
-        return [p for p in self.maison.proprietaires.filter(doit_signer=True) if p.pk not in signes]
+        # Chacun a sa ligne de signature : la sienne, ou celle de la personne qui signe pour lui.
+        return [p for p in self.maison.proprietaires.all() if p.pk not in signes]
 
 
 class SignatureMandat(models.Model):
@@ -329,6 +360,9 @@ class Controle(models.Model):
     pieces_vues = models.TextField(blank=True)  # ce qui a été vu, et où la copie est gardée
     niveau_risque = models.CharField(max_length=20, blank=True)
     gel_avoirs_verifie_le = models.DateField(null=True, blank=True)
+    piece_type = models.CharField(max_length=30, blank=True)  # le type de pièce vue ; ni copie ni numéro
+    questions = models.JSONField(default=dict, blank=True)  # les réponses qui guident le niveau de risque
+    refuse = models.BooleanField(default=False)  # l'agent a refusé d'aller plus loin
     decision = models.CharField(max_length=200, blank=True)
     valide_par = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
@@ -337,7 +371,7 @@ class Controle(models.Model):
 
     @property
     def valide(self):
-        return bool(self.valide_par_id and self.valide_le and self.gel_avoirs_verifie_le)
+        return bool(self.valide_par_id and self.valide_le and self.gel_avoirs_verifie_le and not self.refuse)
 
 
 class Piece(models.Model):

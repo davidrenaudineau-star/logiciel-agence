@@ -141,7 +141,7 @@ class VerrouRetractation(Base):
     def test_preparation_bloquee_pendant_quatorze_jours(self):
         with self.assertRaises(Verrou):
             verrous.verifier_preparation(self.mandat)
-        apres = self.mandat.signe_le + timedelta(days=14, minutes=1)
+        apres = self.mandat.fin_retractation + timedelta(minutes=1)
         verrous.verifier_preparation(self.mandat, maintenant=apres)
 
     def test_demande_ecrite_du_vendeur_debloque(self):
@@ -153,7 +153,7 @@ class VerrouRetractation(Base):
         annonce = self.annonce_complete(self.mandat)
         with self.assertRaises(Verrou):
             verrous.verifier_mise_en_ligne(annonce)
-        verrous.verifier_mise_en_ligne(annonce, maintenant=self.mandat.signe_le + timedelta(days=15))
+        verrous.verifier_mise_en_ligne(annonce, maintenant=self.mandat.fin_retractation + timedelta(minutes=1))
 
 
 class VerrouAnnonce(Base):
@@ -161,7 +161,7 @@ class VerrouAnnonce(Base):
         self.mandat, *_ = self.mandat_pret()
         signer_mandat(self.mandat, self.agent)
         self.mandat.refresh_from_db()
-        self.apres = self.mandat.signe_le + timedelta(days=15)
+        self.apres = self.mandat.fin_retractation + timedelta(minutes=1)
 
     def test_annonce_incomplete_bloquee(self):
         annonce = Annonce.objects.create(mandat=self.mandat, texte="Maison.")

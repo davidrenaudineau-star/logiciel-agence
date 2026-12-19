@@ -1,0 +1,175 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Mandat · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ maison.adresse }}</a>
+<header class="tete">
+<p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
+<h1>Mandat</h1>
+{% if phase == "signe" %}<p class="etat etat--tete"><span class="pastille pastille--etat">N° {{ mandat.numero }} au registre</span>signé le {{ mandat.signe_le|date:"j" }}&nbsp;{{ mandat.signe_le|date:"F"|lower }}{% if mandat.signe_a %} à {{ mandat.signe_a }}{% endif %}</p>
+{% elif phase == "a_signer" %}<p class="etat etat--tete"><span class="pastille pastille--etat">N° {{ mandat.numero }} au registre</span>à reporter sur chaque exemplaire</p>
+{% else %}<p class="guide guide--petit">Exclusif, trois mois, honoraires de {{ taux|floatformat:"-2" }}&nbsp;% TTC à la charge du vendeur.</p>{% endif %}
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+
+{% if phase == "signe" or phase == "a_signer" %}
+<dl class="chiffres chiffres--ligne chiffres--egales chiffres--deux">
+<div class="chiffres__fort"><dt>Prix du mandat</dt><dd>{{ mandat.prix|milliers }} <small>€</small></dd><dd class="chiffres__sous">honoraires inclus</dd></div>
+<div><dt>Net vendeur</dt><dd>{{ net|milliers }} <small>€</small></dd><dd class="chiffres__sous">{{ taux|floatformat:"-2" }}&nbsp;% déduits</dd></div>
+</dl>
+{% endif %}
+
+{% if phase == "a_signer" %}<p class="note note--sous-chiffres">Honoraires : {{ honoraires|milliers }}&nbsp;€ TTC. Terme si le mandat est signé aujourd’hui&nbsp;: <b>{{ terme_aujourd_hui|date:"j F Y"|lower }}</b>.</p>
+<details class="replie replie--fin"><summary>À reporter sur le mandat</summary>
+<div class="lecture">
+<p><b>Numéro au registre</b>{{ mandat.numero }}</p>
+<p><b>La maison</b>{{ maison.adresse }}, {{ maison.code_postal }} {{ maison.commune }}</p>
+{% for p in points.proprietaires %}<p><b>{{ p.proprietaire.get_titre_display }}</b>{{ p.personne }}{% if p.personne.ne_le %}<br>Naissance : {{ p.personne.ne_le|date:"j F Y"|lower }}, {{ p.personne.ne_a }}{% endif %}{% if p.represente %}<br>Représenté(e) par {{ p.signataire }}{% elif p.curateur %}<br>Assisté(e) de {{ p.curateur }}, curateur{% endif %}</p>{% endfor %}
+<p><b>Prix, honoraires inclus</b>{{ mandat.prix|milliers }}&nbsp;€, dont {{ honoraires|milliers }}&nbsp;€ TTC d’honoraires ({{ taux|floatformat:"-2" }}&nbsp;%) à la charge du vendeur</p>
+<p><b>Durée</b>Exclusif, trois mois. Terme si signé aujourd’hui&nbsp;: {{ terme_aujourd_hui|date:"j F Y"|lower }}</p>
+</div></details>{% endif %}
+
+{% if phase == "signe" %}
+<div class="lecture lecture--haut">
+<p><b>Signé par</b>{% for p in points.proprietaires %}{{ p.signataire }}{% if p.represente %} pour {{ p.personne }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+{% if echeance %}<p><b>Terme du mandat</b>Le {{ echeance|date:"j" }}&nbsp;{{ echeance|date:"F"|lower }}&nbsp;{{ echeance|date:"Y" }}</p>{% endif %}
+{% if dernier_jour %}<p><b>Rétractation</b>{% if en_retractation %}Le vendeur peut se rétracter jusqu’au {{ dernier_jour|date:"l j F"|lower }} inclus. C’est le jour où il envoie sa lettre qui compte.{% else %}Le délai a pris fin le {{ dernier_jour|date:"l j F"|lower }} au soir.{% endif %}{% if mandat.demande_expresse_le %}<br>Il a demandé par écrit de commencer tout de suite, le {{ mandat.demande_expresse_le|date:"j" }}&nbsp;{{ mandat.demande_expresse_le|date:"F"|lower }}.{% endif %}</p>{% endif %}
+</div>
+{% if en_retractation and not mandat.demande_expresse_le %}<form method="post" class="bloc-action">{% csrf_token %}
+<p class="note note--avant">Pendant ce délai, la mise en vente ne se prépare que si le vendeur l’a demandé par écrit.</p>
+<button type="submit" name="action" value="commencer" class="bouton bouton--doux bouton--large">Il l’a demandé par écrit</button>
+</form>{% endif %}
+{% if dernier_jour %}<details class="replie"{% if erreur %} open{% endif %}><summary>Le vendeur se rétracte</summary>
+<form method="post">{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_envoyee"><span>Rétractation envoyée le</span></label>
+<input id="id_envoyee" name="envoyee" type="date" value="{{ aujourd_hui|date:'Y-m-d' }}" max="{{ aujourd_hui|date:'Y-m-d' }}"></p>
+<p class="champ"><label for="id_motif"><span>Ce qu’il a dit</span><i>facultatif</i></label>
+<input id="id_motif" name="motif" maxlength="150"></p></div>
+<button type="submit" name="action" value="retractation" class="bouton bouton--doux bouton--large bouton--second bouton--grave">Noter la rétractation</button>
+<p class="note">Notez le jour du cachet de la poste ou de l’envoi du courriel. Le mandat s’arrête, sans frais pour le vendeur ; son numéro reste au registre et la rétractation est gardée au dossier.</p>
+</form></details>{% endif %}
+<p class="note">Pour changer le prix, il faudra un avenant signé par tous&nbsp;: cette fonction arrive avec l’annonce.</p>
+
+{% elif phase == "a_signer" %}
+<section aria-labelledby="t-signer"><h2 id="t-signer">Signatures</h2>
+<div class="points">
+{% for p in points.proprietaires %}
+<form method="post" id="p-{{ p.proprietaire.pk }}">{% csrf_token %}<input type="hidden" name="proprietaire" value="{{ p.proprietaire.pk }}">
+<button type="submit" name="action" value="{% if p.signe %}signe_non{% else %}signe{% endif %}" class="point{% if p.signe %} point--fait{% endif %}" aria-pressed="{{ p.signe|yesno:'true,false' }}">
+{% include "agence/_coche.html" with fait=p.signe %}
+<span class="point__texte"><b>{{ p.signataire }} a signé</b><span>{% if p.represente %}Pour {{ p.personne }}, avec son pouvoir{% if p.signe %} · {% endif %}{% endif %}{% if p.signe %}Le {{ p.signature.signe_le|date:"j" }}&nbsp;{{ p.signature.signe_le|date:"F"|lower }}{% elif not p.represente %}À toucher une fois la signature faite{% endif %}</span></span></button></form>
+{% if p.signe %}<details class="replie replie--dans"><summary>Signé un autre jour</summary>
+<form method="post" class="ligne-date">{% csrf_token %}<input type="hidden" name="proprietaire" value="{{ p.proprietaire.pk }}">
+<label class="invisible" for="id_jour_{{ p.proprietaire.pk }}">Signé le</label>
+<input id="id_jour_{{ p.proprietaire.pk }}" name="jour" type="date" value="{{ p.signature.signe_le|date:'Y-m-d' }}" max="{{ aujourd_hui|date:'Y-m-d' }}">
+<button type="submit" name="action" value="signe" class="bouton bouton--doux bouton--second">Corriger</button></form></details>{% endif %}
+{% endfor %}
+<form method="post">{% csrf_token %}
+<button type="submit" name="action" value="{% if mandat.agence_signe_le %}agence_non{% else %}agence{% endif %}" class="point{% if mandat.agence_signe_le %} point--fait{% endif %}" aria-pressed="{{ mandat.agence_signe_le|yesno:'true,false' }}">
+{% include "agence/_coche.html" with fait=mandat.agence_signe_le %}
+<span class="point__texte"><b>Signé pour l’agence</b><span>{% if mandat.agence_signe_le %}Le {{ mandat.agence_signe_le|date:"j" }}&nbsp;{{ mandat.agence_signe_le|date:"F"|lower }}{% else %}Par le titulaire de la carte, ou par vous avec votre attestation d’habilitation{% endif %}</span></span></button></form>
+<form method="post">{% csrf_token %}
+<button type="submit" name="action" value="{% if mandat.exemplaire_remis_le %}exemplaire_non{% else %}exemplaire{% endif %}" class="point{% if mandat.exemplaire_remis_le %} point--fait{% endif %}" aria-pressed="{{ mandat.exemplaire_remis_le|yesno:'true,false' }}">
+{% include "agence/_coche.html" with fait=mandat.exemplaire_remis_le %}
+<span class="point__texte"><b>Un exemplaire signé laissé au vendeur</b><span>{% if mandat.exemplaire_remis_le %}Le {{ mandat.exemplaire_remis_le|date:"j" }}&nbsp;{{ mandat.exemplaire_remis_le|date:"F"|lower }}{% else %}Avec son numéro et le formulaire de rétractation{% endif %}</span></span></button></form>
+</div>
+<p class="note">Le texte du mandat n’est pas encore dans le logiciel (il doit d’abord être relu par un avocat) et la signature en ligne n’est pas branchée : la signature se fait sur papier, et vous notez ici qui a signé.</p>
+</section>
+
+<details class="replie replie--fin"><summary>Un doute au dernier moment</summary>
+<p class="note">Ne faites pas signer. Notez votre refus sur le contrôle de la personne, sans lui dire pourquoi, et appelez le titulaire de la carte.</p>
+<div class="points points--liens">{% for p in points.proprietaires %}<a class="point" href="{% url 'controle_d_identite' maison.pk p.proprietaire.pk %}"><span class="point__texte"><b>Contrôle de {{ p.personne }}</b></span><svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>{% endfor %}</div>
+</details>
+<details class="replie"{% if erreur and not points.signer %} open{% endif %}><summary>Le vendeur n’a finalement pas signé</summary>
+<form method="post">{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_motif"><span>Pourquoi</span></label>
+<input id="id_motif" name="motif" maxlength="150" placeholder="Veut en reparler en famille"></p></div>
+<fieldset class="choix"><legend>Le rappeler</legend><div class="choix__options choix__options--pile">
+{% for valeur, rappel in rappels %}<label><input type="radio" name="rappel" value="{{ valeur }}"{% if forloop.first %} checked{% endif %}><span>{{ rappel.0 }}</span></label>{% endfor %}</div></fieldset>
+<button type="submit" name="action" value="a_suivre" class="bouton bouton--doux bouton--large bouton--second">Mettre le dossier à suivre</button>
+<p class="note">Le n°&nbsp;{{ mandat.numero }} reste pris au registre et ce mandat est gardé comme «&nbsp;non signé&nbsp;». Un nouveau mandat prendra un nouveau numéro.</p>
+</form></details>
+
+<form method="post" class="actions actions--collees actions--champ">{% csrf_token %}
+<p class="champ champ--seul"><label for="id_lieu"><span>Signé à</span></label><input id="id_lieu" name="lieu" maxlength="80" value="{{ maison.commune }}"></p>
+{% if points.signer %}<p class="actions__reste">Il reste {{ points.signer|length }} case{{ points.signer|pluralize }} à cocher</p>{% endif %}
+<button type="submit" name="action" value="conclure" class="bouton bouton--plein{% if points.signer %} bouton--attente{% endif %}"{% if points.signer %} aria-disabled="true"{% endif %}>Le mandat est signé</button>
+</form>
+
+{% elif phase == "arrete" %}
+<p class="vide">{% if mandat.etat == "retracte" %}Le vendeur s’est rétracté. {{ mandat.motif_etat }}{% elif non_signe %}{{ mandat.motif_etat }}{% else %}{{ mandat.get_etat_display }}.{% endif %}</p>
+{% if non_signe or mandat.etat == "retracte" %}<form method="post" class="apres-vide">{% csrf_token %}
+<button type="submit" name="action" value="nouveau" class="bouton bouton--doux bouton--large">Préparer un nouveau mandat</button>
+<p class="note">Il reprend le prix et les propriétaires, et prendra un nouveau numéro au registre.</p></form>{% endif %}
+
+{% elif phase == "avant" %}
+<p class="vide">Le mandat se prépare une fois l’estimation remise au vendeur.</p>
+<a class="bouton bouton--doux bouton--large bouton--lien apres-vide" href="{% url 'estimation' maison.pk %}">Ouvrir l’estimation</a>
+
+{% else %}
+<section aria-labelledby="t-prix"><h2 id="t-prix">Le prix</h2>
+{% if mandat.prix %}<dl class="chiffres chiffres--ligne chiffres--egales chiffres--deux">
+<div class="chiffres__fort"><dt>Prix du mandat</dt><dd>{{ mandat.prix|milliers }} <small>€</small></dd><dd class="chiffres__sous">honoraires inclus</dd></div>
+<div><dt>Net vendeur</dt><dd>{{ net|milliers }} <small>€</small></dd><dd class="chiffres__sous">{{ taux|floatformat:"-2" }}&nbsp;% déduits</dd></div>
+</dl>
+<p class="note note--sous-chiffres">Honoraires : {{ honoraires|milliers }}&nbsp;€ TTC.{% if au_dessus %} <span class="alerte-douce">{{ au_dessus|milliers }}&nbsp;€ au-dessus du prix conseillé à l’estimation.</span>{% endif %}</p>{% endif %}
+<details class="replie replie--fin"{% if not mandat.prix %} open{% endif %}><summary>{% if mandat.prix %}Le vendeur veut un autre prix{% else %}Fixer le prix{% endif %}</summary>
+<form method="post">{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_prix"><span>Prix du mandat</span><i>€, honoraires inclus</i></label>
+<input id="id_prix" name="prix" inputmode="numeric" value="{{ prix }}"></p></div>
+<button type="submit" name="action" value="prix" class="bouton bouton--doux bouton--large bouton--second">Enregistrer ce prix</button>
+<p class="note">Le prix conseillé de l’estimation reste gardé à part, à sa date.</p>
+</form></details>
+</section>
+
+<section aria-labelledby="t-docs"><h2 id="t-docs">À remettre avant de signer</h2>
+<div class="points">
+{% for r in points.remis %}<form method="post">{% csrf_token %}<input type="hidden" name="document" value="{{ r.cle }}">
+<button type="submit" name="action" value="{% if r.quand %}remis_non{% else %}remis{% endif %}" class="point{% if r.quand %} point--fait{% endif %}" aria-pressed="{{ r.quand|yesno:'true,false' }}">
+{% include "agence/_coche.html" with fait=r.quand %}
+<span class="point__texte"><b>{{ r.nom }}</b><span>{% if r.quand %}Remis le {{ r.quand|date:"j" }}&nbsp;{{ r.quand|date:"F"|lower }} à {{ r.quand|heure }}{% elif r.cle == "formulaire" %}Le vendeur a quatorze jours pour changer d’avis{% elif r.cle == "bareme" %}Celui qui est affiché sur le site{% else %}Qui nous sommes, ce que nous faisons, à quel prix{% endif %}</span></span></button></form>{% endfor %}
+</div>
+<p class="note">Faites signer un reçu au vendeur&nbsp;: c’est à l’agence de prouver la remise.</p>
+</section>
+
+<section aria-labelledby="t-proprios"><div class="section__tete"><h2 id="t-proprios">Qui signe</h2><a class="plus-discret" href="{% url 'nouveau_proprietaire' maison.pk %}">+ Personne</a></div>
+{% for p in points.proprietaires %}
+<div class="points" id="p-{{ p.proprietaire.pk }}">
+<p class="points__tete"><b>{{ p.personne }}</b><span>{{ p.proprietaire.get_titre_display }}{% if p.represente %} · {{ p.signataire }} signe à sa place{% elif p.curateur %} · avec {{ p.curateur }}, curateur{% endif %}</span></p>
+<form method="post">{% csrf_token %}<input type="hidden" name="proprietaire" value="{{ p.proprietaire.pk }}">
+<button type="submit" name="action" value="{% if p.droit %}droit_non{% else %}droit{% endif %}" class="point{% if p.droit %} point--fait{% endif %}" aria-pressed="{{ p.droit|yesno:'true,false' }}">
+{% include "agence/_coche.html" with fait=p.droit %}
+<span class="point__texte"><b>{{ p.preuve }}</b><span>{% if p.droit %}Le {{ p.proprietaire.justificatif_vu_le|date:"j" }}&nbsp;{{ p.proprietaire.justificatif_vu_le|date:"F"|lower }}{% elif p.epoux %}Un toucher vaut pour les deux époux{% else %}{{ p.preuve_aide }}{% endif %}</span></span></button></form>
+<a class="point{% if p.controle %} point--fait{% endif %}{% if p.refuse %} point--refus{% endif %}" href="{% url 'controle_d_identite' maison.pk p.proprietaire.pk %}">
+{% include "agence/_coche.html" with fait=p.controle %}
+<span class="point__texte"><b>Contrôle d’identité</b><span>{% if p.controle %}Validé{% elif p.refuse %}Refusé : le mandat ne peut pas être signé{% elif p.represente %}Le sien et celui de {{ p.signataire }}{% elif p.conjoint %}Par prudence : il n’est pas vendeur, mais il signe{% else %}Pièce, questions de vigilance, gels d’avoirs{% endif %}</span></span>
+<svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>
+{% if p.pouvoir_attendu %}<form method="post">{% csrf_token %}<input type="hidden" name="proprietaire" value="{{ p.proprietaire.pk }}">
+<button type="submit" name="action" value="{% if p.pouvoir %}pouvoir_non{% else %}pouvoir{% endif %}" class="point{% if p.pouvoir %} point--fait{% endif %}" aria-pressed="{{ p.pouvoir|yesno:'true,false' }}">
+{% include "agence/_coche.html" with fait=p.pouvoir %}
+<span class="point__texte"><b>Pouvoir de {{ p.signataire }} vu</b><span>{% if p.pouvoir %}Le {{ p.proprietaire.pouvoir_vu_le|date:"j" }}&nbsp;{{ p.proprietaire.pouvoir_vu_le|date:"F"|lower }}{% else %}L’écrit qui l’autorise à signer pour {{ p.personne }}{% endif %}</span></span></button></form>{% endif %}
+<details class="replie replie--dans replie--corriger"><summary>Corriger</summary>
+<form method="post" class="ligne-deux">{% csrf_token %}<input type="hidden" name="proprietaire" value="{{ p.proprietaire.pk }}">
+<a class="bouton bouton--doux bouton--second bouton--lien" href="{% url 'modifier_personne' p.personne.pk %}">Modifier la fiche</a>
+<button type="submit" name="action" value="retirer" class="bouton bouton--second bouton--grave">Retirer de la liste</button></form></details>
+</div>
+{% empty %}<p class="vide">Personne pour l’instant. Ajoutez celui ou celle qui possède la maison.</p>{% endfor %}
+<p class="note">Tous ceux qui possèdent la maison signent, et le conjoint aussi si c’est le logement d’un couple marié. Pas de réseau chez le vendeur&nbsp;? Le titulaire de la carte peut prendre le numéro pour vous.</p>
+</section>
+
+<details class="replie"{% if erreur and not points.avant %} open{% endif %}><summary>Le vendeur ne signe pas maintenant</summary>
+<form method="post">{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_motif"><span>Pourquoi</span></label>
+<input id="id_motif" name="motif" maxlength="200" placeholder="Réfléchit, compare, attend le printemps"></p></div>
+<fieldset class="choix"><legend>Le rappeler</legend><div class="choix__options choix__options--pile">
+{% for valeur, rappel in rappels %}<label><input type="radio" name="rappel" value="{{ valeur }}"{% if forloop.first %} checked{% endif %}><span>{{ rappel.0 }}</span></label>{% endfor %}</div></fieldset>
+<button type="submit" name="action" value="a_suivre" class="bouton bouton--doux bouton--large bouton--second">Mettre le dossier à suivre</button>
+</form></details>
+
+<form method="post" class="actions actions--collees">{% csrf_token %}
+{% if points.avant %}<p class="actions__reste">Il reste {{ points.avant|length }} point{{ points.avant|pluralize }} avant le numéro</p>{% else %}<p class="actions__reste">Tout est prêt. Le numéro se reporte sur le mandat avant de signer.</p>{% endif %}
+<button type="submit" name="action" value="numero" class="bouton bouton--plein{% if points.avant %} bouton--attente{% endif %}"{% if points.avant %} aria-disabled="true"{% endif %}>Prendre le numéro au registre</button>
+</form>
+{% endif %}
+{% endblock %}

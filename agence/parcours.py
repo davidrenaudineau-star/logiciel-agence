@@ -242,8 +242,11 @@ def fin_du_mandat(mandat):
     """Le mandat exclusif dure trois mois, de date à date. None tant qu'il n'est pas signé."""
     if not mandat or not mandat.signe_le or mandat.etat != Mandat.Etat.SIGNE:
         return None
+    return terme_si_signe_le(timezone.localdate(mandat.signe_le))
+
+
+def terme_si_signe_le(jour):
     from calendar import monthrange
-    jour = timezone.localdate(mandat.signe_le)
     mois, annee = (jour.month + 3 - 1) % 12 + 1, jour.year + (jour.month + 3 - 1) // 12
     return jour.replace(year=annee, month=mois, day=min(jour.day, monthrange(annee, mois)[1]))
 

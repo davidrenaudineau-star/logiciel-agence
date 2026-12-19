@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -805,5 +806,312 @@ class CeQueLExpertAttendait(Base):
 
     def test_echeance_du_mandat_sur_la_fiche(self):
         Mandat.objects.filter(maison=self.maison).update(
-            etat=Mandat.Etat.SIGNE, signe_le=timezone.now().replace(year=2026, month=11, day=30))
+            etat=Mandat.Etat.SIGNE, signe_le=timezone.now().replace(year=2026, month=11, day=30, hour=12))  # midi : même jour à Paris
         self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "Jusqu’au 28&nbsp;février")
+
+
+class SignerLeMandat(Base):
+    def setUp(self):
+        super().setUp()
+        self.demande = recevoir_demande(nom="Durand", prenom="Anne", telephone="06 39 98 00 01", canal="site",
+                                        objet="estimation", adresse="12 chemin des Oliviers", commune="Éguilles",
+                                        responsable=self.titulaire)
+        self.maison, self.personne = self.demande.maison, self.demande.personne
+        self.client.force_login(self.titulaire)
+        self.adresse = reverse("mandat", args=[self.maison.pk])
+
+    def _estimee(self):
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "enregistrer", "prix": "780 000"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "confirmer"})
+
+    def test_pas_de_mandat_avant_l_estimation(self):
+        reponse = self.client.get(self.adresse)
+        self.assertContains(reponse, "une fois l’estimation remise")
+        self.client.post(self.adresse, {"action": "remis", "document": "bareme"})
+        self.assertIsNone(self.maison.mandats.get().bareme_remis_le)
+
+    CONTROLE = {"piece": "cni", "ne_le": "1970-03-12", "ne_a": "Marseille", "risque": "faible", "gel": "1"}
+
+    def _pret(self, titre="seul"):
+        """Estimation remise, un propriétaire, tout ce qui précède le numéro est fait."""
+        from agence.models import Proprietaire
+        self._estimee()
+        lien = Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre=titre)
+        self.client.post(self.adresse, {"action": "droit", "proprietaire": lien.pk})
+        self.client.post(reverse("controle_d_identite", args=[self.maison.pk, lien.pk]), self.CONTROLE)
+        for document in ("fiche", "bareme", "formulaire"):
+            self.client.post(self.adresse, {"action": "remis", "document": document})
+        return lien
+
+    def test_du_premier_point_au_registre(self):
+        from agence.models import Controle, Proprietaire
+        self._estimee()
+        lien = Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre="epoux")
+        reponse = self.client.get(self.adresse)
+        for texte in ("780\u202f000", "Honoraires : 39\u202f000", "Il reste 5 points", "Formulaire de rétractation"):
+            self.assertContains(reponse, texte)
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "5 points avant de signer")
+        # Le numéro trop tôt : refus, avec ce qui manque. La signature avant le numéro : refus aussi.
+        self.assertContains(self.client.post(self.adresse, {"action": "numero"}), "Il manque encore")
+        self.assertContains(self.client.post(self.adresse, {"action": "signe", "proprietaire": lien.pk}),
+                            "Prenez d’abord le numéro")
+        # Une seconde personne, représentée : il faut dire par qui, puis voir le pouvoir.
+        ajout = reverse("nouveau_proprietaire", args=[self.maison.pk])
+        self.assertContains(self.client.post(ajout, {"prenom": "Marc", "nom": "Durand", "titre": "epoux",
+                                                      "signe": "non"}), "qui signe pour lui")
+        self.client.post(ajout, {"prenom": "Marc", "nom": "Durand", "titre": "epoux", "signe": "non",
+                                 "represente_par": "Anne Durand"})
+        second = self.maison.proprietaires.exclude(pk=lien.pk).get()
+        # Celle qui signe pour un autre est contrôlée elle aussi.
+        controle = reverse("controle_d_identite", args=[self.maison.pk, second.pk])
+        self.assertContains(self.client.post(controle, self.CONTROLE), "de Anne Durand")
+        for p in (lien, second):
+            self.client.post(self.adresse, {"action": "droit", "proprietaire": p.pk})
+            controle = reverse("controle_d_identite", args=[self.maison.pk, p.pk])
+            saisie = dict(self.CONTROLE, s_piece="cni", s_ne_le="1972-01-30", s_ne_a="Aix-en-Provence")
+            sans_gel = {cle: valeur for cle, valeur in saisie.items() if cle != "gel"}
+            self.assertContains(self.client.post(controle, sans_gel), "registre des gels")
+            self.assertContains(self.client.post(controle, dict(saisie, q_etranger="1")), "ne peut pas être")
+            self.assertContains(self.client.post(controle, dict(saisie, risque="eleve")), "Risque élevé")
+            self.assertContains(self.client.post(controle, dict(saisie, ne_le="0001-01-01")), "pas possible")
+            self.client.post(controle, saisie)
+        self.assertEqual(Controle.objects.filter(pieces_vues__contains="1970").count(), 0)
+        for document in ("fiche", "bareme", "formulaire"):
+            self.client.post(self.adresse, {"action": "remis", "document": document})
+        self.assertContains(self.client.post(self.adresse, {"action": "numero"}), "Pouvoir écrit de Marc Durand")
+        self.client.post(self.adresse, {"action": "pouvoir", "proprietaire": second.pk})
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "Prêt : prendre le numéro")
+        reponse = self.client.post(self.adresse, {"action": "numero"}, follow=True)
+        self.assertContains(reponse, "N° 1 au registre")
+        mandat = self.maison.mandats.get()
+        self.assertEqual((mandat.etat, mandat.numero), (Mandat.Etat.ESTIMEE, 1))
+        # Le numéro pris, le prix et les points d'avant ne bougent plus ; un second envoi ne prend pas de second numéro.
+        self.client.post(self.adresse, {"action": "prix", "prix": "650 000"})
+        self.client.post(self.adresse, {"action": "remis_non", "document": "bareme"})
+        self.client.post(self.adresse, {"action": "numero"})
+        mandat.refresh_from_db()
+        self.assertEqual((mandat.prix, bool(mandat.bareme_remis_le), mandat.entrees_registre.count()), (780000, True, 1))
+        # Signer : chacun, puis l'exemplaire laissé au vendeur. Une date à venir est refusée.
+        self.assertContains(self.client.post(self.adresse, {"action": "conclure"}), "Il manque encore")
+        demain = (timezone.localdate() + timedelta(days=1)).isoformat()
+        self.assertContains(self.client.post(self.adresse, {"action": "signe", "proprietaire": lien.pk, "jour": demain}),
+                            "à l’avance")
+        for p in (lien, second):
+            self.client.post(self.adresse, {"action": "signe", "proprietaire": p.pk})
+        self.assertContains(self.client.post(self.adresse, {"action": "conclure"}), "Signature pour l’agence")
+        self.client.post(self.adresse, {"action": "agence"})
+        self.assertContains(self.client.post(self.adresse, {"action": "conclure"}), "Exemplaire signé")
+        self.client.post(self.adresse, {"action": "exemplaire"})
+        self.assertContains(self.client.post(self.adresse, {"action": "conclure", "lieu": " "}), "Indiquez la commune")
+        # L'agence a signé après les vendeurs : c'est sa signature qui fait partir les délais.
+        mandat.signatures.update(signe_le=timezone.now() - timedelta(hours=3))
+        reponse = self.client.post(self.adresse, {"action": "conclure", "lieu": "Éguilles"}, follow=True)
+        mandat.refresh_from_db()
+        self.assertEqual(mandat.signe_le, mandat.agence_signe_le)
+        self.assertEqual((mandat.etat, mandat.numero, mandat.prix, mandat.signe_a),
+                         (Mandat.Etat.SIGNE, 1, 780000, "Éguilles"))
+        for texte in ("N° 1 au registre", "Anne Durand, Anne Durand pour Marc Durand", "peut se rétracter jusqu’au"):
+            self.assertContains(reponse, texte)
+        # La relance d'après estimation est fermée, la suite est programmée au lendemain du délai.
+        self.assertFalse(Tache.objects.filter(maison=self.maison, faite_le__isnull=True,
+                                              titre__contains="après l’estimation").exists())
+        suite = Tache.objects.get(maison=self.maison, titre__startswith="Délai de rétractation passé")
+        self.assertGreater(suite.pour_le, mandat.fin_retractation)
+        # Signé : plus rien ne se modifie d'un toucher.
+        self.client.post(self.adresse, {"action": "signe_non", "proprietaire": lien.pk})
+        self.assertEqual(mandat.signatures.count(), 2)
+        self.client.post(self.adresse, {"action": "commencer"})
+        mandat.refresh_from_db()
+        self.assertIsNotNone(mandat.demande_expresse_le)
+        self.client.post(self.adresse, {"action": "retractation", "motif": "A changé d’avis"})
+        mandat.refresh_from_db()
+        self.assertEqual(mandat.etat, Mandat.Etat.RETRACTE)
+        # Après une rétractation, un nouveau mandat se prépare, et prendra le numéro suivant.
+        self.client.post(self.adresse, {"action": "nouveau"})
+        self.assertEqual(self.maison.mandats.count(), 2)
+        for document in ("fiche", "bareme", "formulaire"):  # un nouveau mandat : les documents se remettent à nouveau
+            self.client.post(self.adresse, {"action": "remis", "document": document})
+        self.client.post(self.adresse, {"action": "numero"})
+        self.assertEqual(self.maison.mandats.order_by("-pk").first().numero, 2)
+
+    def test_le_delai_de_retractation(self):
+        """Le jour de la signature ne compte pas ; le quatorzième jour va jusqu'à minuit, reporté s'il n'est pas ouvrable."""
+        from datetime import date, datetime
+        from agence import mandats
+        mandat = Mandat.objects.create(maison=self.maison, etat=Mandat.Etat.SIGNE, prix=700000, numero=7)
+        heure = lambda j, h: timezone.make_aware(datetime(j.year, j.month, j.day, h, 0))
+        mandat.signe_le = heure(date(2026, 12, 5), 10)  # samedi 5 : le 19 est un samedi, report au lundi 21
+        self.assertEqual(mandat.dernier_jour_retractation, date(2026, 12, 21))
+        self.assertTrue(mandat.en_retractation(heure(date(2026, 12, 21), 23)))
+        self.assertFalse(mandat.en_retractation(heure(date(2026, 12, 22), 0)))
+        mandat.signe_le = heure(date(2026, 12, 11), 18)  # le 25 décembre est férié : report au lundi 28
+        self.assertEqual(mandat.dernier_jour_retractation, date(2026, 12, 28))
+        mandat.signe_le = heure(date(2026, 12, 1), 9)  # mardi : mardi 15, sans report
+        self.assertEqual(mandat.dernier_jour_retractation, date(2026, 12, 15))
+        mandat.save()
+        # Reçue le 18, envoyée le 15 : elle compte. Envoyée le 16 : trop tard.
+        le_18 = heure(date(2026, 12, 18), 15)
+        with self.assertRaises(ValidationError):
+            mandats.noter_la_retractation(mandat, self.titulaire, "", date(2026, 12, 16), maintenant=le_18)
+        mandats.noter_la_retractation(mandat, self.titulaire, "", date(2026, 12, 15), maintenant=le_18)
+        self.assertEqual(mandat.etat, Mandat.Etat.RETRACTE)
+
+    def test_un_refus_n_est_pas_un_feu_vert(self):
+        from agence.models import Controle, Proprietaire
+        self._estimee()
+        lien = Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre="seul")
+        controle = reverse("controle_d_identite", args=[self.maison.pk, lien.pk])
+        self.client.post(controle, self.CONTROLE)
+        self.client.post(controle, dict(self.CONTROLE, risque="eleve", decision="Fonds d’origine inconnue",
+                                        action="refuser"))
+        self.assertEqual(Controle.objects.count(), 2)  # l'ancien contrôle reste, rien n'est écrasé
+        self.assertContains(self.client.get(self.adresse), "Refusé : le mandat ne peut pas être signé")
+        for document in ("fiche", "bareme", "formulaire"):
+            self.client.post(self.adresse, {"action": "remis", "document": document})
+        self.client.post(self.adresse, {"action": "droit", "proprietaire": lien.pk})
+        self.assertContains(self.client.post(self.adresse, {"action": "numero"}), "refusé pour Anne Durand")
+        # Un refus se note même sans pièce : le vendeur qui ne veut rien montrer.
+        self.client.post(controle, {"action": "refuser", "decision": "Refuse de montrer sa pièce"})
+        self.assertEqual(Controle.objects.count(), 3)
+        # Un négociateur ne lève pas un refus, n'accepte seul ni un risque élevé, ni une personne exposée.
+        self.maison.responsable = self.nego
+        self.maison.save()
+        self.client.force_login(self.nego)
+        self.assertContains(self.client.post(controle, dict(self.CONTROLE, decision="Tout va bien")),
+                            "Un refus a été noté")
+        Controle.objects.all().delete()
+        reponse = self.client.post(controle, dict(self.CONTROLE, risque="eleve", decision="Élu local, fonds clairs"))
+        self.assertContains(reponse, "seul le titulaire de la carte")
+        reponse = self.client.post(controle, dict(self.CONTROLE, risque="moyen", q_expose="1", decision="Maire"))
+        self.assertContains(reponse, "Personne exposée")
+        self.assertFalse(Controle.objects.exists())
+        # Ce que le titulaire a accepté, un négociateur ne le ramène pas ensuite à « faible ».
+        self.client.force_login(self.titulaire)
+        self.client.post(controle, dict(self.CONTROLE, risque="eleve", q_expose="1", decision="Maire, fonds clairs"))
+        self.assertTrue(Controle.objects.get().valide)
+        self.client.force_login(self.nego)
+        self.assertContains(self.client.post(controle, self.CONTROLE), "demandait le titulaire")
+        self.assertEqual(Controle.objects.count(), 1)
+        # Un octet nul dans une saisie est retiré, pas enregistré.
+        self.client.post(controle, {"action": "refuser", "decision": "Dou\x00te"})
+        self.assertEqual(Controle.objects.order_by("-pk").first().decision, "Doute")
+
+    def test_le_numero_fige_le_mandat_meme_face_a_une_nouvelle_estimation(self):
+        lien = self._pret()
+        self.client.post(self.adresse, {"action": "numero"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "nouvelle"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "enregistrer", "prix": "650 000"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "confirmer"})
+        mandat = self.maison.mandats.get()
+        self.assertEqual((mandat.prix, mandat.numero, mandat.etat), (780000, 1, Mandat.Etat.ESTIMEE))
+        # Un numéro abandonné ne se rouvre pas, et un refus au dernier moment empêche de signer.
+        self.client.post(reverse("controle_d_identite", args=[self.maison.pk, lien.pk]),
+                         {"action": "refuser", "decision": "Doute sur l’origine des fonds"})
+        self.client.post(self.adresse, {"action": "signe", "proprietaire": lien.pk})
+        self.assertContains(self.client.post(self.adresse, {"action": "conclure", "lieu": "Éguilles"}), "refusé")
+        self.client.post(self.adresse, {"action": "a_suivre", "motif": "Contrôle refusé"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "nouvelle"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "enregistrer", "prix": "640 000"})
+        self.client.post(reverse("estimation", args=[self.maison.pk]), {"action": "confirmer"})
+        mandat.refresh_from_db()
+        self.assertEqual((mandat.prix, mandat.etat), (780000, Mandat.Etat.A_SUIVRE))
+
+    def test_societe_retrait_et_personnes_proposees(self):
+        from agence import mandats
+        self._estimee()
+        ajout = reverse("nouveau_proprietaire", args=[self.maison.pk])
+        # Celle qui a demandé l'estimation est proposée ; un visiteur de la maison ne l'est jamais.
+        visiteur = Personne.objects.create(nom="Acheteur", responsable=self.titulaire)
+        Demande.objects.create(personne=visiteur, maison=self.maison, objet="visite", canal="site",
+                               responsable=self.titulaire)
+        self.assertEqual(mandats.personnes_connues(self.maison, self.titulaire), [self.personne])
+        self.client.post(ajout, {"personne": self.personne.pk, "titre": "seul", "signe": "oui"})
+        self.assertEqual(self.maison.proprietaires.get().personne, self.personne)
+        # Une société ne signe pas elle-même : il faut son dirigeant, et qui la détient.
+        self.assertContains(self.client.post(ajout, {"nom": "SCI Les Oliviers", "titre": "societe"}), "Indiquez qui signe")
+        self.client.post(ajout, {"nom": "SCI Les Oliviers", "titre": "societe", "represente_par": "Luc Morel"})
+        sci = self.maison.proprietaires.get(titre="societe")
+        self.assertFalse(sci.doit_signer)
+        controle = reverse("controle_d_identite", args=[self.maison.pk, sci.pk])
+        dirigeant = {"s_piece": "passeport", "s_ne_le": "1965-05-05", "s_ne_a": "Lyon", "risque": "faible", "gel": "1"}
+        self.assertContains(self.client.post(controle, dirigeant), "plus du quart")
+        self.client.post(controle, dict(dirigeant, beneficiaires="Luc Morel, né le 5 mai 1965"))
+        self.assertTrue(mandats.controle_de(sci).valide)
+        # Détenteurs inconnus : un négociateur ne valide pas seul. Et il ne retire pas une personne déjà contrôlée.
+        self.maison.responsable = self.nego
+        self.maison.save()
+        Personne.objects.filter(pk=sci.personne_id).update(responsable=self.nego)
+        self.client.force_login(self.nego)
+        self.assertContains(self.client.post(controle, dict(dirigeant, q_societe="1", risque="moyen", decision="?")),
+                            "seul le titulaire")
+        self.assertContains(self.client.post(self.adresse, {"action": "retirer", "proprietaire": sci.pk}),
+                            "seul le titulaire")
+        self.client.force_login(self.titulaire)
+        # Une société seule propriétaire va jusqu'à la signature : son dirigeant signe pour elle.
+        premier = self.maison.proprietaires.exclude(pk=sci.pk).get()
+        self.client.post(self.adresse, {"action": "retirer", "proprietaire": premier.pk})
+        self.assertEqual(self.maison.proprietaires.get(), sci)
+        for action in ({"action": "droit", "proprietaire": sci.pk}, {"action": "pouvoir", "proprietaire": sci.pk},
+                       {"action": "remis", "document": "fiche"}, {"action": "remis", "document": "bareme"},
+                       {"action": "remis", "document": "formulaire"}, {"action": "numero"},
+                       {"action": "signe", "proprietaire": sci.pk}, {"action": "agence"}, {"action": "exemplaire"},
+                       {"action": "conclure", "lieu": "Éguilles"}):
+            self.client.post(self.adresse, action)
+        self.assertEqual(self.maison.mandats.get().etat, Mandat.Etat.SIGNE)
+        # Signé : la ligne ne se retire plus, et un identifiant démesuré ne casse rien.
+        self.assertEqual(self.client.post(self.adresse, {"action": "retirer", "proprietaire": "9" * 5000}).status_code, 302)
+        self.assertEqual(self.client.post(self.adresse, {"action": "prix", "prix": "9" * 5000}).status_code, 200)
+
+    def test_curatelle_mineur_et_rappels(self):
+        from agence import mandats
+        self._estimee()
+        ajout = reverse("nouveau_proprietaire", args=[self.maison.pk])
+        self.assertContains(self.client.post(ajout, {"nom": "Roux", "titre": "curatelle"}), "son curateur")
+        self.client.post(ajout, {"nom": "Roux", "prenom": "Jean", "titre": "curatelle", "represente_par": "Luc Roux"})
+        lien = self.maison.proprietaires.get()
+        self.assertEqual(mandats.points(self.maison.mandats.get())["proprietaires"][0]["signataire"],
+                         "Jean Roux et Luc Roux")
+        controle = reverse("controle_d_identite", args=[self.maison.pk, lien.pk])
+        jeune = timezone.localdate().replace(year=timezone.localdate().year - 17).strftime("%d/%m/%Y")
+        self.assertContains(self.client.post(controle, dict(self.CONTROLE, ne_le=jeune)), "mineure")
+        self.client.post(controle, dict(self.CONTROLE, ne_le="12/03/1970"))
+        self.assertEqual(lien.personne.__class__.objects.get(pk=lien.personne_id).ne_le.isoformat(), "1970-03-12")
+        # « À suivre » deux fois : le dernier motif, un seul rappel.
+        self.client.post(self.adresse, {"action": "a_suivre", "motif": "Réfléchit", "rappel": "7"})
+        self.client.post(self.adresse, {"action": "a_suivre", "motif": "Attend le printemps", "rappel": "30"})
+        self.assertEqual(self.maison.mandats.get().motif_etat, "Attend le printemps")
+        self.assertEqual(Tache.objects.filter(maison=self.maison, titre__endswith="pour le mandat").count(), 1)
+
+    def test_numero_sans_signature_puis_nouveau_mandat(self):
+        lien = self._pret()
+        self.client.post(self.adresse, {"action": "numero"})
+        self.client.post(self.adresse, {"action": "signe", "proprietaire": lien.pk})
+        self.client.post(self.adresse, {"action": "a_suivre", "motif": "Veut en reparler", "rappel": "7"})
+        mandat = self.maison.mandats.get()
+        self.assertEqual((mandat.etat, mandat.numero, mandat.signatures.count()), (Mandat.Etat.A_SUIVRE, 1, 0))
+        self.assertIn("N° 1 non signé", mandat.motif_etat)
+        self.assertTrue(Tache.objects.filter(maison=self.maison, titre__startswith="Rappeler Anne Durand").exists())
+        self.assertContains(self.client.get(self.adresse), "Préparer un nouveau mandat")
+        self.client.post(self.adresse, {"action": "nouveau"})
+        self.assertContains(self.client.get(self.adresse), "Prendre le numéro au registre")
+
+    def test_envois_tordus_et_cloisonnement(self):
+        lien = self._pret()
+        self.assertEqual(self.client.post(self.adresse, {"action": "droit_non", "proprietaire": "abc"}).status_code, 302)
+        self.assertEqual(self.client.post(self.adresse, {"action": "droit_non", "proprietaire": "²"}).status_code, 302)
+        self.assertEqual(self.client.post(self.adresse, {"action": "prix", "prix": "²²²²²²"}).status_code, 200)
+        self.assertEqual(self.client.post(self.adresse, {"action": "remis", "document": "autre"}).status_code, 200)
+        self.assertIsNotNone(self.maison.proprietaires.get().justificatif_vu_le)
+        self.client.force_login(self.nego)
+        for nom, args in (("controle_d_identite", [self.maison.pk, lien.pk]), ("nouveau_proprietaire", [self.maison.pk])):
+            self.assertEqual(self.client.get(reverse(nom, args=args)).status_code, 404)
+            self.assertEqual(self.client.post(reverse(nom, args=args), self.CONTROLE).status_code, 404)
+
+    def test_le_vendeur_reflechit_et_un_collegue_ne_voit_rien(self):
+        self._estimee()
+        self.assertContains(self.client.post(self.adresse, {"action": "a_suivre", "motif": ""}), "Notez en une phrase")
+        self.client.post(self.adresse, {"action": "a_suivre", "motif": "Attend le printemps"})
+        self.assertEqual(self.maison.mandats.get().etat, Mandat.Etat.A_SUIVRE)
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.get(self.adresse).status_code, 404)
+        self.assertEqual(self.client.post(self.adresse, {"action": "remis", "document": "fiche"}).status_code, 404)

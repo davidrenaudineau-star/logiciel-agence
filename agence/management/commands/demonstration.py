@@ -6,9 +6,10 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from agence.models import (CompteRendu, Echange, Estimation, Financement, Maison, Mandat, Personne, Proprietaire, Recherche, Reglage, Tache, Utilisateur,
+from agence.models import (CompteRendu, Controle, Echange, Estimation, Financement, Maison, Mandat, Personne, Proprietaire, Recherche, Reglage, SignatureMandat, Tache, Utilisateur,
                            VenteReelle, Visite)
 from agence import estimer
+from agence.registre import signer_mandat
 from agence.parcours import cocher_tache, recevoir_demande
 
 # Numéros réservés à la fiction (06 39 98 ..), noms et adresses inventés.
@@ -69,9 +70,20 @@ class Command(BaseCommand):
         for prenom, nom, telephone, rang, prix, jours in vendeurs:
             vendeur = Personne.objects.create(prenom=prenom, nom=nom, telephone=telephone, origine="site",
                                               responsable=agent)
-            Proprietaire.objects.create(maison=maisons[rang], personne=vendeur, titre=Proprietaire.Titre.SEUL)
-            Mandat.objects.filter(maison=maisons[rang]).update(
-                etat=Mandat.Etat.SIGNE, prix=prix, signe_le=maintenant - timedelta(days=jours))
+            quand = maintenant - timedelta(days=jours)
+            lien = Proprietaire.objects.create(maison=maisons[rang], personne=vendeur, titre=Proprietaire.Titre.SEUL,
+                                               justificatif_vu_le=quand.date())
+            Controle.objects.create(personne=vendeur, maison=maisons[rang], pieces_vues="Carte d’identité", piece_type="cni",
+                                    niveau_risque="faible", gel_avoirs_verifie_le=quand.date(), valide_par=agent,
+                                    valide_le=quand)
+            mandat = Mandat.objects.get(maison=maisons[rang])
+            mandat.etat, mandat.prix = Mandat.Etat.ESTIMEE, prix
+            mandat.fiche_information_remise_le = mandat.bareme_remis_le = quand - timedelta(hours=1)
+            mandat.formulaire_retractation_remis_le = quand - timedelta(hours=1)
+            mandat.exemplaire_remis_le, mandat.signe_a = quand, maisons[rang].commune
+            mandat.save()
+            SignatureMandat.objects.create(mandat=mandat, proprietaire=lien, signe_le=quand)
+            signer_mandat(mandat, agent)  # le vrai parcours : contrôles du verrou, puis numéro au registre
             Echange.objects.create(personne=vendeur, maison=maisons[rang], auteur=agent,
                                    quand=maintenant - timedelta(days=jours + 9), suite="Rendez-vous fixé",
                                    texte="Souhaite vendre avant l’été. Tient au prix, ouvert à la discussion.")
@@ -93,6 +105,28 @@ class Command(BaseCommand):
         Echange.objects.create(personne=futur, maison=maisons[4], auteur=agent, quand=maintenant - timedelta(days=3),
                                suite="Rendez-vous fixé", texte="Mutation à Lyon en juin. A vu deux autres agences.")
         Mandat.objects.filter(maison=maisons[4]).update(etat=Mandat.Etat.RENDEZ_VOUS)
+
+        # Un mandat en préparation : estimation remise vendredi, un couple, la moitié des points réglés.
+        from datetime import date
+        paul = Personne.objects.create(prenom="Paul", nom="Vasseur", telephone="06 39 98 01 85", origine="site",
+                                       responsable=agent, ne_le=date(1971, 9, 14), ne_a="Marseille")
+        irene = Personne.objects.create(prenom="Irène", nom="Vasseur", telephone="06 39 98 01 86", responsable=agent)
+        vendredi = maintenant - timedelta(days=3)
+        lien_paul = Proprietaire.objects.create(maison=maisons[3], personne=paul, titre=Proprietaire.Titre.EPOUX,
+                                                justificatif_vu_le=vendredi.date())
+        Proprietaire.objects.create(maison=maisons[3], personne=irene, titre=Proprietaire.Titre.EPOUX)
+        Controle.objects.create(personne=paul, maison=maisons[3], pieces_vues="Carte d’identité", piece_type="cni",
+                                niveau_risque="faible", gel_avoirs_verifie_le=vendredi.date(), valide_par=agent, valide_le=vendredi)
+        Estimation.objects.create(
+            maison=maisons[3], responsable=agent, prix_conseille=695000, fourchette_basse=670000,
+            fourchette_haute=710000, remise_le=vendredi.date(), points_forts="Plain-pied, proche des écoles.",
+            points_faibles="Terrain petit pour le secteur.")
+        Echange.objects.create(personne=paul, maison=maisons[3], auteur=agent, canal="estimation", texte="",
+                               quand=vendredi, suite="695\u202f000 € honoraires inclus")
+        Mandat.objects.filter(maison=maisons[3]).update(
+            etat=Mandat.Etat.ESTIMEE, prix=695000, fiche_information_remise_le=vendredi, bareme_remis_le=vendredi)
+        Tache.objects.create(titre="Rappeler Paul Vasseur après l’estimation", genre="appel", maison=maisons[3],
+                             personne=paul, responsable=agent, pour_le=maintenant + timedelta(hours=4))
 
         # Fausses ventes « publiques » pour l'écran d'estimation : voies inventées, prix plausibles.
         for commune, code, ventes in VENTES:

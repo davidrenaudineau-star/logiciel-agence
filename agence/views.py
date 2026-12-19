@@ -19,7 +19,7 @@ from datetime import timedelta
 from .models import Personne
 from django.db.models import Q
 
-from .parcours import (a_lui, chercher, cocher_tache, corriger_compte_rendu, decocher_tache, demandes_sans_reponse,
+from .parcours import (a_lui, terme_si_signe_le, chercher, cocher_tache, corriger_compte_rendu, decocher_tache, demandes_sans_reponse,
                        fin_du_mandat,
                        historique, liste_du_jour, noter_appel_abouti, noter_appel_sans_reponse, rattachement,
                        recevoir_demande, saisir_retour_de_visite, sources_du_compte_rendu, statut_parlant,
@@ -329,6 +329,11 @@ def dossiers(request):
         "personnes": personnes})
 
 
+def _resume_mandat(maison):
+    from . import mandats
+    return mandats.resume(maison)
+
+
 @reserve_a_l_agence
 def fiche_maison(request, pk):
     maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
@@ -347,6 +352,7 @@ def fiche_maison(request, pk):
         "onglet": "dossiers", "maison": maison, "mandat": mandat, "contacts": list(contacts.values()),
         "taches": taches, "maintenant": maintenant, "statut": statut_parlant(maison),
         "estimation": estimer.resume(maison),
+        "resume_mandat": _resume_mandat(maison),
         "echeance": echeance, "jours_restants": (echeance - timezone.localdate()).days if echeance else None,
         "a_valider": a_lui(CompteRendu.objects.filter(valide_par__isnull=True, mandat__maison=maison),
                            request.user, "mandat__responsable"),
@@ -676,3 +682,206 @@ def noter(request, pk):
             messages.success(request, "Note ajoutée à l’historique.")
             return redirect("fiche_personne", personne.pk)
     return render(request, "agence/noter.html", {"personne": personne, "erreur": erreur, "onglet": "dossiers"})
+
+
+def _propre(request):
+    """Retire des envois l'octet nul, que la base refuse."""
+    if request.method == "POST" and any("\x00" in valeur for liste in request.POST.lists() for valeur in liste[1]):
+        donnees = request.POST.copy()
+        for cle, valeurs in list(donnees.lists()):
+            donnees.setlist(cle, [valeur.replace("\x00", "") for valeur in valeurs])
+        request.POST = donnees
+
+
+def _jour(texte):
+    """Une date de formulaire, ou rien : 2026-12-21, 21/12/2026, 21.12.2026 ou 21122026."""
+    import re
+    from datetime import date
+    texte = (texte or "").strip()[:12]
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", texte):
+            return date.fromisoformat(texte)
+        trouve = re.fullmatch(r"(\d{1,2})[/. -]?(\d{1,2})[/. -]?(\d{4})", texte)
+        if trouve and (len(texte) == 8 or not texte.isdigit()):
+            return date(int(trouve[3]), int(trouve[2]), int(trouve[1]))
+    except ValueError:
+        pass
+    return None
+
+
+@reserve_a_l_agence
+def mandat(request, pk):
+    """Ce qu'il faut avant de signer, le numéro au registre, les signatures, puis les délais."""
+    _propre(request)
+    from . import mandats
+    from .models import Mandat
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    fiche = mandats.mandat_de(maison, request.user)
+    erreur = ""
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        numero = request.POST.get("proprietaire", "")
+        chiffres = len(numero) <= 9 and numero.isascii() and numero.isdigit()
+        proprietaire = maison.proprietaires.filter(pk=int(numero)).first() if chiffres else None
+        ancre = f"#p-{proprietaire.pk}" if proprietaire else ""
+        try:
+            if action == "prix":
+                mandats.fixer_le_prix(fiche, estimer.montant(request.POST.get("prix"), "Le prix du mandat"))
+            elif action in ("droit", "droit_non") and proprietaire:
+                mandats.noter_le_droit(fiche, proprietaire, action == "droit")
+            elif action == "retirer" and proprietaire:
+                nom = str(proprietaire.personne)
+                mandats.retirer_proprietaire(fiche, proprietaire, request.user)
+                messages.success(request, f"{nom} retiré de la liste.")
+                ancre = "#t-proprios"
+            elif action in ("pouvoir", "pouvoir_non") and proprietaire:
+                mandats.noter_le_pouvoir(fiche, proprietaire, action == "pouvoir")
+            elif action in ("remis", "remis_non"):
+                mandats.noter_un_document(fiche, request.POST.get("document", ""), action == "remis")
+                ancre = "#t-docs"
+            elif action == "numero":
+                entree = mandats.prendre_le_numero(fiche, request.user)
+                messages.success(request, f"N° {entree.numero} pris au registre. Reportez-le sur chaque exemplaire.")
+            elif action in ("signe", "signe_non") and proprietaire:
+                jour = _jour(request.POST.get("jour"))
+                if request.POST.get("jour") and not jour:
+                    raise ValidationError("La date de signature n’est pas lisible.")
+                mandats.noter_la_signature(fiche, proprietaire, action == "signe", jour)
+            elif action in ("agence", "agence_non"):
+                mandats.noter_la_signature_de_l_agence(fiche, action == "agence")
+                ancre = "#t-signer"
+            elif action in ("exemplaire", "exemplaire_non"):
+                mandats.noter_l_exemplaire(fiche, action == "exemplaire")
+                ancre = "#t-signer"
+            elif action == "conclure":
+                mandats.conclure(fiche, request.user, request.POST.get("lieu", ""))
+                messages.success(request, "Mandat signé. La suite est programmée dans votre liste.")
+            elif action == "a_suivre":
+                numero_pris = fiche.numero
+                mandats.mettre_a_suivre(fiche, request.user, request.POST.get("motif", ""),
+                                        request.POST.get("rappel", ""))
+                messages.success(request, f"Dossier mis « à suivre ». Le n° {numero_pris} reste au registre, non signé."
+                                 if numero_pris else "Dossier mis « à suivre ». Rien n’est perdu.")
+                return redirect("fiche_maison", maison.pk)
+            elif action == "nouveau":
+                mandats.nouveau_mandat(maison, request.user)
+            elif action == "commencer":
+                mandats.commencer_tout_de_suite(fiche, request.user)
+            elif action == "retractation":
+                envoyee = _jour(request.POST.get("envoyee"))
+                if request.POST.get("envoyee") and not envoyee:
+                    raise ValidationError("La date d’envoi n’est pas lisible.")
+                mandats.noter_la_retractation(fiche, request.user, request.POST.get("motif", ""), envoyee)
+                messages.success(request, "Rétractation notée. Le mandat est arrêté.")
+                return redirect("fiche_maison", maison.pk)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect(reverse("mandat", args=[maison.pk]) + ancre)
+    taux = fiche.taux_honoraires
+    ou = mandats.phase(fiche)
+    net = estimer.net_vendeur(fiche.prix, taux)
+    remise = mandats.estimation_remise(maison)
+    entree = fiche.entrees_registre.filter(nature="mandat").first()
+    return render(request, "agence/mandat.html", {
+        "onglet": "dossiers", "maison": maison, "mandat": fiche, "erreur": erreur, "phase": ou,
+        "points": mandats.points(fiche), "taux": taux, "net": net,
+        "honoraires": fiche.prix - net if fiche.prix and net else None,
+        "au_dessus": fiche.prix - remise.prix_conseille if (
+            fiche.prix and remise and remise.prix_conseille and fiche.prix > remise.prix_conseille) else None,
+        "prix": request.POST.get("prix", "") if erreur and request.POST.get("action") == "prix" else (
+            estimer._milliers(fiche.prix) if fiche.prix else ""),
+        "echeance": fin_du_mandat(fiche), "en_retractation": ou == "signe" and fiche.en_retractation(),
+        "dernier_jour": fiche.dernier_jour_retractation if ou == "signe" else None,
+        "entree": entree, "aujourd_hui": timezone.localdate(), "rappels": mandats.RAPPELS.items(),
+        "terme_aujourd_hui": terme_si_signe_le(timezone.localdate()),
+        "non_signe": ou == "arrete" and fiche.etat == Mandat.Etat.A_SUIVRE})
+
+
+@reserve_a_l_agence
+def controle_d_identite(request, pk, proprietaire):
+    """Le contrôle contre le blanchiment d'un propriétaire : ce qui a été vu, et la décision de l'agent."""
+    _propre(request)
+    from . import mandats
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    lien = get_object_or_404(maison.proprietaires.select_related("personne"), pk=proprietaire)
+    fiche = mandats.mandat_de(maison, request.user)
+    controle = mandats.controle_de(lien)
+    questions = dict(mandats.QUESTIONS)
+    if lien.titre == "societe":
+        questions[mandats.QUESTION_SOCIETE[0]] = mandats.QUESTION_SOCIETE[1]
+    erreur = ""
+    societe, represente = lien.titre == "societe", not lien.doit_signer
+    if request.method == "POST":
+        try:
+            mandats.valider_le_controle(
+                fiche, lien, request.user, request.POST.get("piece", ""), _jour(request.POST.get("ne_le")),
+                request.POST.get("ne_a", ""), {cle: bool(request.POST.get(f"q_{cle}")) for cle in questions},
+                request.POST.get("risque", ""), bool(request.POST.get("gel")), request.POST.get("decision", ""),
+                accepte=request.POST.get("action") != "refuser",
+                signataire={"piece": request.POST.get("s_piece", ""), "ne_le": _jour(request.POST.get("s_ne_le")),
+                            "ne_a": request.POST.get("s_ne_a", "")},
+                beneficiaires=request.POST.get("beneficiaires", ""))
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            if request.POST.get("action") == "refuser":
+                messages.success(request, f"Refus noté pour {lien.personne}. Le mandat ne peut pas être signé.")
+            else:
+                messages.success(request, f"Contrôle validé pour {lien.personne}.")
+            return redirect(reverse("mandat", args=[maison.pk]) + f"#p-{lien.pk}")
+    if erreur:
+        saisie = {"piece": request.POST.get("piece", ""), "ne_le": request.POST.get("ne_le", ""),
+                  "ne_a": request.POST.get("ne_a", ""), "risque": request.POST.get("risque", ""),
+                  "decision": request.POST.get("decision", ""), "gel": bool(request.POST.get("gel")),
+                  "oui": [cle for cle in questions if request.POST.get(f"q_{cle}")],
+                  "s_piece": request.POST.get("s_piece", ""), "s_ne_le": request.POST.get("s_ne_le", ""),
+                  "s_ne_a": request.POST.get("s_ne_a", ""), "beneficiaires": request.POST.get("beneficiaires", "")}
+    else:
+        personne = lien.personne
+        saisie = {"piece": controle.piece_type if controle else "",
+                  "ne_le": personne.ne_le.strftime("%d/%m/%Y") if personne.ne_le else "", "ne_a": personne.ne_a,
+                  "risque": controle.niveau_risque if controle else "",
+                  "decision": controle.decision if controle else "",
+                  "gel": False,  # le registre se consulte à chaque contrôle : la case ne revient jamais cochée
+                  "oui": [cle for cle, valeur in (controle.questions if controle else {}).items()
+                          if valeur and not cle.startswith("_")]}
+        details = (controle.questions if controle else {}).get("_details", {})
+        connu = details.get("signataire", {})
+        ne = _jour(connu.get("ne_le", ""))
+        saisie.update({"s_piece": connu.get("piece", ""), "s_ne_le": ne.strftime("%d/%m/%Y") if ne else "",
+                       "s_ne_a": connu.get("ne_a", ""), "beneficiaires": details.get("beneficiaires", "")})
+    return render(request, "agence/controle.html", {
+        "onglet": "dossiers", "maison": maison, "lien": lien, "controle": controle, "erreur": erreur,
+        "saisie": saisie, "risques": mandats.RISQUES.items(), "pieces": mandats.PIECES.items(),
+        "questions": questions.items(), "phase": mandats.phase(fiche), "societe": societe,
+        "represente": represente})
+
+
+@reserve_a_l_agence
+def nouveau_proprietaire(request, pk):
+    _propre(request)
+    from . import mandats
+    from .models import Proprietaire
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    fiche = mandats.mandat_de(maison, request.user)
+    if mandats.phase(fiche) != "preparation":
+        return redirect("mandat", maison.pk)
+    connues = mandats.personnes_connues(maison, request.user)
+    erreur = ""
+    if request.method == "POST":
+        choisie = next((p for p in connues if str(p.pk) == request.POST.get("personne", "")), None)
+        try:
+            lien = mandats.ajouter_proprietaire(
+                fiche, request.user, request.POST.get("nom", ""), request.POST.get("prenom", ""),
+                request.POST.get("telephone", ""), request.POST.get("titre", ""),
+                signe=request.POST.get("signe", "oui") == "oui",
+                represente_par=request.POST.get("represente_par", ""), personne=choisie)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            messages.success(request, f"{lien.personne} ajouté à la liste.")
+            return redirect(reverse("mandat", args=[maison.pk]) + f"#p-{lien.pk}")
+    return render(request, "agence/proprietaire.html", {
+        "onglet": "dossiers", "maison": maison, "erreur": erreur, "saisie": request.POST, "connues": connues,
+        "titres": Proprietaire.Titre.choices})

@@ -34,7 +34,7 @@ def _controle_valide(personne, maison):
 def verifier_signature_mandat(mandat, **levee):
     """Verrou 1 : pas de mandat signé sans contrôle, sans tous les signataires, sans preuve de remise."""
     raisons = []
-    proprietaires = list(mandat.maison.proprietaires.filter(doit_signer=True))
+    proprietaires = list(mandat.maison.proprietaires.all())  # représentés compris : une société, un majeur protégé
     if not proprietaires:
         raisons.append("aucun propriétaire signataire n'est saisi")
     for p in proprietaires:
@@ -54,7 +54,7 @@ def verifier_preparation(mandat, maintenant=None, **levee):
     raisons = []
     if mandat.en_retractation(maintenant) and not mandat.demande_expresse_le:
         raisons.append(
-            f"délai de rétractation en cours jusqu'au {mandat.fin_retractation:%d/%m/%Y}, "
+            f"délai de rétractation en cours jusqu'au {mandat.dernier_jour_retractation:%d/%m/%Y} inclus, "
             "sans demande écrite du vendeur de commencer"
         )
     _verifier("préparation de la mise en vente", raisons, f"Mandat {mandat.pk}", **levee)

@@ -17,7 +17,11 @@
 <ul class="liste liste--seule"><li><a href="{% url 'estimation' maison.pk %}">
 <span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M5 19V9.5M10 19V5M15 19v-7M20 19v-4"/></svg></span>
 <span class="liste__texte"><b>Estimation</b><span>{{ estimation }}</span></span>
-<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>
+{% if resume_mandat %}<li><a href="{% url 'mandat' maison.pk %}">
+<span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5A1.5 1.5 0 0 1 7.5 3.5ZM14 3.5V8h4M9 16.5c1.2-1.6 1.8-1.6 2.4 0 .5-1 1.2-1 1.6 0H15"/></svg></span>
+<span class="liste__texte"><b>Mandat</b><span>{{ resume_mandat }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}</ul>
 
 <section aria-labelledby="t-contacts"><h2 id="t-contacts">Personnes</h2>
 {% if contacts %}<ul class="liste">{% for personne, role in contacts %}<li><a href="{% url 'fiche_personne' personne.pk %}">

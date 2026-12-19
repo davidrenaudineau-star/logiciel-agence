@@ -396,4 +396,83 @@ a.bouton{text-decoration:none}
 .liste--avant{margin-bottom:12px}
 @media (max-width:359px){.liste__texte span{white-space:normal}}
 .lecture b{text-wrap:balance}
-.relecture:has(.coche-simple input:not(:checked)) .actions .bouton{opacity:.45}
+.relecture:has(.coche-simple input:not(:checked)) .actions .bouton{background:transparent;box-shadow:inset 0 0 0 1px var(--champ);color:var(--second)}
+
+/* Mandat : la liste des points avant de signer */
+.points{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:4px 14px;margin-bottom:12px;scroll-margin-top:16px}
+.points__tete{display:grid;padding:12px 0 10px}
+.points__tete b{font:500 19px/24px var(--titre)}
+.points__tete span{font:400 15px/21px var(--texte);color:var(--second)}
+.point{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 0;background:none;border:0;border-top:1px solid var(--filet);text-align:left;color:inherit;font:inherit;text-decoration:none;cursor:pointer}
+.points > form:first-child .point{border-top:0}
+.point__coche{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:999px;border:1.5px solid var(--champ);color:#fff}
+.point--fait .point__coche{background:var(--action);border-color:var(--action)}
+.point__coche .icone{width:18px;height:18px;stroke-width:2.2}
+.point__texte{flex:1;min-width:0;display:grid}
+.point__texte b{font:600 16px/21px var(--texte)}
+.point__texte span{font:400 14px/19px var(--texte);color:var(--second)}
+.point__suite{flex:none;width:20px;height:20px;color:var(--action)}
+.point:focus-visible{outline:2px solid var(--action);outline-offset:-2px;border-radius:8px}
+.replie{margin:4px 0 20px}
+.replie summary{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font:600 15px/1 var(--texte);cursor:pointer;list-style:none}
+.replie summary::-webkit-details-marker{display:none}
+.replie summary::after{content:"";width:8px;height:8px;margin-left:8px;border-right:1.75px solid;border-bottom:1.75px solid;transform:rotate(45deg) translateY(-2px)}
+.replie[open] summary::after{transform:rotate(-135deg) translateY(-2px)}
+.replie form{display:grid;gap:12px;margin-top:6px}
+.replie .note{margin-top:0}
+.bouton--attente{background:transparent;box-shadow:inset 0 0 0 1px var(--champ);color:var(--second)}
+.note--avant{margin:0}
+.coche-simple--carte{align-items:flex-start;background:var(--carte);border:1px solid var(--champ);border-radius:16px;padding:14px;margin:0 0 12px;font-size:15px;line-height:21px}
+.groupe--apres{margin-top:0}
+
+/* Mandat, tour de relecture : états plus francs, ordre imposé, contrôle guidé */
+.point--fait .point__texte b{font-weight:500;color:var(--second)}
+.point--refus .point__texte span{color:var(--retard)}
+.replie--fin{margin-bottom:8px}
+.replie--dans{margin:-6px 0 6px 38px}
+.replie--dans summary{min-height:36px;font-weight:500;font-size:14px;color:var(--second)}
+.ligne-date{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin:0 0 8px}
+.ligne-date input{min-height:48px;padding:0 12px;border:1px solid var(--champ);border-radius:12px;background:var(--carte);font:inherit;font-size:16px;min-width:0}
+.ligne-date .bouton{padding:0 16px}
+.invisible{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.apres-vide{margin-top:14px}
+.note--sous-chiffres{margin:10px 0 0}
+.alerte-douce{color:var(--retard);font-weight:500}
+.actions__reste{margin:0 0 10px;text-align:center;color:var(--second);font:500 14px/20px var(--texte)}
+.actions--champ{display:grid;gap:10px}
+.champ--seul{grid-template-columns:auto 1fr;align-items:center;gap:12px;background:var(--carte);border:1px solid var(--champ);border-radius:12px;padding:0 14px}
+.champ--seul input{border:0;min-height:48px;padding:0;background:transparent}
+.champ--seul input:focus{outline:0}
+.champ--seul:focus-within{border-color:var(--action);box-shadow:0 0 0 1px var(--action)}
+.saisie__titre{font:500 20px/26px var(--titre);margin:12px 0 -8px}
+.coches{display:grid;gap:8px}
+.coches .coche-simple--carte{margin:0}
+.note--serre{margin-top:-8px}
+.coche-simple--apres{margin-top:-10px}
+.coche-simple--carte input{appearance:none;-webkit-appearance:none;width:26px;height:26px;margin:0;border:1.5px solid var(--champ);border-radius:999px;background:var(--carte);display:grid;place-items:center}
+.coche-simple--carte input::after{content:"";width:6px;height:11px;border-right:2.2px solid #fff;border-bottom:2.2px solid #fff;transform:rotate(45deg) translateY(-1px);opacity:0}
+.coche-simple--carte input:checked{background:var(--action);border-color:var(--action)}
+.coche-simple--carte input:checked::after{opacity:1}
+.coche-simple--carte input:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+.coche-simple--carte:has(input:checked){border-color:var(--action)}
+.groupe--si-non{display:none}
+.saisie:has(input[name="signe"][value="non"]:checked) .groupe--si-non,.saisie:has(input[name="titre"]:is([value="societe"],[value="protege"],[value="curatelle"]):checked) .groupe--si-non{display:block}
+.saisie:has(input[name="titre"]:is([value="societe"],[value="protege"],[value="curatelle"]):checked) .choix--lui-meme{display:none}
+.saisie:has(input[name="personne"]:not([value=""]):checked) .groupe--autre{display:none}
+.actions--deux .bouton--grave{min-height:56px;height:56px;padding:0 18px}
+.choix__options--pile span{padding:14px}
+.choix__options--pile input:checked + span{padding-right:14px}
+@media (max-width:359px){.etat--tete .pastille{display:table;margin:0 0 6px}}
+.sans-barre main > .note:last-child{padding-bottom:32px}
+.replie--corriger{margin:0;border-top:1px solid var(--filet)}
+.replie--corriger summary{min-height:40px}
+.ligne-deux{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 10px}
+.ligne-deux .bouton{padding:0 8px;font-size:14px}
+.note--sous-chiffres b{font-weight:600;color:var(--encre)}
+.actions--champ .actions__reste{margin:4px 0 0}
+.replie .lecture{margin-top:6px}
+.replie .lignes{margin-top:8px}
+.points--liens{margin-top:8px}
+.points--liens > .point:first-child{border-top:0}
+.points--liens .point{min-height:52px}
+.replie[open]:has(.lecture){margin-bottom:32px}

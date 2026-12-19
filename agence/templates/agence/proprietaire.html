@@ -1,0 +1,38 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Qui signe le mandat{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'mandat' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Mandat</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>Qui signe</h1>
+<p class="guide guide--petit">Tous ceux qui possèdent la maison, et le conjoint si c’est le logement d’un couple marié.</p>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if connues %}<fieldset class="choix"><legend>Déjà au dossier</legend>
+<div class="choix__options choix__options--pile">
+{% for p in connues %}<label><input type="radio" name="personne" value="{{ p.pk }}"{% if saisie.personne == p.pk|stringformat:"s" %} checked{% endif %}><span>{{ p }}</span></label>{% endfor %}
+<label><input type="radio" name="personne" value=""{% if not saisie.personne %} checked{% endif %}><span>Quelqu’un d’autre</span></label>
+</div></fieldset>{% endif %}
+<div class="groupe{% if connues %} groupe--autre{% endif %}">
+<p class="champ"><label for="id_prenom"><span>Prénom</span></label><input id="id_prenom" name="prenom" value="{{ saisie.prenom }}" autocapitalize="words"></p>
+<p class="champ"><label for="id_nom"><span>Nom</span><i>ou nom de la société</i></label><input id="id_nom" name="nom" value="{{ saisie.nom }}" autocapitalize="words"></p>
+<p class="champ"><label for="id_telephone"><span>Téléphone</span><i>facultatif</i></label><input id="id_telephone" name="telephone" type="tel" inputmode="tel" value="{{ saisie.telephone }}"></p>
+</div>
+<fieldset class="choix"><legend>À quel titre</legend>
+<div class="choix__options choix__options--pile">
+{% for valeur, nom in titres %}<label><input type="radio" name="titre" value="{{ valeur }}"{% if saisie.titre == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>
+<fieldset class="choix choix--lui-meme"><legend>Signe lui-même</legend>
+<div class="choix__options choix__options--deux">
+<label><input type="radio" name="signe" value="oui"{% if saisie.signe != "non" %} checked{% endif %}><span>Oui</span></label>
+<label><input type="radio" name="signe" value="non"{% if saisie.signe == "non" %} checked{% endif %}><span>Non</span></label>
+</div></fieldset>
+<div class="groupe groupe--si-non">
+<p class="champ"><label for="id_represente_par"><span>Qui signe à sa place, ou avec lui</span><i>dirigeant, tuteur, curateur, proche</i></label><input id="id_represente_par" name="represente_par" maxlength="120" value="{{ saisie.represente_par }}" autocapitalize="words"></p>
+</div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter à la liste</button></div>
+</form>
+{% endblock %}

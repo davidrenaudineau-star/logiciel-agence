@@ -31,6 +31,17 @@ def jour_long(moment):
 
 
 @register.filter
+def echeance(moment, maintenant=None):
+    """Pour une tâche à venir : « 9 h » si c'est aujourd'hui, sinon « mar. 5 janv., 9 h »."""
+    from django.utils import timezone
+    m, n = _locale(moment), _locale(maintenant or timezone.now())
+    if m.date() == n.date():
+        return heure(m)
+    mois = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+    return f"{JOURS[m.weekday()][:3]}. {m.day}\u00a0{mois[m.month - 1]}, {heure(m)}"
+
+
+@register.filter
 def depuis(moment, maintenant):
     """Pour un retard : « depuis 9 h 40 », « depuis hier », « depuis jeudi »."""
     m, n = _locale(moment), _locale(maintenant)

@@ -30,3 +30,24 @@ def ajouter_heures_ouvrees(debut, heures):
             return instant + reste
         reste -= fermeture - instant
         instant = fermeture
+
+
+def _paques(annee):
+    """Le dimanche de Pâques (calcul de Meeus)."""
+    a, b, c = annee % 19, annee // 100, annee % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    n = (a + 11 * h + 22 * m) // 451
+    mois, jour = divmod(h + m - 7 * n + 114, 31)
+    return datetime(annee, mois, jour + 1).date()
+
+
+def est_ferie(jour):
+    """Les onze jours fériés de la France métropolitaine."""
+    if (jour.day, jour.month) in {(1, 1), (1, 5), (8, 5), (14, 7), (15, 8), (1, 11), (11, 11), (25, 12)}:
+        return True
+    paques = _paques(jour.year)
+    return jour in {paques + timedelta(days=1), paques + timedelta(days=39), paques + timedelta(days=50)}
