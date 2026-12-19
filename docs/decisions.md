@@ -67,3 +67,12 @@ dépendre d'aucun hébergeur.
 - Retour de visite en deux textes : ce que le vendeur lira (sans le nom des visiteurs) et la note de l'agence, jamais montrée. La suite crée le rappel.
 - Compte rendu au vendeur : ses sources sont affichées (prix, jours de vente, retours et intérêt de chaque visite) ; une alerte apparaît quand le nombre de visites annoncé diffère des visites enregistrées. Reste à faire : origine des chiffres « demandes » et « vues », contrôle du ton par rapport aux retours.
 - Reste noté par le professionnel du métier : échéance du mandat sur la fiche, second téléphone, conjoint, adresse, budget et financement de l'acheteur, courriel à la saisie d'une demande, confirmer ou déplacer une visite depuis sa carte.
+
+## 18. Estimation (19 décembre 2026)
+
+- Les ventes publiques (fichiers DVF) entrent dans la base par `manage.py importer_ventes` : une ligne par vente d'une maison seule, sans doublon. Elles servent de preuves, jamais de prix : la médiane n'est qu'un repère affiché, le prix conseillé est une saisie de l'agent après la visite.
+- Comparables : même commune, surface à 30 % près, terrain de la moitié au double s'il reste au moins huit ventes, trois ans glissants. Les prix aberrants sortent d'office du calcul ; l'agent écarte ou reprend les autres d'un toucher.
+- Les prix se lisent honoraires inclus ; le net vendeur est calculé à l'euro avec le taux du mandat. Montants saisis en chiffres seulement, entre 50 000 € et 20 M€.
+- Remise en deux temps (confirmation), refusée sans vendeur rattaché. À la remise : ventes, repères, taux, net vendeur et nom du vendeur sont copiés dans l'estimation et ne bougent plus ; le dossier passe à « estimée », le prix va sur le futur mandat, le rappel du vendeur se programme à 20 heures ouvrées. Une estimation remise ne se modifie pas : on en ouvre une nouvelle, l'ancienne reste datée.
+- Un rendez-vous d'estimation fixé inscrit la tâche « Préparer l'estimation » la veille.
+- Restes : dossier d'estimation à montrer et laisser au vendeur ; quartier ou distance plutôt que commune entière (adresse à géolocaliser) ; biens en vente et références propres de l'agence ; avis des confrères ; note sur une vente écartée ; interlocuteur au choix en indivision ; date de remise saisissable ; poids des ventes selon leur ancienneté ; rédaction assistée des points forts et faibles.

@@ -37,6 +37,11 @@ def normaliser_courriel(adresse):
     return (adresse or "").strip().lower()
 
 
+def cle_de_commune(nom):
+    """« Aix-en-Provence », « AIX EN PROVENCE » et « aix en provence » sont la même commune."""
+    return " ".join(sans_accents(nom or "").replace("-", " ").split())
+
+
 class Utilisateur(AbstractUser):
     class Role(models.TextChoices):
         TITULAIRE = "titulaire", "Titulaire de la carte"
@@ -184,6 +189,42 @@ class Estimation(AvecResponsable):
     fourchette_haute = models.PositiveIntegerField(null=True, blank=True)
     prix_conseille = models.PositiveIntegerField(null=True, blank=True)  # fixé par l'agent après visite
     remise_le = models.DateField(null=True, blank=True)
+    points_forts = models.TextField(blank=True)
+    points_faibles = models.TextField(blank=True)
+    ecartees = models.ManyToManyField("VenteReelle", blank=True, related_name="+")  # comparables refusées par l'agent
+    prix_espere = models.PositiveIntegerField(null=True, blank=True)  # ce que le vendeur a en tête, dit au rendez-vous
+    preuves = models.JSONField(default=dict, blank=True)  # ventes et repères figés le jour de la remise
+
+
+class VenteReelle(models.Model):
+    """Une vente publique d'une maison seule (fichiers DVF de l'État). Une preuve de marché, jamais un prix."""
+
+    reference = models.CharField(max_length=40, unique=True)  # identifiant de la mutation dans le fichier public
+    date = models.DateField()
+    prix = models.PositiveIntegerField()
+    surface_m2 = models.PositiveIntegerField()
+    pieces = models.PositiveSmallIntegerField(null=True, blank=True)
+    terrain_m2 = models.PositiveIntegerField(default=0)
+    voie = models.CharField(max_length=120, blank=True)
+    code_postal = models.CharField(max_length=5, blank=True)
+    commune = models.CharField(max_length=80)
+    cle_commune = models.CharField(max_length=80, db_index=True, editable=False)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-date"]
+
+    def save(self, *args, **kwargs):
+        self.cle_commune = cle_de_commune(self.commune)
+        super().save(*args, **kwargs)
+
+    @property
+    def prix_m2(self):
+        return round(self.prix / self.surface_m2) if self.surface_m2 else 0
+
+    def __str__(self):
+        return f"{self.voie.title()}, {self.commune} ({self.date:%m/%Y})"
 
 
 class Mandat(AvecResponsable):

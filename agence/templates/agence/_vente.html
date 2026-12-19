@@ -1,0 +1,2 @@
+{% load affichage %}<span class="vente__texte"><b>{{ vente.voie|voie|default:"Voie non précisée" }}</b><span>{{ vente.surface_m2 }} m²{% if vente.terrain_m2 %} · terrain {{ vente.terrain_m2|milliers }} m²{% endif %}</span><span>Vendue en {{ vente.date|mois_an }}</span>{% if vente.atypique %}<span class="vente__motif">Prix très éloigné du marché, hors calcul</span>{% elif vente.ecartee %}<span class="vente__motif">Écartée par vous</span>{% endif %}</span>
+<span class="vente__prix"><b>{{ vente.prix|milliers }} €</b><span>{{ vente.prix_m2|milliers }} €/m²</span></span>

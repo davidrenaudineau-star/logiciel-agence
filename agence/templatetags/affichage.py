@@ -53,7 +53,18 @@ def initiales(personne):
 @register.filter
 def milliers(nombre):
     """685 000, avec des espaces insécables."""
+    if nombre in ("", None):
+        return ""
     return f"{int(nombre):,}".replace(",", "\u202f")
+
+
+@register.filter
+def mois_an(jour):
+    """« mars 2025 »"""
+    if isinstance(jour, str):
+        from datetime import date
+        jour = date.fromisoformat(jour)
+    return f"{MOIS[jour.month - 1]} {jour.year}"
 
 
 @register.filter
@@ -68,3 +79,19 @@ def quand_passe(moment, maintenant):
     if ecart < 7:
         return f"de {JOURS[m.weekday()]}"
     return f"du {m.day} {MOIS[m.month - 1]}"
+
+
+PETITS_MOTS = {"de", "des", "du", "la", "le", "les", "l", "d", "et", "en", "aux", "au", "sur", "sous"}
+
+
+@register.filter
+def voie(nom):
+    """« CHEMIN DE L ERMITAGE » (fichier public) devient « Chemin de l’Ermitage »."""
+    mots = (nom or "").lower().split()
+    sortie = ""
+    for rang, mot in enumerate(mots):
+        if mot in ("l", "d") and rang < len(mots) - 1:
+            sortie += mot + "’"
+            continue
+        sortie += (mot if rang and mot in PETITS_MOTS else mot.capitalize()) + " "
+    return sortie.strip()

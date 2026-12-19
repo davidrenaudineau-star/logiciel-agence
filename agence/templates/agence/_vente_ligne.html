@@ -1,0 +1,7 @@
+{% load affichage %}<li class="vente{% if vente.ecartee or vente.atypique %} vente--hors{% endif %}" id="vente-{{ vente.pk }}">
+{% if vente.atypique %}<div class="vente__ligne vente__ligne--fixe">{% include "agence/_vente.html" %}</div>
+{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="vente" value="{{ vente.pk }}">
+<button type="submit" name="action" value="{% if vente.ecartee %}reprendre{% else %}ecarter{% endif %}" class="vente__ligne" aria-pressed="{% if vente.ecartee %}false{% else %}true{% endif %}" aria-label="{% if vente.ecartee %}Reprendre{% else %}Écarter{% endif %} la vente {{ vente.voie|voie }}, {{ vente.date|mois_an }}">
+<span class="vente__coche" aria-hidden="true">{% if not vente.ecartee %}<svg class="icone" viewBox="0 0 24 24"><path d="m7 12.5 3.3 3.3L17 9"/></svg>{% endif %}</span>
+{% include "agence/_vente.html" %}</button></form>{% endif %}
+</li>

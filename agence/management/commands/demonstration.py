@@ -6,7 +6,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from agence.models import CompteRendu, Echange, Maison, Mandat, Personne, Proprietaire, Tache, Utilisateur, Visite
+from agence.models import (CompteRendu, Echange, Estimation, Maison, Mandat, Personne, Proprietaire, Tache, Utilisateur,
+                           VenteReelle, Visite)
 from agence.parcours import cocher_tache, recevoir_demande
 
 # Numéros réservés à la fiction (06 39 98 ..), noms et adresses inventés.
@@ -16,6 +17,25 @@ MAISONS = [
     ("31 route de la Bastide Rose", "13122", "Ventabren", 180, 2400, "agence/demo/maison-3.jpg"),
     ("5 impasse des Bougainvilliers", "13770", "Venelles", 128, 700, "agence/demo/maison-4.jpg"),
     ("22 chemin du Puits Neuf", "13100", "Le Tholonet", 210, 3100, "agence/demo/maison-5.jpg"),
+]
+
+VENTES = [
+    ("Le Tholonet", "13100", [
+        ("CHEMIN DES CIGALES", 5, 195, 2800, 1180000), ("ROUTE DU VALLON CLAIR", 7, 220, 3400, 1340000),
+        ("CHEMIN DE LA GARRIGUE", 9, 180, 2100, 1020000), ("IMPASSE DES MICOCOULIERS", 11, 240, 4200, 1495000),
+        ("CHEMIN DU BERGER", 13, 205, 2600, 1150000), ("TRAVERSE DES AMANDIERS", 15, 170, 1900, 960000),
+        ("CHEMIN DE LA FONT VIEILLE", 18, 230, 3900, 1390000), ("ROUTE DES PINS PARASOLS", 20, 190, 2300, 1090000),
+        ("CHEMIN DES LAVANDINS", 24, 215, 3000, 1235000), ("ALLEE DU CADE", 27, 160, 2500, 310000),
+        ("CHEMIN DE L ERMITAGE", 30, 250, 5200, 1580000), ("IMPASSE DU ROMARIN", 8, 120, 900, 690000),
+        ("CHEMIN DES OLIVETTES", 16, 95, 700, 560000), ("ROUTE DU PLATEAU", 22, 310, 6000, 1950000),
+    ]),
+    ("Éguilles", "13510", [
+        ("CHEMIN DES FIGUIERS", 4, 150, 1500, 815000), ("TRAVERSE DU LAVOIR", 6, 175, 2000, 930000),
+        ("CHEMIN DE LA COLLINE", 10, 160, 1700, 870000), ("IMPASSE DES GENETS", 12, 140, 1300, 742000),
+        ("CHEMIN DU PIGEONNIER", 14, 185, 2400, 985000), ("ROUTE DES VIGNES HAUTES", 17, 170, 1600, 905000),
+        ("CHEMIN DE LA BERGERIE", 21, 155, 2100, 836000), ("ALLEE DES CYPRES", 26, 130, 1200, 705000),
+        ("CHEMIN DES AIRES", 29, 200, 2600, 1040000),
+    ]),
 ]
 
 
@@ -54,6 +74,27 @@ class Command(BaseCommand):
             Echange.objects.create(personne=vendeur, maison=maisons[rang], auteur=agent,
                                    quand=maintenant - timedelta(days=jours + 9), suite="Rendez-vous fixé",
                                    texte="Souhaite vendre avant la rentrée. Tient au prix, ouvert à la discussion.")
+            Estimation.objects.create(
+                maison=maisons[rang], responsable=agent, prix_conseille=prix, fourchette_basse=prix - 45000,
+                fourchette_haute=prix + 30000, remise_le=(maintenant - timedelta(days=jours + 4)).date(),
+                points_forts="Jardin plat et arboré, pièce de vie traversante, quartier calme.",
+                points_faibles="Cuisine et salle d’eau à reprendre.")
+
+        # La maison à estimer a son vendeur : sans lui, l'estimation ne peut pas être remise.
+        futur = Personne.objects.create(prenom="Étienne", nom="Laugier", telephone="06 39 98 01 44", origine="site",
+                                        responsable=agent)
+        Proprietaire.objects.create(maison=maisons[4], personne=futur, titre=Proprietaire.Titre.SEUL)
+        Echange.objects.create(personne=futur, maison=maisons[4], auteur=agent, quand=maintenant - timedelta(days=3),
+                               suite="Rendez-vous fixé", texte="Mutation à Lyon en juin. A vu deux autres agences.")
+        Mandat.objects.filter(maison=maisons[4]).update(etat=Mandat.Etat.RENDEZ_VOUS)
+
+        # Fausses ventes « publiques » pour l'écran d'estimation : voies inventées, prix plausibles.
+        for commune, code, ventes in VENTES:
+            for rang, (voie, mois, surface, terrain, prix) in enumerate(ventes):
+                VenteReelle.objects.create(
+                    reference=f"demo-{code}-{rang}", commune=commune, code_postal=code, voie=voie, surface_m2=surface,
+                    terrain_m2=terrain, prix=prix, pieces=max(4, surface // 30),
+                    date=(maintenant - timedelta(days=30 * mois + 7 * rang)).date())
 
         lundi = (matin - timedelta(days=matin.weekday() + 7)).date()  # la semaine passée
         CompteRendu.objects.create(
@@ -87,9 +128,10 @@ class Command(BaseCommand):
         soir = matin.replace(hour=23, minute=30)
         for heures, minutes, titre, maison in [
             (16, 0, "Envoyer les photos retouchées au vendeur", maisons[1]),
-            (18, 0, "Préparer le dossier d’estimation", maisons[4]),
+            (18, 0, "Préparer l’estimation", maisons[4]),
         ]:
             Tache.objects.create(titre=titre, maison=maison, responsable=agent,
+                                 genre="estimation" if "estimation" in titre else "",
                                  pour_le=min(max(matin.replace(hour=heures, minute=minutes),
                                                  maintenant + timedelta(minutes=30)), soir))
         visiteurs = [

@@ -14,6 +14,11 @@
 <div><dt>Prix</dt><dd>{% if mandat.prix %}{{ mandat.prix|milliers }} <small>€</small>{% else %}–{% endif %}</dd></div>
 </dl>
 
+<ul class="liste liste--seule"><li><a href="{% url 'estimation' maison.pk %}">
+<span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M5 19V9.5M10 19V5M15 19v-7M20 19v-4"/></svg></span>
+<span class="liste__texte"><b>Estimation</b><span>{{ estimation }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
+
 <section aria-labelledby="t-contacts"><h2 id="t-contacts">Personnes</h2>
 {% if contacts %}<ul class="liste">{% for personne, role in contacts %}<li><a href="{% url 'fiche_personne' personne.pk %}">
 {% include "agence/_vignette.html" with maison=None %}

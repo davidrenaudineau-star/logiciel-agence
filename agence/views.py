@@ -3,14 +3,16 @@ from functools import wraps
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .models import CompteRendu, Demande, Echange, Maison, Tache, Visite
+from . import estimer
+from .models import CompteRendu, Demande, Echange, Maison, Tache, VenteReelle, Visite
 from datetime import timedelta
 
 from .models import Personne
@@ -315,8 +317,72 @@ def fiche_maison(request, pk):
     return render(request, "agence/maison.html", {
         "onglet": "dossiers", "maison": maison, "mandat": mandat, "contacts": list(contacts.values()),
         "taches": taches, "maintenant": maintenant, "statut": statut_parlant(maison),
+        "estimation": estimer.resume(maison),
         "a_venir": maison.visites.filter(creneau__gte=maintenant).prefetch_related("visiteurs").order_by("creneau"),
         "historique": historique(maison=maison)})
+
+
+@reserve_a_l_agence
+def estimation(request, pk):
+    """Les ventes comparables comme preuves, puis le prix que l'agent fixe après la visite."""
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    fiche = estimer.estimation_de(maison, request.user)
+    erreur, a_confirmer = "", False
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        if fiche.remise_le:
+            if action == "nouvelle":
+                estimer.nouvelle_version(fiche, request.user)
+            return redirect("estimation", maison.pk)
+        if action == "maison":
+            maison.surface_m2 = estimer.mesure(request.POST.get("surface"))
+            maison.terrain_m2 = estimer.mesure(request.POST.get("terrain"))
+            maison.save(update_fields=["surface_m2", "terrain_m2"])
+            return redirect("estimation", maison.pk)
+        if action in ("ecarter", "reprendre"):
+            vente = get_object_or_404(VenteReelle, pk=request.POST.get("vente"))
+            (fiche.ecartees.add if action == "ecarter" else fiche.ecartees.remove)(vente)
+            return redirect(reverse("estimation", args=[maison.pk]) + f"#vente-{vente.pk}")
+        if action == "confirmer":
+            try:
+                estimer.remettre(fiche, request.user)
+            except ValidationError as refus:
+                messages.error(request, refus.messages[0])
+                return redirect("estimation", maison.pk)
+            messages.success(request, "Estimation remise. Le rappel du vendeur est programmé.")
+            return redirect("fiche_maison", maison.pk)
+        if action not in ("enregistrer", "remettre"):
+            return redirect("estimation", maison.pk)
+        try:
+            montants = [estimer.montant(request.POST.get(champ), nom) for champ, nom in (
+                ("basse", "La fourchette basse"), ("haute", "La fourchette haute"), ("prix", "Le prix conseillé"),
+                ("espere", "Le prix espéré par le vendeur"))]
+            estimer.enregistrer(fiche, request.POST.get("points_forts", ""), request.POST.get("points_faibles", ""),
+                                *montants)
+            if action == "remettre":
+                estimer.verifier(fiche)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            if action == "remettre":
+                a_confirmer = True
+            else:
+                messages.success(request, "Estimation enregistrée. Rien n’est encore dit au vendeur.")
+                return redirect("fiche_maison", maison.pk)
+    taux = fiche.preuves.get("taux") or estimer.honoraires_de(maison)
+    champs = {"basse": fiche.fourchette_basse, "haute": fiche.fourchette_haute, "prix": fiche.prix_conseille,
+              "espere": fiche.prix_espere}
+    valeurs = {nom: request.POST.get(nom, "") if erreur else (estimer._milliers(v) if v else "")
+               for nom, v in champs.items()}
+    textes = {nom: request.POST.get(nom, "") if erreur else getattr(fiche, nom)
+              for nom in ("points_forts", "points_faibles")}
+    return render(request, "agence/estimation.html", {
+        "onglet": "dossiers", "maison": maison, "fiche": fiche, "erreur": erreur, "a_confirmer": a_confirmer,
+        "trouvees": None if fiche.remise_le else estimer.comparables(maison, fiche), "valeurs": valeurs,
+        "textes": textes, "faute_prix": "prix conseillé" in erreur.lower(), "faute_fourchette": "fourchette" in erreur.lower(),
+        "taux": taux, "net": fiche.preuves.get("net") or estimer.net_vendeur(fiche.prix_conseille, taux),
+        "vendeur": fiche.preuves.get("vendeur") or estimer.vendeur_de(maison),
+        "precedentes": maison.estimations.filter(remise_le__isnull=False).exclude(pk=fiche.pk).order_by("-pk")})
 
 
 @reserve_a_l_agence

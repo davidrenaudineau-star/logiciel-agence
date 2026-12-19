@@ -5,8 +5,9 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from agence import estimer
 from agence.models import (CompteRendu, Demande, Echange, Journal, Maison, Mandat, Personne, Tache, Utilisateur,
-                           Visite)
+                           VenteReelle, Visite)
 from agence.parcours import recevoir_demande
 from agence.templatetags.affichage import depuis, heure, jour_long
 from agence.views import phrase_du_jour
@@ -435,3 +436,158 @@ class FauxDossiers(Base):
         from django.core.management.base import CommandError
         with self.assertRaises(CommandError):
             call_command("demonstration")
+
+
+class EstimationDUneMaison(Base):
+    def setUp(self):
+        super().setUp()
+        self.demande = recevoir_demande(nom="Durand", prenom="Anne", telephone="06 39 98 00 01", canal="site",
+                                        objet="estimation", adresse="12 chemin des Oliviers", commune="Éguilles",
+                                        responsable=self.titulaire)
+        self.maison = self.demande.maison
+        self.adresse = reverse("estimation", args=[self.maison.pk])
+        jour = timezone.localdate() - timedelta(days=200)
+        for rang, (surface, prix) in enumerate([(140, 700000), (150, 780000), (160, 800000), (155, 790000),
+                                                (145, 760000), (150, 150000), (300, 1500000)]):
+            VenteReelle.objects.create(reference=f"t{rang}", date=jour, prix=prix, surface_m2=surface, terrain_m2=1000,
+                                       voie="CHEMIN DE L ESSAI", commune="EGUILLES", code_postal="13510")
+        VenteReelle.objects.create(reference="ailleurs", date=jour, prix=900000, surface_m2=150, commune="Venelles")
+        self.client.force_login(self.titulaire)
+
+    def test_sans_surface_on_la_demande_puis_les_ventes_arrivent(self):
+        self.assertContains(self.client.get(self.adresse), "Indiquez la surface habitable")
+        self.client.post(self.adresse, {"action": "maison", "surface": "150", "terrain": "1 200"})
+        self.maison.refresh_from_db()
+        self.assertEqual((self.maison.surface_m2, self.maison.terrain_m2), (150, 1200))
+        reponse = self.client.get(self.adresse)
+        self.assertContains(reponse, "Maisons de 105 à 195 m² vendues à Éguilles.")
+        self.assertContains(reponse, "5 ventes retenues")
+        self.assertContains(reponse, "Chemin de l’Essai")
+        self.assertContains(reponse, "Prix très éloigné du marché")
+        self.assertNotContains(reponse, "1\u202f500\u202f000")
+
+    def test_reperes_et_vente_ecartee(self):
+        self.maison.surface_m2 = 150
+        self.maison.save()
+        trouvees = estimer.comparables(self.maison)
+        self.assertEqual([r["nom"] for r in trouvees["reperes"]], ["Quart bas", "Médiane", "Quart haut"])
+        self.assertEqual(trouvees["reperes"][1]["m2"], 5097)
+        self.assertEqual(trouvees["reperes"][1]["prix"], 765000)
+        chere = VenteReelle.objects.get(reference="t1")
+        self.client.post(self.adresse, {"action": "ecarter", "vente": chere.pk})
+        fiche = self.maison.estimations.get()
+        self.assertEqual(estimer.comparables(self.maison, fiche)["retenues"], 4)
+        self.assertContains(self.client.get(self.adresse), "Écartée par vous")
+        self.client.post(self.adresse, {"action": "reprendre", "vente": chere.pk})
+        self.assertEqual(estimer.comparables(self.maison, fiche)["retenues"], 5)
+
+    def test_remise_refusee_sans_prix_ou_hors_fourchette(self):
+        self.assertContains(self.client.post(self.adresse, {"action": "remettre"}), "Indiquez le prix conseillé")
+        saisie = {"action": "remettre", "basse": "750 000", "haute": "800 000", "prix": "820 000 €"}
+        self.assertContains(self.client.post(self.adresse, saisie), "dans la fourchette")
+        self.assertIsNone(self.maison.estimations.get().remise_le)
+
+    def test_enregistrer_puis_remettre(self):
+        saisie = {"action": "enregistrer", "points_forts": "Vue dégagée", "points_faibles": "Toiture",
+                  "basse": "750 000", "haute": "800 000", "prix": "780 000"}
+        self.client.post(self.adresse, saisie)
+        fiche = self.maison.estimations.get()
+        self.assertEqual((fiche.prix_conseille, fiche.points_forts, fiche.remise_le), (780000, "Vue dégagée", None))
+        self.assertEqual(self.maison.mandats.get().etat, Mandat.Etat.DEMANDE)
+        reponse = self.client.post(self.adresse, dict(saisie, action="remettre"))
+        self.assertContains(reponse, "Remettre cette estimation ?")
+        self.assertContains(reponse, "741\u202f000")  # net vendeur, honoraires de 5 % déduits
+        self.assertIsNone(self.maison.estimations.get().remise_le)
+        self.maison.surface_m2 = 150
+        self.maison.save()
+        reponse = self.client.post(self.adresse, {"action": "confirmer"}, follow=True)
+        self.assertContains(reponse, "Estimation remise")
+        self.assertContains(reponse, "780\u202f000 € honoraires inclus")
+        mandat = self.maison.mandats.get()
+        self.assertEqual((mandat.etat, mandat.prix), (Mandat.Etat.ESTIMEE, 780000))
+        self.assertTrue(Tache.objects.filter(titre__contains="après l’estimation", genre="appel").exists())
+        self.client.post(self.adresse, dict(saisie, action="enregistrer", prix="1"))
+        self.assertEqual(self.maison.estimations.get().prix_conseille, 780000)
+        self.assertContains(self.client.get(self.adresse), "Remise le")
+        # Les preuves sont figées : une vente importée ensuite ne change pas ce qui a été remis.
+        fiche = self.maison.estimations.get()
+        self.assertEqual((fiche.preuves["retenues"], len(fiche.preuves["ventes"])), (5, 5))
+        self.assertEqual((fiche.preuves["net"], fiche.preuves["vendeur"], fiche.preuves["taux"]),
+                         (741000, "Anne Durand", "5.00"))
+        self.assertEqual(len(fiche.preuves["hors_calcul"]), 1)
+        self.assertContains(self.client.get(self.adresse), "laissée hors calcul")
+        VenteReelle.objects.create(reference="apres", date=timezone.localdate(), prix=990000, surface_m2=150,
+                                   commune="Éguilles")
+        self.assertNotContains(self.client.get(self.adresse), "990\u202f000")
+        # Réestimer : une nouvelle version, l'ancienne reste datée.
+        self.client.post(self.adresse, {"action": "nouvelle"})
+        self.assertEqual(self.maison.estimations.count(), 2)
+        self.client.post(self.adresse, {"action": "nouvelle"})  # second appui : rien ne s'efface
+        self.assertEqual(self.maison.estimations.count(), 2)
+        self.assertEqual(self.maison.estimations.order_by("-pk").first().prix_conseille, 780000)
+        reponse = self.client.get(self.adresse)
+        self.assertContains(reponse, "Estimations précédentes")
+        self.assertContains(reponse, "990\u202f000")
+
+    def test_montant_mal_ecrit_refuse_et_saisie_gardee(self):
+        for texte in ("1,29 M", "895 000,50", "129"):
+            reponse = self.client.post(self.adresse, {"action": "enregistrer", "prix": texte, "points_forts": "Vue"})
+            self.assertContains(reponse, "Le prix conseillé")
+            self.assertContains(reponse, texte)
+        self.assertIsNone(self.maison.estimations.get().prix_conseille)
+
+    def test_net_vendeur_a_l_euro_et_surface_a_virgule(self):
+        self.assertEqual(estimer.net_vendeur(1230000, "5.00"), 1168500)
+        self.client.post(self.adresse, {"action": "maison", "surface": "210,5", "terrain": "1 200 m²"})
+        self.maison.refresh_from_db()
+        self.assertEqual((self.maison.surface_m2, self.maison.terrain_m2), (210, 1200))
+
+    def test_pas_de_remise_sans_vendeur(self):
+        seule = Maison.objects.create(adresse="1 rue Vide", code_postal="13100", commune="Aix", responsable=self.titulaire)
+        reponse = self.client.post(reverse("estimation", args=[seule.pk]), {"action": "remettre", "prix": "800 000"})
+        self.assertContains(reponse, "Rattachez d’abord le vendeur")
+
+    def test_les_ventes_de_plus_de_trois_ans_ne_comptent_pas(self):
+        self.maison.surface_m2 = 150
+        self.maison.save()
+        VenteReelle.objects.create(reference="vieille", date=timezone.localdate() - timedelta(days=1200), prix=600000,
+                                   surface_m2=150, commune="Éguilles")
+        self.assertEqual(estimer.comparables(self.maison)["retenues"], 5)
+
+    def test_un_rendez_vous_d_estimation_inscrit_la_preparation(self):
+        rappel = Tache.objects.get(demande=self.demande)
+        self.client.post(reverse("appel_abouti", args=[rappel.pk]),
+                         {"note": "D’accord", "suite": "rendez_vous", "quand": "2027-01-12T10:00"})
+        tache = Tache.objects.get(genre="estimation")
+        self.assertEqual((tache.maison, tache.titre), (self.maison, "Préparer l’estimation"))
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), self.adresse)
+
+    def test_un_negociateur_n_estime_pas_la_maison_d_un_autre(self):
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.get(self.adresse).status_code, 404)
+        self.assertEqual(self.client.post(self.adresse, {"action": "remettre", "prix": "1"}).status_code, 404)
+
+
+class ImportDesVentesPubliques(TestCase):
+    ENTETE = ("id_mutation,date_mutation,nature_mutation,valeur_fonciere,adresse_nom_voie,code_postal,nom_commune,"
+              "id_parcelle,numero_disposition,type_local,surface_reelle_bati,nombre_pieces_principales,"
+              "nature_culture,surface_terrain,longitude,latitude\n")
+
+    def test_une_maison_seule_par_vente_et_pas_de_doublon(self):
+        import tempfile
+        lignes = [
+            "m1,2025-03-10,Vente,800000,CHEMIN A,13510,Éguilles,p1,1,Maison,150,5,S,1200,5.35,43.56",
+            "m1,2025-03-10,Vente,800000,CHEMIN A,13510,Éguilles,p1,1,Dépendance,,0,S,1200,5.35,43.56",
+            "m2,2025-04-10,Vente,300000,RUE B,13510,Éguilles,p2,1,Appartement,60,3,,,,",
+            "m3,2025-05-10,Vente,900000,RUE C,13510,Éguilles,p3,1,Maison,120,4,S,500,,",
+            "m3,2025-05-10,Vente,900000,RUE C,13510,Éguilles,p4,1,Maison,90,4,S,400,,",
+            "m4,2025-06-10,Echange,500000,RUE D,13510,Éguilles,p5,1,Maison,100,4,S,400,,",
+            "m5,2025-06-11,Vente,700000,RUE E,13770,Venelles,p6,1,Maison,110,4,S,600,,",
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", encoding="utf-8", delete=False) as fichier:
+            fichier.write(self.ENTETE + "\n".join(lignes) + "\n")
+        self.assertEqual(estimer.importer_ventes([fichier.name], ["eguilles"]), 1)
+        self.assertEqual(estimer.importer_ventes([fichier.name]), 2)
+        self.assertEqual(VenteReelle.objects.count(), 2)
+        vente = VenteReelle.objects.get(reference="m1")
+        self.assertEqual((vente.prix, vente.surface_m2, vente.terrain_m2, vente.prix_m2), (800000, 150, 1200, 5333))

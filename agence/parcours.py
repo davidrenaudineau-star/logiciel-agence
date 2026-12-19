@@ -185,6 +185,9 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
         if mandat and mandat.etat == Mandat.Etat.DEMANDE:
             from .etats import changer_etat
             changer_etat(mandat, Mandat.Etat.RENDEZ_VOUS, auteur)
+        if objet and tache.maison_id:
+            from .estimer import prevoir_le_dossier
+            prevoir_le_dossier(tache.maison, quand, tache.responsable or auteur, maintenant)
     elif suite == "relance" and quand:
         Tache.objects.create(titre=f"Rappeler {personne}", pour_le=quand, maison=tache.maison, personne=personne,
                              genre="appel",
@@ -249,7 +252,8 @@ def historique(personne=None, maison=None):
                        "detail": f"{qui}reçue par {d.canal}", "texte": d.texte})
     for e in echanges.select_related("personne"):
         qui = "" if personne is not None else f" · {e.personne}"
-        titre = "Note" if e.canal == "note" else ("Appel sans réponse" if e.suite == "Pas de réponse" else "Appel")
+        titre = {"note": "Note", "estimation": "Estimation remise"}.get(
+            e.canal, "Appel sans réponse" if e.suite == "Pas de réponse" else "Appel")
         detail = "" if e.suite == "Pas de réponse" else e.suite
         lignes.append({"quand": e.quand, "genre": "appel", "titre": f"{titre}{qui}", "detail": detail,
                        "texte": e.texte})
@@ -298,6 +302,9 @@ def statut_parlant(maison, maintenant=None):
     action = ""
     if prochaine and prochaine.genre == "appel":
         action = "À rappeler"
+    elif prochaine and prochaine.genre == "estimation":
+        en_cours = maison.estimations.order_by("-pk").first()
+        action = "Estimation à remettre" if en_cours and en_cours.prix_conseille else "Estimation à préparer"
     elif prochaine and prochaine.genre == "rendez_vous":
         jour = timezone.localtime(prochaine.pour_le)
         action = f"Rendez-vous {JOURS[jour.weekday()]} {jour.day} {MOIS[jour.month - 1]}"
