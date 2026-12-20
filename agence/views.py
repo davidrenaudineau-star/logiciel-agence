@@ -229,6 +229,8 @@ def compte_rendu(request, pk):
         "tel": ",".join(v.telephone.replace(" ", "") for v in directs if v.telephone),
         "mel": ",".join(v.courriel for v in directs if v.courriel),
         "titre_du_message": comptes_rendus.titre(cr), "en_retard": comptes_rendus.en_retard(cr),
+        "a_lire": comptes_rendus._insecable(cr.texte),
+        "saisie": request.POST.get("texte", "") if refus and request.POST.get("corriger") else "",
         "vu": comptes_rendus.empreinte(comptes_rendus.message(cr, request.user) if cr.valide_par_id else cr.texte),
         "a_refaire": any("repartez du texte à jour" in alerte for alerte in sources["alertes"]),
         "representant": representant, "sans_destinataire": not a_qui})

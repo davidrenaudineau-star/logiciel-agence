@@ -42,7 +42,7 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         self.assertEqual((cr.semaine_du, cr.ecrit_par_ia, cr.chiffres), (lundi, False, {"visites": 2}))
         for attendu in ("2 visites ont eu lieu la semaine dernière", "Ont aimé le jardin, hésitent sur la cuisine.",
                         "Ils sont très intéressés et trouvent le prix élevé. Ils souhaitent revenir.",
-                        "Je vous écris le retour des visiteurs au plus tard dans le prochain point", "Votre annonce est",
+                        "Je vous donne leur retour dès que je l’ai, au plus tard lundi", "Votre annonce est",
                         "Prochain point lundi"):
             self.assertIn(attendu, cr.texte)
         for interdit in ("Jourdan", "Morel", "950", "06 39"):  # ni nom, ni budget, ni téléphone des visiteurs
@@ -313,7 +313,7 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         self.assertContains(page, "Le texte a changé pendant que vous le lisiez")
         cr.refresh_from_db()
         self.assertIsNone(cr.valide_par)
-        self.assertIn("Ils ont aimé la terrasse.", cr.texte)
+        self.assertIn("les visiteurs ont aimé la terrasse.", cr.texte)
         self.assertRedirects(self.client.post(adresse, {"vu": comptes_rendus.empreinte(cr.texte), "verifie": "1"}), adresse)
 
     def test_le_texte_garde_est_celui_que_l_ecran_montrait(self):
@@ -375,7 +375,7 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         texte = comptes_rendus.rediger(mandat, lundi)[1]
         self.assertIn("Ce qui les a arrêtés : les travaux et le prix.", texte)
         self.assertIn("Ils ne donnent pas suite.", texte)
-        self.assertIn(visite.retour, texte)
+        self.assertIn("les visiteurs ont trouvé la maison lumineuse.", texte)
 
     def test_un_visiteur_qui_s_appelle_dimanche_ne_bloque_pas_le_point(self):
         lundi = self._vendu_depuis()
@@ -385,7 +385,9 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         cr = comptes_rendus.preparer()[0]
         self.assertEqual(comptes_rendus.controle(cr), "")
         # Écrit comme un nom, en pleine phrase, il est toujours arrêté.
-        self.assertIn("Dimanche", comptes_rendus.controle(cr, cr.texte + "\n\nJ’ai rappelé Monsieur Dimanche hier."))
+        for ecrit in ("J’ai rappelé Monsieur Dimanche hier.", "M. Dimanche a beaucoup aimé.", "Mr. Lundi revient.",
+                      "Visiteurs : Dimanche et sa femme.", "Un couple (Avril) très motivé."):
+            self.assertIn("ne doit pas lire le nom", comptes_rendus.controle(cr, cr.texte + "\n\n" + ecrit), ecrit)
 
     def test_ce_qu_il_faut_taire_et_le_budget_ne_partent_pas(self):
         lundi = self._vendu_depuis()
@@ -397,6 +399,12 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
             self.assertIn("budget", comptes_rendus.controle(cr, cr.texte + f"\n\nIls peuvent monter à {ecrit}."), ecrit)
         self.assertEqual(comptes_rendus.controle(cr, cr.texte + "\n\nGardons 895 000 €."), "")
         # Même chose dans un message libre au vendeur.
+        Visite.objects.update(a_taire="Ils vendent l'appartement de Marseille.")
+        self.assertIn("ne pas transmettre", comptes_rendus.controle(
+            cr, cr.texte + "\n\nÀ noter, ils vendent l’appartement de Marseille pour acheter."))
+        Visite.objects.update(a_taire="Divorce")
+        self.assertIn("ne pas transmettre", comptes_rendus.controle(cr, cr.texte + "\n\nLeur divorce est en cours."))
+        Visite.objects.update(a_taire="Ils divorcent bientôt")
         libre = "Bonjour Madame Durand,\n\nPour information : ils divorcent bientôt.\n\nBien cordialement,\nL’agence"
         self.assertIn("ne pas transmettre", courriers.refus(self.personne, libre))
 
@@ -419,6 +427,18 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         self.assertIn("rien de nouveau depuis le dernier point", texte)
         self.assertRegex(texte, r"les acheteurs venus mardi \S+ \w+ sont revenus pour une nouvelle visite")
         self.assertRegex(texte, r"Prochain point (lundi|mardi) \d+ ")
+        # Troisième point : la liste n'est toujours pas répétée, et le renvoi désigne le point qui la donnait.
+        deuxieme = CompteRendu.objects.create(mandat=mandat, semaine_du=lundi, ecrit_par_ia=False, texte=texte)
+        parcours.valider_compte_rendu(deuxieme, self.titulaire)
+        comptes_rendus.noter_l_envoi(deuxieme, self.titulaire)
+        troisieme = comptes_rendus.rediger(mandat, lundi + timedelta(days=7), timezone.now() + timedelta(days=7))[1]
+        self.assertNotIn("il me manque encore de votre côté", troisieme)
+        self.assertIn(f"La liste est dans mon point du {comptes_rendus._jour(timezone.localdate())}", troisieme)
+        deuxieme.delete()
+        # Une visite que le vendeur n'avait pas acceptée n'est pas dite « venue ».
+        Visite.objects.filter(creneau__date__lt=lundi).update(vendeur_d_accord_le=None)
+        self.assertNotIn("sont revenus", comptes_rendus.rediger(mandat, lundi)[1])
+        Visite.objects.filter(creneau__date__lt=lundi).update(vendeur_d_accord_le=timezone.now() - timedelta(days=20))
         cr = comptes_rendus.preparer()[0]
         self.assertTrue(any("appelez ces acheteurs avant d’envoyer" in alerte for alerte in comptes_rendus.alertes(cr)))
 

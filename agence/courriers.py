@@ -102,7 +102,7 @@ def brouillon(personne, utilisateur, cle="libre", maintenant=None):
     from . import pieces
     choix = {c: (nom, corps) for c, nom, corps in modeles(personne, utilisateur, maintenant)}
     nom, corps = choix.get(cle, choix["libre"])
-    return "\n\n".join([_salut(personne), corps, pieces._signature(utilisateur)])
+    return "\n\n".join([_salut(personne), corps, pieces._signature(utilisateur).replace(" · ", "\n")])
 
 
 def nom_du_modele(personne, utilisateur, cle, maintenant=None):

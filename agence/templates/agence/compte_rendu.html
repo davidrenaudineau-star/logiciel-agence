@@ -47,12 +47,12 @@
 <p><b>{{ cr.mandat.maison.adresse }}</b>{% if cr.mandat.maison.commune %}<br>{{ cr.mandat.maison.commune }}{% endif %}</p>
 </div>
 <input type="hidden" name="vu" value="{{ vu }}">
-<input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule">
+<input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule"{% if saisie %} checked{% endif %}>
 {% if cr.chiffres %}<dl class="chiffres">
 {% for nom, valeur in chiffres %}<div><dt>{{ nom|capfirst }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}
 </dl>{% endif %}
-<article class="lettre">{{ cr.texte|linebreaks }}</article>
-<textarea class="lettre lettre--saisie" id="id_texte" name="texte" rows="12" aria-label="Votre version du compte rendu">{{ cr.texte }}</textarea>
+<article class="lettre">{{ a_lire|linebreaks }}</article>
+<textarea class="lettre lettre--saisie" id="id_texte" name="texte" rows="12" aria-label="Votre version du compte rendu">{{ saisie|default:cr.texte }}</textarea>
 <div class="groupe groupe--deux correction">
 <p class="champ"><label for="id_demandes"><span>Demandes</span></label><input id="id_demandes" name="demandes" inputmode="numeric" value="{{ cr.chiffres.demandes|default_if_none:'' }}"></p>
 <p class="champ"><label for="id_vues"><span>Vues de l’annonce</span></label><input id="id_vues" name="vues" inputmode="numeric" value="{{ cr.chiffres.vues|default_if_none:'' }}"></p>

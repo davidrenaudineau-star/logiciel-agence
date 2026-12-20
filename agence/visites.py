@@ -603,8 +603,8 @@ def _lettres(texte):
 
 def a_taire_dit(visite, texte):
     """Ce que le visiteur a demandé de taire ne s'écrit pas au vendeur, même repris mot pour mot par mégarde."""
-    serre = " ".join(_lettres(visite.a_taire).split())
-    if len(serre) >= 8 and serre in " ".join(_lettres(texte).split()):
+    serre = annonces._mots(visite.a_taire)  # sans ponctuation ni apostrophes : « l'appartement » ou « l’appartement »
+    if len(serre) >= 5 and f" {serre} " in f" {annonces._mots(texte)} ":
         return f"Les visiteurs ont demandé de ne pas transmettre « {visite.a_taire.strip()} » : retirez-le de ce texte."
     return ""
 
@@ -645,7 +645,9 @@ def alerte_du_retour(visite, texte, connus=frozenset()):
         formes |= {forme[:-1] for forme in formes if len(forme) > 2 and forme[-1] in "sx"}
         if formes & connus:  # un mot que le logiciel écrit lui-même : arrêté seulement avec une majuscule en pleine phrase
             avant = texte[:trouve.start()].rstrip(" \t")
-            if not mot[:1].isupper() or not avant or avant[-1] in ".!?…:\n(":
+            debut = (not avant or avant[-1] in "!?…\n" or (
+                avant[-1] == "." and not re.search(r"(?<![^\W\d_])(M|MM|Mr|Me|Mme|Mlle|Dr|Pr)\.$", avant)))
+            if not mot[:1].isupper() or debut:
                 continue
         if formes & partout or (mot[:1].isupper() and formes & en_majuscule):
             return (f"Le vendeur ne doit pas lire le nom du visiteur ni de ceux qui l’accompagnent : retirez « {mot} » "
@@ -716,6 +718,8 @@ def message_de_merci(visite, agent=None):
                 "que vous envisagez")
     corps = (f"Merci pour votre visite de la maison {_de(visite.maison.commune)}. Je transmets au vendeur {transmis}, "
              "sans votre nom ni votre budget.")
+    if not visite.vendeur_informe_le:  # tant que rien n'est parti chez le vendeur, un point peut encore rester ici
+        corps += " Si vous préférez que je garde un point pour moi, dites-le-moi : je ne le transmettrai pas."
     financement, quand = financement_de(visiteur), _rappel(visite)
     rappel = f"Je vous rappelle {quand}" if quand else "Je vous rappelle"
     libre = " ; si vous préférez m’écrire, ou que je ne rappelle pas, dites-le-moi d’un mot."

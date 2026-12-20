@@ -781,4 +781,5 @@ button.bouton--lien{width:100%}
 .envoi__note .choix{margin-bottom:8px}
 .envoi__note + form .bouton--texte{padding-left:0}
 .saisie textarea.js-grandit,.lecture--message p{font:400 17px/26px var(--titre)}
+.saisie textarea.js-grandit{margin-top:6px}
 .saisie .groupe{border-color:var(--filet)}
