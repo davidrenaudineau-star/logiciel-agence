@@ -60,7 +60,10 @@ def rendez_vous(request, pk):
     tache = get_object_or_404(_taches_de(request.user).filter(genre="rendez_vous"), pk=pk)
     contact, erreur, avertir, annulation = tache.contact, "", False, False
     representant = courriers.represente_par(contact) if contact is not None else ""
+    from .models import Personne
+    from .parcours import a_lui
     etat = regles.ou_en_est_le_message(tache, utilisateur=request.user)
+    a_moi = contact is not None and a_lui(Personne.objects.filter(pk=contact.pk), request.user).exists()
     a_venir = tache.pour_le >= timezone.now()
     ecrire = bool(etat.get("ecrire")) and a_venir  # on ne prépare un message que pour une personne qu'on suit et qu'on peut joindre
     saisi = request.POST.get("quand") or timezone.localtime(tache.pour_le).strftime("%Y-%m-%dT%H:%M")
@@ -77,7 +80,7 @@ def rendez_vous(request, pk):
                 if representant:
                     messages.success(request, f"Rendez-vous annulé. Prévenez {representant}, qui représente {contact} : "
                                               "on ne lui écrit pas en direct.")
-                    return redirect("fiche_personne", contact.pk)
+                    return redirect("fiche_personne", contact.pk) if a_moi else redirect("agenda")
                 if ecrire and par == "agence":
                     messages.success(request, f"Rendez-vous annulé.{appeler} Le message d’excuse est prêt, "
                                               "et son rappel est dans votre liste.")
@@ -90,7 +93,7 @@ def rendez_vous(request, pk):
                                               "c’est à lui de le lui écrire.")
                     return redirect("agenda")
                 messages.success(request, "Rendez-vous annulé. Il reste dans l’historique.")
-                return redirect("fiche_personne", contact.pk) if contact is not None else redirect("agenda")
+                return redirect("fiche_personne", contact.pk) if a_moi else redirect("agenda")
             quand = _quand(request)
             lieu = request.POST.get("lieu")
             proches, hors = [], ""
@@ -129,7 +132,7 @@ def rendez_vous(request, pk):
     lieu = regles.lieu_de(tache)
     return render(request, "agence/rendez_vous.html", {
         "onglet": "agenda", "tache": tache, "personne": contact, "erreur": erreur, "avertir": avertir, "quand": saisi,
-        "annulation": annulation, "lieu": lieu, "lieu_saisi": request.POST.get("lieu", lieu),
+        "annulation": annulation, "lieu": lieu, "a_moi": a_moi, "lieu_saisi": request.POST.get("lieu", lieu),
         "par": request.POST.get("par", ""), "proche": proche and not tache.faite_le, "ecrire": ecrire,
         "ce_jour": timezone.localdate(tache.pour_le) == timezone.localdate(),
         "deja": visites.deja_prevu(request.user, sauf_rendez_vous=tache),

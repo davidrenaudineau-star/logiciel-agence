@@ -834,7 +834,11 @@ button.bouton--lien{width:100%}
 .jour__libre b{margin-right:6px;font:500 16px/22px var(--titre);color:var(--second);white-space:nowrap}
 .jour__libre + .jour{margin-top:24px}
 .jour h2 + .jour__taches summary{display:flex;justify-content:space-between}
-.note--deja span{hyphens:manual;word-break:keep-all}
+.soude{font-style:normal;white-space:nowrap}
+.lignes--simples li > a + span:not(:has(a)){flex-basis:100%;margin-top:-8px;padding-bottom:10px}
+.lignes--simples + .saisie > h2{margin-bottom:-6px}
+.lignes--simples + .saisie > .note--alerte{margin-top:0}
+@media (max-width:359px){.jour__quoi i{display:block}}
 .jour__quoi{flex:1;min-width:0}
 .jour__quoi i{display:inline-block;font-style:normal;white-space:nowrap}
 .jour__libre a{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:var(--action);font:500 24px/1 var(--texte)}

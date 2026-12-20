@@ -28,7 +28,7 @@ def maison_de(tache):
     """La maison où se tient le rendez-vous, quand le dossier ou la demande de la personne la donne."""
     if tache.maison_id:
         return tache.maison
-    if tache.demande_id and tache.demande.maison_id:
+    if tache.demande_id and tache.demande.maison_id and tache.demande.objet == "estimation":
         return tache.demande.maison
     contact = tache.contact
     if contact is None:
@@ -65,6 +65,24 @@ def chez_la_personne(tache):
         return False
     return (maison.proprietaires.filter(personne=contact).exists()
             or maison.demandes.filter(personne=contact, objet="estimation").exists())
+
+
+def lieu_ecrit(tache):
+    """L'adresse telle que le message l'écrit à la personne, ou rien si le message ne la donne pas.
+
+    L'adresse d'un dossier n'est écrite que si c'est chez elle, ou si l'agent a saisi le lieu lui-même.
+    """
+    if chez_la_personne(tache):
+        maison = maison_de(tache)
+        return f"{maison.adresse} à {maison.commune}" if maison.adresse and maison.commune else ""
+    return tache.lieu
+
+
+LOIN = 730  # jours : au-delà, l'agenda ne montre plus la semaine, donc on ne pose rien
+
+
+def trop_loin(quand, maintenant=None):
+    return quand is not None and quand > (maintenant or timezone.now()) + timedelta(days=LOIN)
 
 
 def lieu_propose(personne=None, maison=None):
@@ -188,7 +206,11 @@ def message_parti(personne, auteur, texte, cle, maintenant=None):
     if tache is None:
         return None
     lu = (texte or "").replace("\u00a0", " ").replace("\u202f", " ")
-    if not re.search(re.escape(_dit(tache.pour_le)) + r"(?! ?\d)", lu):  # « à 10 h » ne vaut pas pour « à 10 h 30 »
+    # « à 10 h » ne vaut pas pour « à 10 h 30 », et l'ancien moment cité (« notre rendez-vous du… ») ne confirme rien.
+    if not re.search(r"(?<!rendez-vous du )" + re.escape(_dit(tache.pour_le)) + r"(?!\s*\d)", lu):
+        return None
+    ecrit = lieu_ecrit(tache)
+    if ecrit and ecrit not in lu:  # un texte préparé avant un changement de lieu ne dit pas le bon endroit
         return None
     tache.su_pour, tache.su_lieu, tache.a_excuser = None, "", False
     if cle == "rendez_vous_veille":
@@ -347,6 +369,8 @@ def deplacer(tache, auteur, quand, maintenant=None, par="", lieu=None):
     if quand != tache.pour_le:
         if quand < maintenant:
             raise ValidationError("Ce moment est déjà passé : choisissez-en un autre.")
+        if trop_loin(quand, maintenant):
+            raise ValidationError("C’est dans plus de deux ans : vérifiez l’année.")
         if tache.contact is not None and par not in QUI:
             raise ValidationError("Indiquez qui demande ce changement : le message ne dit pas la même chose.")
         avant, tache.pour_le, change = tache.pour_le, quand, True
@@ -374,7 +398,7 @@ def annuler(tache, auteur, par="", maintenant=None):
     qui = QUI.get(par)
     if qui is None:
         raise ValidationError("Indiquez qui annule ce rendez-vous.")
-    passe = tache.pour_le < maintenant
+    passe = min(tache.pour_le, moment_connu(tache)) < maintenant
     tache.faite_le = tache.annulee_le = maintenant
     tache.save(update_fields=["faite_le", "annulee_le"])
     contact = tache.contact

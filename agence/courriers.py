@@ -81,10 +81,9 @@ def modeles(personne, utilisateur, maintenant=None):
     if rendez_vous:
         quand = timezone.localtime(rendez_vous.pour_le)
         moment = agenda._dit(rendez_vous.pour_le)
-        brut = agenda.lieu_de(rendez_vous)
-        if brut and agenda.chez_la_personne(rendez_vous):
-            maison = agenda.maison_de(rendez_vous)
-            lieu = f", chez vous, {maison.adresse} à {maison.commune}" if maison.adresse and maison.commune else ", chez vous"
+        brut = agenda.lieu_ecrit(rendez_vous)
+        if agenda.chez_la_personne(rendez_vous):
+            lieu = f", chez vous, {brut}" if brut else ", chez vous"
         else:
             lieu = f", {brut}" if brut else ""
         titre = rendez_vous.titre.lower()
@@ -113,13 +112,13 @@ def modeles(personne, utilisateur, maintenant=None):
                      f"{moment}{lieu}. Si ce moment ne vous convient finalement pas, dites-le-moi : nous en "
                      "trouverons un autre.")
         elif redire:
-            corps = (f"Notre rendez-vous de {moment} change de lieu. " + (f"Nouvelle adresse : {brut}. " if brut else "")
-                     + "Si cela ne vous convient pas, dites-le-moi : nous trouverons une autre solution.")
+            corps = (f"Notre rendez-vous prévu {moment} change de lieu. Nouvelle adresse : {brut or '[à compléter]'}. "
+                     "Si cela ne vous convient pas, dites-le-moi : nous trouverons une autre solution.")
         elif demain:  # pris pour le lendemain : la confirmation dit tout, et un message risque d'être lu trop tard
             corps = (f"Je vous confirme notre rendez-vous de demain, {moment}{lieu}{', ' + objet if objet else ''}. "
                      f"{duree}{pieces_a_sortir}"
                      + (f"Si vous avez un empêchement, ou si vous préférez y renoncer, {m_appeler} : cela ne vous "
-                        "engage à rien. " if estimation else f"En cas d’empêchement, {m_appeler}. ") + "À demain.")
+                        "engage à rien et vous n’aurez rien à justifier. " if estimation else f"En cas d’empêchement, {m_appeler}. ") + "À demain.")
         else:
             corps = (f"Je vous confirme notre rendez-vous {moment}{lieu}{', ' + objet if objet else ''}. "
                      f"{duree}{pieces_a_sortir}"
@@ -137,7 +136,7 @@ def modeles(personne, utilisateur, maintenant=None):
         "-quand").first()
     rappel = Tache.objects.filter(personne=personne, genre="appel", faite_le__isnull=True,
                                   titre__endswith="pour un nouveau rendez-vous").order_by("pour_le").first()
-    if annule and not rendez_vous and annule.texte.endswith("par l’agence.") and rappel and not Echange.objects.filter(
+    if annule and annule.texte.endswith("par l’agence.") and rappel and not Echange.objects.filter(
             personne=personne, canal=CANAL, suite__startswith="Rendez-vous annulé", quand__gte=annule.quand).exists():
         # Tant que le rappel promis est à faire et qu'aucun autre rendez-vous n'est posé : l'excuse, avec le jour du rappel.
         du = annule.texte.split(" annulé ")[0].replace("Rendez-vous du ", "")
@@ -149,12 +148,13 @@ def modeles(personne, utilisateur, maintenant=None):
                       f"Je dois annuler notre rendez-vous du {du}, et je vous prie de m’en excuser. Je vous rappelle "
                       f"{promis} pour convenir d’un autre moment ; si vous préférez me proposer une date par écrit, "
                       "répondez simplement à ce message, et si vous préférez en rester là, dites-le-moi simplement."))
-    if annule and not rendez_vous and annule.texte.endswith("à sa demande.") and not Echange.objects.filter(
+    if annule and annule.texte.endswith("à sa demande.") and not Echange.objects.filter(
             personne=personne, canal=CANAL, suite__startswith=BIEN_NOTE, quand__gte=annule.quand).exists():
         du = annule.texte.split(" annulé ")[0].replace("Rendez-vous du ", "")
         liste.append(("rendez_vous_renonce", BIEN_NOTE,
-                      f"J’ai bien noté votre demande : notre rendez-vous du {du} est annulé, personne ne se présentera. "
-                      "Vous n’avez rien à justifier. Si vous souhaitez y revenir un jour, un simple message suffit."))
+                      f"J’ai bien noté votre demande : notre rendez-vous du {du} est bien annulé, vous n’avez pas à "
+                      "m’attendre. Vous n’avez rien à justifier. Je reste à votre disposition si vous souhaitez y "
+                      "revenir : un simple message suffit."))
     from django.db.models import Q
     from .models import Maison
     vend = any(personne in pieces.vendeurs(maison) for maison in Maison.objects.filter(

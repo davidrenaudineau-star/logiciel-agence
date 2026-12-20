@@ -22,7 +22,7 @@
 <label><input type="radio" name="genre" value="rendez_vous"{% if genre == "rendez_vous" %} checked{% endif %}><span>Un rendez-vous</span></label>
 </div></fieldset>
 <p class="note note--sous-choix">Un rendez-vous à heure fixe paraît dans l’agenda, et vous est rappelé quand vous programmez une visite ou un autre rendez-vous.</p>
-{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi|soude }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">{% if avertir %}Ajouter quand même{% else %}Ajouter{% endif %}</button></div>
 </form>
 {% endblock %}

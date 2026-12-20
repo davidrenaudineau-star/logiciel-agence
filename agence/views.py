@@ -332,7 +332,10 @@ def _quand(request, champ="quand"):
     from datetime import datetime
     try:
         lu = datetime.fromisoformat(request.POST.get(champ, "")[:25])
-        return timezone.make_aware(lu) if 2000 <= lu.year <= 2100 and lu.tzinfo is None else None
+        if not 2000 <= lu.year <= 2100 or lu.tzinfo is not None:
+            return None
+        quand = timezone.make_aware(lu)
+        return None if quand > timezone.now() + timedelta(days=730) else quand  # au-delà, l'agenda ne le montrerait pas
     except (ValueError, TypeError, OverflowError):
         return None
 
@@ -341,7 +344,9 @@ def _quand(request, champ="quand"):
 def appel_abouti(request, pk):
     """« Joint » : ce qui s'est dit, et la suite."""
     _propre(request)
-    tache = get_object_or_404(_taches_de(request.user).filter(genre="appel", faite_le__isnull=True), pk=pk)
+    tache = get_object_or_404(_taches_de(request.user).filter(genre="appel"), pk=pk)
+    if tache.faite_le:  # un second appui : l'appel est déjà noté
+        return _retour(request)
     erreur, avertir = "", False
     if request.method == "POST":
         suite, quand = request.POST.get("suite", "sans_suite"), _quand(request)
@@ -619,11 +624,12 @@ class NouvelleTache(forms.Form):
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
         attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"), input_formats=["%Y-%m-%dT%H:%M"])
     lieu = forms.CharField(label="Où", max_length=200, required=False, widget=forms.TextInput(
-        attrs={"placeholder": "Sinon, l’adresse du dossier ou de la personne", "autocomplete": "off"}))
+        attrs={"placeholder": "Sinon, l’adresse du dossier", "autocomplete": "off"}))
 
     def clean_quand(self):
         quand = self.cleaned_data["quand"]
-        if not 2000 <= quand.year <= 2100:  # une faute de frappe sur l'année ne doit rien casser
+        # Une faute de frappe sur l'année ne doit rien casser, ni poser un rendez-vous que l'agenda ne montrerait pas.
+        if quand.year < 2000 or quand.year > 2100 or quand > timezone.now() + timedelta(days=730):
             raise forms.ValidationError("Vérifiez l’année : cette date est trop loin.")
         return quand
 

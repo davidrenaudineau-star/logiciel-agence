@@ -31,6 +31,15 @@ def jour_long(moment):
 
 
 @register.filter
+def soude(texte):
+    """« Rendez-vous » ne se coupe pas au trait d'union en bout de ligne."""
+    import re
+    from django.utils.html import conditional_escape
+    from django.utils.safestring import mark_safe
+    return mark_safe(re.sub(r"(\w+(?:-\w+)+)", r'<i class="soude">\1</i>', str(conditional_escape(texte or ""))))
+
+
+@register.filter
 def adresse_liee(lieu):
     """« 14 chemin des Restanques » ne se coupe pas juste après le numéro."""
     import re

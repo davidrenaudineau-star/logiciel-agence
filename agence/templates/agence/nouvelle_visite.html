@@ -42,7 +42,7 @@
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Jour et heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}"></p>
 <p class="champ"><label for="id_accompagne"><span>Vient avec</span><i>facultatif</i></label><input id="id_accompagne" name="accompagne" maxlength="160" value="{{ accompagne|default:"" }}" placeholder="Conjoint, parent, artisan" autocomplete="off"></p></div>
-{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi|soude }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
 <fieldset class="choix"><legend>Durée</legend><div class="choix__options">
 {% for minutes, nom, choisi in durees %}<label><input type="radio" name="duree" value="{{ minutes }}"{% if choisi %} checked{% endif %}><span>{% if minutes == 45 %}45 min{% elif minutes == 60 %}1 h{% else %}1 h 30{% endif %}</span></label>{% endfor %}
 </div></fieldset>

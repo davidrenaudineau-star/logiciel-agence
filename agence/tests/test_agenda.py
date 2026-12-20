@@ -375,7 +375,7 @@ class Agenda(test_ecrans.AcheteursEtVisites):
         self.assertRedirects(self.client.post(reverse("rendez_vous", args=[rendez_vous.pk]),
                                               {"action": "annuler", "par": "client"}), ecrire)
         page = self.client.get(ecrire)
-        for attendu in ("J’ai bien noté votre demande", "est annulé, personne ne se présentera", "rien à justifier"):
+        for attendu in ("J’ai bien noté votre demande", "est bien annulé, vous n’avez pas à", "rien à justifier"):
             self.assertContains(page, attendu)
         self.assertFalse(Tache.objects.filter(genre="appel", personne=self.personne).exists())  # aucune relance créée
 
@@ -406,10 +406,58 @@ class Agenda(test_ecrans.AcheteursEtVisites):
         self.assertIsNone(agenda._confirme(autre))
         texte = courriers.brouillon(self.personne, self.titulaire, "rendez_vous")
         self.assertIn("change de lieu. Nouvelle adresse : Café du Cours, Aix-en-Provence.", texte)
+        # Un texte préparé avant le changement de lieu, envoyé après, ne confirme rien : il ne dit pas le bon endroit.
+        agenda.deplacer(autre, self.titulaire, autre.pour_le, lieu="Étude de Maître Roux, Aix-en-Provence")
+        courriers.noter_l_envoi(self.personne, self.titulaire, texte, "sms", "rendez_vous")
+        self.assertIsNone(agenda._confirme(autre))
+        texte = courriers.brouillon(self.personne, self.titulaire, "rendez_vous")
         # Un message de déplacement ne confirme pas un autre rendez-vous posé à l'ancien moment.
         courriers.noter_l_envoi(self.personne, self.titulaire, texte, "sms", "rendez_vous")
         second = self._rendez_vous(self._moment(11, 10), titre="Remise de l’estimation")
         self.assertIsNone(agenda._confirme(second))
+
+    def test_l_adresse_du_vendeur_ne_part_pas_au_visiteur(self):
+        """« Joint » après une demande de visite : le rendez-vous ne porte pas la maison du vendeur."""
+        from agence.parcours import noter_appel_abouti, recevoir_demande
+        demande = recevoir_demande(nom="Curieux", prenom="Luc", telephone="06 39 98 00 44", canal="site", objet="visite",
+                                   maison=self.maison, responsable=self.titulaire)
+        appel = demande.taches.get()
+        quand = self._moment(3, 10)
+        noter_appel_abouti(appel, self.titulaire, "Veut en parler", "rendez_vous", quand)
+        rendez_vous = Tache.objects.get(genre="rendez_vous", personne=demande.personne)
+        self.assertIsNone(rendez_vous.maison)
+        texte = courriers.brouillon(demande.personne, self.titulaire, "rendez_vous")
+        self.assertNotIn(self.maison.adresse, texte)
+        self.assertNotIn("chez vous", texte)
+        # Même posé à la main sur le dossier du vendeur, le message à un visiteur ne donne pas l'adresse.
+        autre = self._rendez_vous(self._moment(5, 10), personne=self._acheteur(nom="Passant").personne, maison=self.maison)
+        Personne.objects.filter(pk=autre.personne.pk).update(telephone="06 39 98 00 45")
+        self.assertNotIn(self.maison.adresse, courriers.brouillon(autre.personne, self.titulaire, "rendez_vous"))
+
+    def test_dans_plus_de_deux_ans_c_est_refuse(self):
+        loin = (timezone.localtime() + timedelta(days=800)).strftime("%Y-%m-%dT10:00")
+        page = self.client.post(reverse("nouvelle_tache"), {"titre": "Trop loin", "quand": loin, "genre": "rendez_vous",
+                                                            "malgre": loin})
+        self.assertContains(page, "Vérifiez l’année")
+        self.assertFalse(Tache.objects.filter(titre="Trop loin").exists())
+        rendez_vous = self._rendez_vous(self._moment(3, 10))
+        self.client.post(reverse("rendez_vous", args=[rendez_vous.pk]),
+                         {"action": "deplacer", "quand": loin, "malgre": loin, "par": "agence"})
+        avant = rendez_vous.pour_le
+        rendez_vous.refresh_from_db()
+        self.assertEqual(rendez_vous.pour_le, avant)
+        with self.assertRaises(ValidationError):
+            agenda.deplacer(rendez_vous, self.titulaire, timezone.now() + timedelta(days=800), par="agence")
+        # Un texte périmé « du A… je vous propose B », envoyé après le retour à A, ne confirme pas A.
+        Personne.objects.filter(pk=self.personne.pk).update(telephone="06 39 98 00 11")
+        self.personne.refresh_from_db()
+        a, b = rendez_vous.pour_le, self._moment(6, 15)
+        agenda.deplacer(rendez_vous, self.titulaire, b, par="agence")
+        perime = courriers.brouillon(self.personne, self.titulaire, "rendez_vous")
+        agenda.deplacer(rendez_vous, self.titulaire, a, par="agence")
+        Tache.objects.filter(pk=rendez_vous.pk).update(su_pour=b)  # elle a lu B entre-temps
+        courriers.noter_l_envoi(self.personne, self.titulaire, perime, "sms", "rendez_vous")
+        self.assertIsNone(agenda._confirme(rendez_vous))
 
     def test_le_lieu_fige_et_la_maison_d_un_autre(self):
         """Le lieu ne bouge pas tout seul, et l'adresse d'un vendeur n'est pas proposée à qui a demandé une visite."""

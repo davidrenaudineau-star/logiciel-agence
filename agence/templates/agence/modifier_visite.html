@@ -15,7 +15,7 @@
 <h2>Déplacer</h2>
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Nouveau jour, nouvelle heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ creneau }}"></p></div>
-{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi|soude }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
 <fieldset class="choix"><legend>Qui demande ce report</legend><div class="choix__options">
 <label><input type="radio" name="qui" value="visiteur"{% if qui == "visiteur" %} checked{% endif %}><span>Visiteur</span></label>
 <label><input type="radio" name="qui" value="vendeur"{% if qui == "vendeur" %} checked{% endif %}><span>Vendeur</span></label>

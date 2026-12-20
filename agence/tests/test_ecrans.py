@@ -2933,7 +2933,7 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
                              genre="rendez_vous", responsable=self.titulaire)
         donnees = {"maison": self.maison.pk, "personne": acheteur.pk, "quand": quand.strftime("%Y-%m-%dT%H:%M"), "duree": "45"}
         self.assertContains(self.client.get(self.nouvelle + f"?maison={self.maison.pk}&personne={acheteur.pk}"),
-                            "Rendez-vous d’estimation avec Hélène Fabregat")
+                            '<i class="soude">Rendez-vous</i> d’estimation avec Hélène Fabregat')
         page = self.client.post(self.nouvelle, donnees)
         self.assertContains(page, "cette visite tombe trop près")
         self.assertContains(page, "Programmer quand même")
