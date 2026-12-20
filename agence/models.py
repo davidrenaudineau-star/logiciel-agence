@@ -162,6 +162,10 @@ class Maison(AvecResponsable):
     dpe_depense_max = models.PositiveIntegerField(null=True, blank=True)
     dpe_annee_prix = models.PositiveSmallIntegerField(null=True, blank=True)  # année des prix de l'énergie retenus
     dpe_numero = models.CharField(max_length=20, blank=True)  # numéro du DPE à l'ADEME
+    # Ce que l'annonce doit dire du bien : sa composition et son état.
+    nombre_pieces = models.PositiveSmallIntegerField(null=True, blank=True)
+    chambres = models.PositiveSmallIntegerField(null=True, blank=True)
+    etat_general = models.CharField(max_length=20, blank=True)  # voir annonces.ETATS
     cle_recherche = models.CharField(max_length=300, blank=True, editable=False)
 
     def save(self, *args, **kwargs):
@@ -460,12 +464,30 @@ class Annonce(AvecResponsable):
     prix_affiche = models.PositiveIntegerField(null=True, blank=True)
     honoraires_a_la_charge_de = models.CharField(max_length=20, blank=True)  # vendeur ou acheteur
     validee_par_le_vendeur_le = models.DateTimeField(null=True, blank=True)
+    titre = models.CharField(max_length=90, blank=True)
+    envoyee_au_vendeur_le = models.DateTimeField(null=True, blank=True)
+    accord_comment = models.CharField(max_length=120, blank=True)  # par quel écrit le vendeur a dit oui
+    empreinte_validee = models.CharField(max_length=64, blank=True)  # ce que le vendeur a validé, exactement
+    avant_premiere_le = models.DateTimeField(null=True, blank=True)
+    en_ligne_le = models.DateTimeField(null=True, blank=True)
+    # Maison en copropriété : trois mentions de plus.
+    copro_lots = models.PositiveIntegerField(null=True, blank=True)
+    copro_charges = models.PositiveIntegerField(null=True, blank=True)  # euros par an
+    copro_procedure = models.BooleanField(null=True, blank=True)
 
     def mentions_manquantes(self):
         maison = self.mandat.maison
         manques = []
         if not self.texte:
             manques.append("texte de l'annonce")
+        if not self.titre:
+            manques.append("titre de l'annonce")
+        if not maison.photos.exists():
+            manques.append("photos")
+        if not (maison.surface_m2 and maison.nombre_pieces and maison.etat_general):
+            manques.append("surface, nombre de pièces et état de la maison")
+        if maison.copropriete and (self.copro_lots is None or self.copro_charges is None or self.copro_procedure is None):
+            manques.append("mentions de copropriété (lots, charges, procédure)")
         if not self.prix_affiche:
             manques.append("prix")
         if not self.honoraires_a_la_charge_de:
@@ -481,6 +503,21 @@ class Annonce(AvecResponsable):
         if not self.validee_par_le_vendeur_le:
             manques.append("validation de l'annonce par le vendeur")
         return manques
+
+
+class Photo(models.Model):
+    """Une photo de la maison pour l'annonce. La première dans l'ordre est la photo principale."""
+
+    maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="photos")
+    fichier = models.CharField(max_length=300)
+    nom = models.CharField(max_length=120, blank=True)
+    empreinte = models.CharField(max_length=64)
+    ordre = models.PositiveIntegerField(default=0)
+    ajoutee_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["ordre", "pk"]
+        constraints = [models.UniqueConstraint(fields=["maison", "empreinte"], name="une_fois_chaque_photo")]
 
 
 class Parution(models.Model):

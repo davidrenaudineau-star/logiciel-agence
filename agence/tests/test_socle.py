@@ -49,13 +49,15 @@ class Base(TestCase):
         m = mandat.maison
         m.classe_energie, m.classe_climat, m.depenses_energie = "C", "B", "1 200 à 1 700 € par an"
         m.risques_renseignes, m.debroussaillement = True, True
+        m.surface_m2, m.nombre_pieces, m.etat_general = 150, 5, "bon"
         m.save()
-        from agence.models import Piece
+        from agence.models import Photo, Piece
+        Photo.objects.create(maison=m, fichier="photos/essai.jpg", empreinte="e" * 64)
         for cle in ("dpe", "erp"):
             Piece.objects.create(maison=m, cle=cle, type=cle, etat=Piece.Etat.RECUE, recue_le=timezone.localdate(),
                                  valable_jusqu_au=timezone.localdate() + timedelta(days=150))
         return Annonce.objects.create(
-            mandat=mandat, texte="Maison familiale.", prix_affiche=mandat.prix,
+            mandat=mandat, titre="Maison", texte="Maison familiale.", prix_affiche=mandat.prix,
             honoraires_a_la_charge_de="vendeur", validee_par_le_vendeur_le=timezone.now(),
         )
 

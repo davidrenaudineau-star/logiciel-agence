@@ -3,7 +3,7 @@ from django.contrib.auth import views as connexion
 from django.urls import path
 from django.views.generic import RedirectView
 
-from agence import views
+from agence import views, vues_annonce
 
 urlpatterns = [
     path("", RedirectView.as_view(pattern_name="aujourd_hui")),
@@ -25,6 +25,14 @@ urlpatterns = [
     path("agence/maisons/<int:pk>/pieces/", views.pieces, name="pieces"),
     path("agence/maisons/<int:pk>/pieces/questions/", views.questions_maison, name="questions_maison"),
     path("agence/reglages/termites/", views.reglage_termites, name="reglage_termites"),
+    path("agence/maisons/<int:pk>/annonce/", vues_annonce.annonce, name="annonce"),
+    path("agence/maisons/<int:pk>/annonce/photos/", vues_annonce.annonce_photos, name="annonce_photos"),
+    path("agence/maisons/<int:pk>/annonce/photos/toutes/", vues_annonce.annonce_photos_zip, name="annonce_photos_zip"),
+    path("agence/maisons/<int:pk>/annonce/photos/<int:numero>/", vues_annonce.annonce_photo, name="annonce_photo"),
+    path("agence/maisons/<int:pk>/annonce/chiffres/", vues_annonce.annonce_chiffres, name="annonce_chiffres"),
+    path("agence/maisons/<int:pk>/annonce/texte/", vues_annonce.annonce_texte, name="annonce_texte"),
+    path("agence/maisons/<int:pk>/annonce/apercu/", vues_annonce.annonce_apercu, name="annonce_apercu"),
+    path("agence/maisons/<int:pk>/annonce/accord/", vues_annonce.annonce_accord, name="annonce_accord"),
     path("agence/maisons/<int:pk>/pieces/rapport/", views.rapport_diagnostics, name="rapport_diagnostics"),
     path("agence/maisons/<int:pk>/pieces/dossier/<slug:pour>/", views.dossier_des_pieces, name="dossier_des_pieces"),
     path("agence/maisons/<int:pk>/pieces/<slug:cle>/", views.piece, name="piece"),

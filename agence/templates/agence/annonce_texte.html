@@ -1,0 +1,27 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Titre et texte · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'annonce' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Annonce</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>Titre et texte</h1>
+<p class="guide guide--petit">{% if propose %}Un point de départ tiré de la fiche. Remplacez le passage entre crochets par ce que vous avez vu sur place.{% else %}Décrivez la maison comme vous la feriez visiter : les faits d’abord, puis ce qui la rend agréable à vivre.{% endif %}</p>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if accord %}<p class="note note--alerte">Le vendeur a validé ce texte. Si vous le changez, il devra revoir l’annonce.</p>{% endif %}
+{% for alerte in alertes %}<p class="note note--alerte">{{ alerte }}</p>{% endfor %}
+<div class="groupe">
+<p class="champ"><label for="id_titre"><span>Titre</span><i>90 caractères au plus</i></label><input id="id_titre" name="titre" maxlength="90" value="{{ titre_annonce }}"></p>
+</div>
+<div class="groupe">
+<p class="champ"><label for="id_texte"><span>Texte</span><i>{{ minimum }} caractères au moins</i></label><textarea id="id_texte" name="texte" rows="14" maxlength="4000">{{ texte }}</textarea></p>
+</div>
+<details class="replie replie--fin"><summary>Ajouté d’office sous le texte</summary>
+<div class="lecture lecture--message">{% for mention in mentions %}<p>{{ mention }}</p>{% endfor %}</div>
+<p class="note">Ces mentions viennent du mandat et des diagnostics : ne les recopiez pas dans le texte.</p></details>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+{% endblock %}

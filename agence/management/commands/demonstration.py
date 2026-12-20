@@ -284,4 +284,31 @@ class Command(BaseCommand):
         en_attente.visiteurs.set([couple])
         Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent,
                              pour_le=matin + timedelta(days=1, hours=2))
+        # L'annonce de la première maison : tout le parcours, jusqu'à la mise en ligne. Photos d'ambiance.
+        from pathlib import Path
+        from django.core.files.base import ContentFile
+        from agence import annonces
+        images = Path(__file__).resolve().parents[2] / "static" / "agence" / "demo"
+        photo = lambda rang: ContentFile((images / f"annonce-{rang}.jpg").read_bytes(), name=f"photo-{rang}.jpg")
+        annonces.ajouter_des_photos(maisons[0], agent, [photo(rang) for rang in range(1, 7)])
+        annonces.noter_les_chiffres(maisons[0], agent, str(maisons[0].surface_m2), str(maisons[0].terrain_m2 or ""), "6", "4",
+                                    "bon", False)
+        annonces.ecrire(
+            maisons[0], agent, f"Maison familiale avec jardin et piscine à {maisons[0].commune}",
+            f"À {maisons[0].commune}, dans un quartier calme à cinq minutes du village, maison de "
+            f"{maisons[0].surface_m2} m² sur un jardin plat et arboré.\n\n"
+            "La pièce de vie traversante ouvre au sud sur la terrasse et la piscine : le soleil y entre du matin au "
+            "soir. Quatre chambres, dont une de plain-pied avec sa salle d’eau, et un bureau au calme côté jardin.\n\n"
+            "Construite en 1986 et bien entretenue, elle est habitable tout de suite ; la cuisine et une salle d’eau "
+            "pourront être refaites au goût de chacun. Écoles et commerces à pied, Aix à un quart d’heure.")
+        fiche = annonces.annonce_de(maisons[0], agent)
+        annonces.noter_l_envoi(fiche, agent, maintenant - timedelta(days=22))
+        annonces.noter_l_accord(fiche, agent, "par SMS", maintenant - timedelta(days=21))
+        annonces.lancer_l_avant_premiere(fiche, agent, maintenant - timedelta(days=20))
+        annonces.mettre_en_ligne(fiche, agent, maintenant - timedelta(days=17))
+        annonces.noter_une_parution(fiche, agent, "Site de l’agence", "https://exemple.fr/annonces/eguilles-maison",
+                                    maintenant - timedelta(days=17))
+        annonces.noter_une_parution(fiche, agent, "Portail d’annonces", "", maintenant - timedelta(days=16))
+        # La troisième maison commence : quatre photos, le reste à faire.
+        annonces.ajouter_des_photos(maisons[2], agent, [photo(rang) for rang in (3, 2, 5, 4)])
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

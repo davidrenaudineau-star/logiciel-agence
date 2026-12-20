@@ -1,0 +1,26 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Photos · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'annonce' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Annonce</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>Photos</h1>
+<p class="guide guide--petit">{% if manque %}Encore {{ manque }} photo{{ manque|pluralize }} au moins. {% endif %}La première est celle que l’acheteur voit dans la liste : choisissez la plus belle vue d’ensemble.</p>
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if accord %}<p class="note note--alerte">Le vendeur a validé ces photos. Si vous en ajoutez ou en retirez, il devra revoir l’annonce.</p>{% endif %}
+{% if photos %}<ul class="photos">{% for photo in photos %}
+<li class="photos__une{% if forloop.first %} photos__une--premiere{% endif %}"><img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }}" loading="lazy">
+{% if forloop.first %}<span class="pastille pastille--etat photos__marque">Photo principale</span>{% endif %}
+<form method="post" class="photos__gestes">{% csrf_token %}<input type="hidden" name="photo" value="{{ photo.pk }}">
+{% if not forloop.first %}<button type="submit" name="action" value="premiere">Mettre en premier</button>{% endif %}
+<button type="submit" name="action" value="retirer" aria-label="Retirer la photo {{ forloop.counter }}">Retirer</button></form></li>{% endfor %}</ul>{% endif %}
+<form method="post" enctype="multipart/form-data" class="saisie saisie--piece" novalidate>{% csrf_token %}
+<div class="depot"><label for="id_fichier"><b>{% if photos %}Ajouter des photos{% else %}Les photos{% endif %}</b><span>{{ conseillees }} à 20 photos, en largeur, prises de jour, pièces rangées. JPEG ou PNG, 15 Mo au plus chacune.</span></label>
+<input id="id_fichier" name="fichier" type="file" multiple accept="image/jpeg,image/png">
+<label for="id_fichier" class="depot__bouton" hidden>Choisir les photos</label><p class="depot__noms" hidden aria-live="polite"></p></div>
+<div class="actions actions--collees"><button type="submit" name="action" value="ajouter" class="bouton bouton--plein">Ajouter à l’annonce</button></div>
+</form>
+{% endblock %}

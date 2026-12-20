@@ -1,0 +1,37 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Accord du vendeur · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'annonce' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Annonce</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>Accord du vendeur</h1>
+{% if accord %}<p class="etat etat--tete"><span class="pastille pastille--etat">Accord donné</span>{{ annonce.accord_comment }}, le {{ annonce.validee_par_le_vendeur_le|date:"j F"|lower }}</p>
+{% else %}<p class="guide guide--petit">Rien n’est diffusé sans son accord écrit sur le texte, le prix et les photos. S’ils changent ensuite, il revoit l’annonce.</p>{% endif %}
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if accord %}<p class="note note--haut">Cet accord vaut pour l’annonce telle qu’elle est aujourd’hui : {{ photos }} photos, ce titre, ce texte, ce prix.</p>
+{% elif manques %}<p class="note note--alerte">Avant de la lui montrer, il manque : {{ manques }}.</p>
+{% else %}
+<section aria-labelledby="t-envoi"><h2 id="t-envoi">{% if annonce.envoyee_au_vendeur_le %}Envoyée le {{ annonce.envoyee_au_vendeur_le|date:"j F"|lower }}{% else %}Lui envoyer l’annonce{% endif %}</h2>
+<details class="courrier"{% if not annonce.envoyee_au_vendeur_le %} open{% endif %}><summary><b>Votre annonce, à valider</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+{% if sans_destinataire %}<p class="note note--alerte">{% if representant %}Ce vendeur ne reçoit pas de message en direct : écrivez à {{ representant }}, qui le représente.{% else %}Personne à qui écrire pour l’instant : notez le représentant du vendeur sur le mandat.{% endif %}</p>{% endif %}
+<div class="ligne-deux ligne-deux--haut">
+<a class="bouton bouton--doux bouton--lien" href="sms:{{ telephones|urlencode:',+' }}?&amp;body={{ sms|urlencode:'' }}">Par sms</a>
+<a class="bouton bouton--doux bouton--lien" href="mailto:{{ courriels|urlencode:',@' }}?subject={{ "L’annonce de votre maison, à valider"|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>
+</div>
+<p class="note note--sms">Par SMS, une ligne annonce le courriel. Joignez les photos au courriel : <a href="{% url 'annonce_photos_zip' maison.pk %}">les {{ photos }} photos en un fichier</a>.</p>
+<div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>
+{% if not annonce.envoyee_au_vendeur_le %}<form method="post">{% csrf_token %}
+<button type="submit" name="action" value="envoyee" class="bouton bouton--doux bouton--attente bouton--large">C’est envoyé</button></form>{% endif %}
+</details></section>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<div class="groupe">
+<p class="champ"><label for="id_comment"><span>Il a répondu « d’accord »</span><i>par quel écrit</i></label><input id="id_comment" name="comment" maxlength="120" placeholder="par SMS, par courriel" value=""></p>
+</div>
+<p class="note note--avant">Gardez sa réponse écrite : c’est elle qui fait foi.</p>
+<div class="actions actions--collees"><button type="submit" name="action" value="accord" class="bouton bouton--plein">Le vendeur est d’accord</button></div>
+</form>
+{% endif %}
+{% endblock %}

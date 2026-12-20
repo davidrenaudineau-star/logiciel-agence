@@ -77,3 +77,15 @@ document.querySelectorAll(".js-date").forEach(function (champ) {
       : chiffres.length > 2 ? chiffres.slice(0, 2) + "/" + chiffres.slice(2) : chiffres;
   });
 });
+
+// 8. Copier un texte préparé (l'annonce complète, à coller sur un site).
+document.querySelectorAll(".js-copier").forEach(function (bouton) {
+  bouton.addEventListener("click", function () {
+    var texte = bouton.getAttribute("data-texte"), avant = bouton.textContent;
+    var fini = function () { bouton.textContent = bouton.getAttribute("data-fait") || "Copié"; setTimeout(function () { bouton.textContent = avant; }, 2500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(texte).then(fini, function () {}); return; }
+    var zone = document.createElement("textarea"); zone.value = texte; document.body.appendChild(zone); zone.select();
+    try { document.execCommand("copy"); fini(); } catch (e) { /* le texte reste lisible dans l'aperçu */ }
+    zone.remove();
+  });
+});

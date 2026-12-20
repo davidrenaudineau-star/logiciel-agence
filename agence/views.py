@@ -334,6 +334,11 @@ def _resume_pieces(maison):
     return pieces.resume(maison)
 
 
+def _resume_annonce(maison):
+    from . import annonces
+    return annonces.resume(maison) if annonces.mandat_de(maison) else ""
+
+
 def _resume_mandat(maison):
     from . import mandats
     return mandats.resume(maison)
@@ -359,6 +364,7 @@ def fiche_maison(request, pk):
         "estimation": estimer.resume(maison),
         "resume_mandat": _resume_mandat(maison),
         "resume_pieces": _resume_pieces(maison),
+        "resume_annonce": _resume_annonce(maison),
         "echeance": echeance, "jours_restants": (echeance - timezone.localdate()).days if echeance else None,
         "a_valider": a_lui(CompteRendu.objects.filter(valide_par__isnull=True, mandat__maison=maison),
                            request.user, "mandat__responsable"),

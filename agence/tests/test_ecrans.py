@@ -1703,3 +1703,226 @@ class PiecesEtDiagnostics(Base):
                                         "resultat_amiante": "absence", "fichier": self._fichier(self.PDF + b" lot")})
         self.assertEqual((Piece.objects.get(cle="erp").date_document, Piece.objects.get(cle="amiante").date_document),
                          (timezone.localdate() - timedelta(days=20), timezone.localdate() - timedelta(days=400)))
+
+
+class AnnonceDeLaMaison(PiecesEtDiagnostics):
+    """L'annonce : photos, chiffres, texte, mentions, accord du vendeur, avant-première, mise en ligne."""
+
+    TEXTE = ("À Éguilles, dans un quartier calme, maison de 165 m² sur un jardin plat et arboré. La pièce de vie "
+             "traversante ouvre au sud sur la terrasse. Quatre chambres, dont une de plain-pied avec sa salle d’eau, "
+             "et un bureau côté jardin. Construite en 1986 et bien entretenue, elle est habitable tout de suite. "
+             "Écoles et commerces à pied.")
+
+    def setUp(self):
+        super().setUp()
+        self.annonce = reverse("annonce", args=[self.maison.pk])
+        self.photos = reverse("annonce_photos", args=[self.maison.pk])
+        self.texte = reverse("annonce_texte", args=[self.maison.pk])
+        self.chiffres = reverse("annonce_chiffres", args=[self.maison.pk])
+        self.accord = reverse("annonce_accord", args=[self.maison.pk])
+
+    def _photo(self, rang):
+        return self._fichier(self.JPEG + str(rang).encode(), f"photo-{rang}.jpg")
+
+    def _pret(self, photos=5):
+        """Mandat signé depuis vingt jours, diagnostics de l'annonce reçus, photos, chiffres et texte."""
+        from agence import annonces, pieces
+        from datetime import date
+        mandat = self._signer()
+        mandat.prix = 895000
+        mandat.save()
+        self._repondre()
+        jour = timezone.localdate() - timedelta(days=10)
+        pieces.recevoir(self.maison, "dpe", self.titulaire, fichier=self._fichier(), fait_le=jour,
+                        dpe={"energie": "C", "climat": "B", "consommation": "148", "emissions": "9",
+                             "depense_min": "1850", "depense_max": "2550", "annee_prix": "2023", "numero": ""})
+        pieces.recevoir(self.maison, "erp", self.titulaire, fichier=self._fichier(self.PDF + b"erp"), fait_le=jour)
+        self.maison.refresh_from_db()
+        if photos:
+            self.client.post(self.photos, {"action": "ajouter", "fichier": [self._photo(r) for r in range(photos)]})
+        self.client.post(self.chiffres, {"surface": "165", "terrain": "1 800", "pieces": "6", "chambres": "4",
+                                         "etat": "bon", "debroussaillement": "non"})
+        self.client.post(self.texte, {"titre": "Maison familiale avec jardin à Éguilles", "texte": self.TEXTE})
+        return annonces.annonce_de(self.maison)
+
+    def test_l_annonce_attend_le_mandat_signe(self):
+        self.assertContains(self.client.get(self.annonce), "une fois le mandat signé")
+        for adresse in (self.photos, self.texte, self.chiffres, self.accord):
+            self.assertEqual(self.client.get(adresse).status_code, 404)
+
+    def test_preparer_puis_diffuser(self):
+        from agence import annonces
+        from agence.models import Annonce, Photo
+        fiche = self._pret(photos=4)
+        self.assertEqual((fiche.prix_affiche, fiche.honoraires_a_la_charge_de), (895000, "vendeur"))
+        # Quatre photos : il en faut cinq. Un PDF n'est pas une photo ; la même photo n'entre pas deux fois.
+        self.assertContains(self.client.get(self.annonce), "4 photos\u00a0· 5 au moins".replace("\u00a0", " "))
+        self.assertContains(self.client.post(self.photos, {"action": "ajouter", "fichier": self._fichier()}), "pas un PDF")
+        self.assertContains(self.client.post(self.photos, {"action": "ajouter", "fichier": self._photo(0)}), "déjà dans l’annonce")
+        self.assertContains(self.client.get(self.accord), "il manque : au moins 5 photos")
+        self.client.post(self.photos, {"action": "ajouter", "fichier": self._photo(4)})
+        self.assertEqual(Photo.objects.filter(maison=self.maison).count(), 5)
+        # La photo principale se choisit ; le fichier se sert après contrôle des droits.
+        derniere = Photo.objects.filter(maison=self.maison).last()
+        self.client.post(self.photos, {"action": "premiere", "photo": derniere.pk})
+        self.assertEqual(Photo.objects.filter(maison=self.maison).first().pk, derniere.pk)
+        une = reverse("annonce_photo", args=[self.maison.pk, 1])
+        self.assertEqual(self.client.get(une)["Content-Type"], "image/jpeg")
+        self.assertEqual(self.client.get(reverse("annonce_photo", args=[self.maison.pk, 9])).status_code, 404)
+        # Les mentions obligatoires viennent du dossier, pas de la saisie.
+        mentions = "\n".join(annonces.mentions(fiche))
+        for attendu in ("Prix : 895\u202f000 €. Honoraires à la charge du vendeur.", "Classe énergie C (148 kWh/m²/an)",
+                        "classe climat B (9 kg CO₂/m²/an)", "entre 1\u202f850 € et 2\u202f550 € par an",
+                        "indexés sur l’année 2023", "georisques.gouv.fr"):
+            self.assertIn(attendu, mentions)
+        self.assertNotIn("consommation énergétique excessive", mentions)
+        # Rien ne part sans l'accord du vendeur.
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "il reste : accord du vendeur")
+        self.assertNotContains(page, "Lancer l’avant-première")
+        self.assertContains(self.client.post(self.annonce, {"action": "avant_premiere"}), "ne peut pas partir")
+        self.assertContains(self.client.post(self.accord, {"action": "accord", "comment": ""}), "Notez comment")
+        self.client.post(self.accord, {"action": "envoyee"})
+        self.client.post(self.accord, {"action": "accord", "comment": "par SMS"})
+        fiche.refresh_from_db()
+        self.assertTrue(annonces.accord_valable(fiche))
+        self.assertContains(self.client.get(self.annonce), "Lancer l’avant-première")
+        # Avant-première : trois jours, et la mise en ligne entre dans la liste du jour.
+        self.client.post(self.annonce, {"action": "avant_premiere"})
+        fiche.refresh_from_db()
+        self.assertEqual(fiche.etat, Annonce.Etat.AVANT_PREMIERE)
+        tache = Tache.objects.get(maison=self.maison, titre="Mettre l’annonce en ligne")
+        self.assertGreaterEqual((tache.pour_le.date() - timezone.localdate()).days, 3)
+        self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": "Site"}), "une fois l’annonce en ligne")
+        self.client.post(self.annonce, {"action": "en_ligne"})
+        fiche.refresh_from_db()
+        tache.refresh_from_db()
+        self.assertEqual((fiche.etat, tache.faite_le is not None), (Annonce.Etat.EN_LIGNE, True))
+        # Parutions notées à la main : pas de doublon, lien en https seulement.
+        self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": "Site", "lien": "javascript:alert(1)"}),
+                            "https://")
+        self.client.post(self.annonce, {"action": "parution", "site": "Site de l’agence", "lien": "https://exemple.fr/a/1"})
+        self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": "site de l’agence"}), "déjà notée")
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "Où elle est parue")
+        self.assertContains(page, "Copier le texte")
+        # Les photos en un fichier, dans l'ordre.
+        import io
+        import zipfile
+        archive = zipfile.ZipFile(io.BytesIO(self.client.get(reverse("annonce_photos_zip", args=[self.maison.pk])).content))
+        self.assertEqual(archive.namelist(), ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg"])
+        # Suspendre demande un motif et crée la tâche de retrait ; retirer ferme les parutions.
+        self.assertContains(self.client.post(self.annonce, {"action": "suspendre", "motif": ""}), "motif")
+        self.client.post(self.annonce, {"action": "suspendre", "motif": "Offre acceptée"})
+        self.assertTrue(Tache.objects.filter(maison=self.maison, titre__startswith="Annonce suspendue").exists())
+        self.client.post(self.annonce, {"action": "en_ligne"})
+        self.client.post(self.annonce, {"action": "retirer", "motif": "Vendue"})
+        fiche.refresh_from_db()
+        self.assertEqual((fiche.etat, fiche.parutions.filter(retiree_le__isnull=True).count()), (Annonce.Etat.RETIREE, 0))
+        self.assertContains(self.client.post(self.texte, {"titre": "Autre", "texte": self.TEXTE}), "ne se modifie plus")
+        self.assertEqual(self.client.post(self.annonce, {"action": "inconnue"}).status_code, 200)
+
+    def test_ce_que_le_vendeur_valide_est_ce_qui_part(self):
+        from agence import annonces, pieces
+        fiche = self._pret()
+        self.personne.civilite = "Madame"
+        self.personne.save()
+        message = annonces.message_d_accord(fiche, self.titulaire)
+        # Il voit son annonce entière, le prix, et ce qui se passe ensuite ; rien n'est diffusé sans lui.
+        for attendu in ("Bonjour Madame Durand,", "Rien n’est diffusé sans votre accord", "Maison familiale avec jardin à Éguilles",
+                        "895\u202f000 €", "honoraires à la charge du vendeur", self.TEXTE, "5 photos",
+                        "répondez simplement « d’accord »", "une photo à retirer", "pendant 3 jours", "Je vous préviens à chaque étape"):
+            self.assertIn(attendu, message)
+        for jargon in ("DPE", "ERP", "mandat", "avenant", "verrou"):
+            self.assertNotIn(jargon, message)
+        self.client.post(self.accord, {"action": "accord", "comment": "par courriel"})
+        fiche.refresh_from_db()
+        self.assertEqual(annonces.message_d_accord(fiche), "")
+        # Le texte change après son accord : l'accord tombe, et l'annonce ne peut plus partir sans lui.
+        self.client.post(self.texte, {"titre": "Maison familiale avec jardin à Éguilles", "texte": self.TEXTE + " Vue dégagée."})
+        fiche.refresh_from_db()
+        self.assertFalse(annonces.accord_valable(fiche))
+        self.assertIsNone(fiche.validee_par_le_vendeur_le)
+        self.assertTrue(Journal.objects.filter(action="accord du vendeur à redemander").exists())
+        self.assertContains(self.client.post(self.annonce, {"action": "avant_premiere"}), "ne peut pas partir")
+        # Une photo retirée après l'accord : même chose. Le fichier quitte le dépôt.
+        self.client.post(self.accord, {"action": "accord", "comment": "par courriel"})
+        from agence.models import Photo
+        avant = len(self._ranges())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self.photos, {"action": "retirer", "photo": Photo.objects.filter(maison=self.maison).first().pk})
+        fiche.refresh_from_db()
+        self.assertEqual((annonces.accord_valable(fiche), len(self._ranges())), (False, avant - 1))
+        # Enregistrer le même texte ne fait pas tomber un accord.
+        self.client.post(self.photos, {"action": "ajouter", "fichier": self._photo(9)})
+        self.client.post(self.accord, {"action": "accord", "comment": "par SMS"})
+        self.client.post(self.texte, {"titre": "Maison familiale avec jardin à Éguilles", "texte": self.TEXTE + " Vue dégagée."})
+        fiche.refresh_from_db()
+        self.assertTrue(annonces.accord_valable(fiche))
+        # En avant-première puis en ligne, il est prévenu ; les liens lui sont donnés.
+        self.client.post(self.annonce, {"action": "avant_premiere"})
+        fiche.refresh_from_db()
+        self.assertIn("je la présente d’abord aux acheteurs déjà inscrits", annonces.message_en_ligne(fiche))
+        self.client.post(self.annonce, {"action": "en_ligne"})
+        self.client.post(self.annonce, {"action": "parution", "site": "Site de l’agence", "lien": "https://exemple.fr/a/1"})
+        fiche.refresh_from_db()
+        en_ligne = annonces.message_en_ligne(fiche, self.titulaire)
+        for attendu in ("Votre annonce est en ligne.", "• Site de l’agence : https://exemple.fr/a/1",
+                        "Chaque demande de visite passe par moi", "compte rendu chaque semaine"):
+            self.assertIn(attendu, en_ligne)
+        # Une personne protégée ne reçoit rien en direct : l'écran nomme son représentant.
+        from agence.models import Proprietaire
+        Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre="protege", represente_par="Maître Roux")
+        self.assertContains(self.client.get(self.annonce), "écrivez à Maître Roux")
+
+    def test_le_texte_est_controle(self):
+        from agence import annonces
+        self._pret()
+        court = self.client.post(self.texte, {"titre": "Maison", "texte": "Belle maison."})
+        self.assertContains(court, "trop court")
+        self.assertContains(self.client.post(self.texte, {"titre": "Maison", "texte": self.TEXTE + " Appelez le 06 12 34 56 78."}),
+                            "Retirez le téléphone")
+        self.assertContains(self.client.post(self.texte, {"titre": "Maison", "texte": self.TEXTE + " [À écrire]"}), "entre crochets")
+        self.assertContains(self.client.post(self.texte, {"titre": "", "texte": self.TEXTE}), "Donnez un titre")
+        self.assertContains(self.client.post(self.texte, {"titre": "x" * 91, "texte": self.TEXTE}), "trop long")
+        self.assertIn("À éviter", annonces.alertes_du_texte("Maison", self.TEXTE + " Idéal jeune couple, à saisir !")[0])
+        # Les chiffres : nombres entiers, cohérents ; le débroussaillement doit avoir une réponse.
+        refus = self.client.post(self.chiffres, {"surface": "cent", "pieces": "6", "etat": "bon"})
+        self.assertContains(refus, "Surface habitable : écrivez un nombre entier.")
+        self.assertContains(self.client.post(self.chiffres, {"surface": "165", "pieces": "3", "chambres": "4", "etat": "bon"}),
+                            "plus de chambres que de pièces")
+        self.assertContains(self.client.post(self.chiffres, {"surface": "165", "pieces": "6", "etat": "ruine"}), "Choisissez l’état")
+        # Un texte proposé part de la fiche et dit ce qu'il reste à écrire.
+        self.maison.refresh_from_db()
+        brouillon = annonces.proposer_un_texte(self.maison)
+        self.assertIn("maison de 165 m² sur un terrain de 1\u202f800 m²", brouillon)
+        self.assertIn("[À écrire avec vos mots", brouillon)
+
+    def test_maison_classee_f_et_copropriete(self):
+        from agence import annonces
+        fiche = self._pret()
+        self.maison.classe_energie = "F"
+        self.maison.copropriete = True
+        self.maison.save()
+        self.assertIn("Logement à consommation énergétique excessive : classe F.", annonces.mentions(fiche))
+        self.assertIn("mentions de copropriété (lots, charges, procédure)", fiche.mentions_manquantes())
+        donnees = {"surface": "165", "pieces": "6", "etat": "bon", "debroussaillement": "oui"}
+        self.assertContains(self.client.post(self.chiffres, donnees), "Nombre de lots")
+        self.client.post(self.chiffres, dict(donnees, lots="12", charges="1 400", procedure="non"))
+        fiche.refresh_from_db()
+        self.assertIn("Bien en copropriété : 12 lots. Charges annuelles : 1\u202f400 €. Pas de procédure en cours dans la "
+                      "copropriété.", annonces.mentions(fiche))
+
+    def test_cloisonnement_de_l_annonce(self):
+        self._pret()
+        adresses = [self.annonce, self.photos, self.texte, self.chiffres, self.accord,
+                    reverse("annonce_apercu", args=[self.maison.pk]), reverse("annonce_photo", args=[self.maison.pk, 1]),
+                    reverse("annonce_photos_zip", args=[self.maison.pk])]
+        self.client.force_login(self.nego)
+        for adresse in adresses:
+            self.assertEqual(self.client.get(adresse).status_code, 404, adresse)
+        self.client.force_login(self.client_final)
+        for adresse in adresses:
+            self.assertEqual(self.client.get(adresse).status_code, 403, adresse)
+        self.client.logout()
+        self.assertEqual(self.client.get(adresses[6]).status_code, 302)

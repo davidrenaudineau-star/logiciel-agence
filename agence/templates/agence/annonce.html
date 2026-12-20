@@ -1,0 +1,88 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Annonce · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ maison.adresse }}</a>
+<header class="tete">
+<p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
+<h1>Annonce</h1>
+{% if not annonce %}<p class="guide guide--petit">L’annonce se prépare une fois le mandat signé.</p>
+{% elif preparation %}<p class="guide guide--petit">{% if reste %}Avant de la diffuser, il reste : {{ reste }}.{% elif refus %}{{ refus }}{% else %}Tout est prêt : l’annonce peut partir en avant-première.{% endif %}</p>
+{% elif avant_premiere %}<p class="etat etat--tete"><span class="pastille pastille--etat">En avant-première</span>mise en ligne prévue le {{ mise_en_ligne_le|date:"l j F"|lower }}</p>
+{% elif en_ligne %}<p class="etat etat--tete"><span class="pastille pastille--etat">En ligne</span>depuis le {{ annonce.en_ligne_le|date:"j F"|lower }}</p>
+{% elif suspendue %}<p class="etat etat--tete"><span class="pastille pastille--retard">Suspendue</span>{{ annonce.motif_etat }}</p>
+{% else %}<p class="etat etat--tete"><span class="pastille pastille--retard">Retirée</span>{{ annonce.motif_etat }}</p>{% endif %}
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if annonce %}
+<dl class="chiffres chiffres--ligne chiffres--egales chiffres--deux">
+<div class="chiffres__fort"><dt>Prix affiché</dt><dd>{{ annonce.prix_affiche|milliers }} <small>€</small></dd><dd class="chiffres__sous">celui du mandat</dd></div>
+<div><dt>Honoraires</dt><dd class="chiffres__mot">Vendeur</dd><dd class="chiffres__sous">compris dans le prix</dd></div>
+</dl>
+<p class="note note--sous-chiffres note--avant-section">Le prix ne change qu’avec un avenant au mandat, signé par le vendeur.</p>
+
+<section aria-labelledby="t-prepa"><h2 id="t-prepa">{% if preparation %}Préparer{% else %}L’annonce{% endif %}</h2>
+<div class="points points--liens">
+{% for p in points %}<a class="point{% if p.fait %} point--fait{% endif %}" href="{% if p.cle == 'photos' %}{% url 'annonce_photos' maison.pk %}{% elif p.cle == 'chiffres' %}{% url 'annonce_chiffres' maison.pk %}{% elif p.cle == 'texte' %}{% url 'annonce_texte' maison.pk %}{% elif p.cle == 'mentions' %}{% url 'pieces' maison.pk %}{% else %}{% url 'annonce_accord' maison.pk %}{% endif %}">
+{% include "agence/_coche.html" with fait=p.fait %}
+<span class="point__texte"><b>{{ p.nom }}</b><span>{{ p.detail }}</span></span><svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>{% endfor %}
+</div>
+<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="{% url 'annonce_apercu' maison.pk %}">Voir l’annonce comme un acheteur</a>
+</section>
+
+{% if preparation and not reste and not refus %}<form method="post" class="apres-vide">{% csrf_token %}
+<button type="submit" name="action" value="avant_premiere" class="bouton bouton--plein bouton--large">Lancer l’avant-première</button>
+<p class="note">Trois jours pour les acheteurs déjà inscrits{% if acheteurs %} ({{ acheteurs|length }} correspond{{ acheteurs|length|pluralize:"ent" }} à cette maison){% endif %}, puis la mise en ligne. Le vendeur a donné son accord sur cette version.</p></form>{% endif %}
+
+{% if avant_premiere %}<section aria-labelledby="t-avant"><h2 id="t-avant">Acheteurs à prévenir</h2>
+{% if acheteurs %}<ul class="liste">{% for r in acheteurs %}<li><a href="{% url 'fiche_personne' r.personne.pk %}">
+{% include "agence/_vignette.html" with maison=None personne=r.personne %}
+<span class="liste__texte"><b>{{ r.personne }}</b><span>{% if r.budget_max %}Budget jusqu’à {{ r.budget_max|milliers }}&nbsp;€{% else %}Budget à préciser{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
+{% else %}<p class="vide">Aucun acheteur inscrit ne correspond pour l’instant.</p>{% endif %}
+<form method="post" class="apres-liste">{% csrf_token %}
+<button type="submit" name="action" value="en_ligne" class="bouton bouton--doux bouton--large">Mettre en ligne maintenant</button></form>
+</section>{% endif %}
+
+{% if suspendue %}<form method="post" class="apres-vide">{% csrf_token %}
+<button type="submit" name="action" value="en_ligne" class="bouton bouton--plein bouton--large">Remettre en ligne</button></form>{% endif %}
+
+{% if en_ligne %}<section aria-labelledby="t-sites"><h2 id="t-sites">Où elle est parue</h2>
+{% if parutions %}<ul class="feuilles">{% for parution in parutions %}
+<li>{% if parution.lien %}<a href="{{ parution.lien }}" target="_blank" rel="noopener noreferrer">{% else %}<span class="feuilles__seul">{% endif %}<span><b>{{ parution.site }}</b><i>Depuis le {{ parution.parue_le|date:"j F"|lower }} · {{ parution.prix_affiche|milliers }}&nbsp;€</i></span>{% if parution.lien %}</a>{% else %}</span>{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="parution" value="{{ parution.pk }}"><button type="submit" name="action" value="retirer_parution" class="feuilles__retirer" aria-label="Retirer la parution {{ parution.site }}">Retirer</button></form></li>{% endfor %}</ul>
+{% else %}<p class="note note--haut">Déposez l’annonce sur chaque site, puis notez-le ici : le vendeur reçoit les liens, et le prix affiché reste suivi.</p>{% endif %}
+<div class="ligne-deux ligne-deux--haut">
+<button type="button" class="bouton bouton--doux bouton--lien js-copier" data-texte="{{ texte_complet }}" data-fait="Texte copié">Copier le texte</button>
+<a class="bouton bouton--doux bouton--lien" href="{% url 'annonce_photos_zip' maison.pk %}">Les {{ photos }} photos</a>
+</div>
+<details class="replie replie--bouton"{% if saisie.action == "parution" %} open{% endif %}><summary class="bouton bouton--doux bouton--large">Noter une parution</summary>
+<form method="post" class="saisie saisie--courte">{% csrf_token %}
+<div class="groupe">
+<p class="champ"><label for="id_site"><span>Site</span><i>son nom</i></label><input id="id_site" name="site" maxlength="60" value="{{ saisie.site }}"></p>
+<p class="champ"><label for="id_lien"><span>Lien de l’annonce</span><i>facultatif</i></label><input id="id_lien" name="lien" inputmode="url" maxlength="200" placeholder="https://" value="{{ saisie.lien }}"></p>
+</div>
+<button type="submit" name="action" value="parution" class="bouton bouton--plein bouton--large">Enregistrer</button>
+</form></details>
+</section>{% endif %}
+
+{% if courrier %}<section aria-labelledby="t-courrier"><h2 id="t-courrier">À écrire au vendeur</h2>
+<details class="courrier" open><summary><b>{% if en_ligne %}Votre annonce est en ligne{% else %}L’avant-première commence{% endif %}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+{% if sans_destinataire %}<p class="note note--alerte">{% if representant %}Ce vendeur ne reçoit pas de message en direct : écrivez à {{ representant }}, qui le représente.{% else %}Personne à qui écrire pour l’instant : notez le représentant du vendeur sur le mandat.{% endif %}</p>{% endif %}
+<div class="ligne-deux ligne-deux--haut">
+<a class="bouton bouton--doux bouton--lien" href="sms:{{ telephones|urlencode:',+' }}?&amp;body={{ courrier|urlencode:'' }}">Par SMS</a>
+<a class="bouton bouton--doux bouton--lien" href="mailto:{{ courriels|urlencode:',@' }}?subject={{ "L’annonce de votre maison"|urlencode:'' }}&amp;body={{ courrier|urlencode:'' }}">Par courriel</a>
+</div>
+<div class="lecture lecture--message"><p>{{ courrier|linebreaksbr }}</p></div>
+</details></section>{% endif %}
+
+{% if en_ligne or avant_premiere %}<details class="replie"><summary>Suspendre ou retirer l’annonce</summary>
+<form method="post" class="saisie saisie--courte">{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_motif"><span>Motif</span><i>obligatoire</i></label><input id="id_motif" name="motif" maxlength="200" placeholder="Offre acceptée, demande du vendeur…" value="{{ saisie.motif }}"></p></div>
+<div class="ligne-deux">
+<button type="submit" name="action" value="suspendre" class="bouton bouton--doux">Suspendre</button>
+<button type="submit" name="action" value="retirer" class="bouton bouton--doux bouton--attente">Retirer</button>
+</div></form></details>{% endif %}
+{% endif %}
+{% endblock %}

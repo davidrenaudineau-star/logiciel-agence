@@ -1,0 +1,27 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Aperçu de l’annonce · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'annonce' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Annonce</a>
+{% if manques %}<p class="note note--alerte note--haut">Aperçu incomplet : il manque {{ manques|join:", " }}.</p>{% endif %}
+<article class="vitrine">
+{% if photos %}<div class="vitrine__photos" tabindex="0" aria-label="Photos de la maison">{% for photo in photos %}<img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }} sur {{ photos|length }}"{% if not forloop.first %} loading="lazy"{% endif %}>{% endfor %}</div>
+<p class="vitrine__compte">{{ photos|length }} photo{{ photos|length|pluralize }} · faites glisser</p>
+{% else %}<div class="vitrine__vide">Pas encore de photo</div>{% endif %}
+<p class="etiquette">{{ maison.commune }}</p>
+<h1>{{ annonce.titre|default:"Titre à écrire" }}</h1>
+<p class="vitrine__prix">{{ annonce.prix_affiche|milliers }}&nbsp;€</p>
+<dl class="chiffres chiffres--ligne chiffres--egales">
+{% if maison.surface_m2 %}<div><dt>Surface</dt><dd>{{ maison.surface_m2 }} <small>m²</small></dd></div>{% endif %}
+{% if maison.nombre_pieces %}<div><dt>Pièces</dt><dd>{{ maison.nombre_pieces }}</dd>{% if maison.chambres %}<dd class="chiffres__sous">dont {{ maison.chambres }} ch.</dd>{% endif %}</div>{% endif %}
+{% if maison.terrain_m2 %}<div><dt>Terrain</dt><dd>{{ maison.terrain_m2|milliers }} <small>m²</small></dd></div>{% endif %}
+</dl>
+<div class="vitrine__texte">{{ annonce.texte|default:"Texte à écrire."|linebreaks }}</div>
+{% if maison.classe_energie %}<div class="vitrine__dpe">
+<div><span>Énergie</span><ol class="echelle" aria-label="Classe énergie {{ maison.classe_energie }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_energie|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
+<div><span>Climat</span><ol class="echelle echelle--climat" aria-label="Classe climat {{ maison.classe_climat }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_climat|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
+</div>{% endif %}
+<div class="vitrine__mentions">{% for mention in mentions %}<p>{{ mention }}</p>{% endfor %}</div>
+</article>
+{% endblock %}

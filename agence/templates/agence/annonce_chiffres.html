@@ -1,0 +1,42 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}La maison en chiffres · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'annonce' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Annonce</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>La maison en chiffres</h1>
+<p class="guide guide--petit">Ce que toute annonce doit dire du bien : sa surface, sa composition, son état.</p>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<div class="groupe">
+<p class="champ"><label for="id_surface"><span>Surface habitable</span><i>m², celle du diagnostic</i></label><input id="id_surface" name="surface" inputmode="numeric" maxlength="5" value="{{ surface }}"></p>
+<p class="champ"><label for="id_terrain"><span>Terrain</span><i>m², facultatif</i></label><input id="id_terrain" name="terrain" inputmode="numeric" maxlength="8" value="{{ terrain }}"></p>
+</div>
+<div class="groupe">
+<p class="champ"><label for="id_pieces"><span>Pièces</span><i>sans cuisine ni salle d’eau</i></label><input id="id_pieces" name="pieces" inputmode="numeric" maxlength="2" value="{{ pieces }}"></p>
+<p class="champ"><label for="id_chambres"><span>Dont chambres</span><i>facultatif</i></label><input id="id_chambres" name="chambres" inputmode="numeric" maxlength="2" value="{{ chambres }}"></p>
+</div>
+<fieldset class="choix"><legend>État de la maison</legend><div class="choix__options choix__options--pile">
+{% for valeur, nom in etats %}<label><input type="radio" name="etat" value="{{ valeur }}"{% if etat == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div></fieldset>
+<fieldset class="choix"><legend>Le terrain est soumis à l’obligation de débroussailler</legend>
+<div class="choix__options choix__options--deux">
+<label><input type="radio" name="debroussaillement" value="oui"{% if debroussaillement is True %} checked{% endif %}><span>Oui</span></label>
+<label><input type="radio" name="debroussaillement" value="non"{% if debroussaillement is False %} checked{% endif %}><span>Non</span></label>
+</div></fieldset>
+<p class="note note--avant">C’est écrit dans l’état des risques. Dans le doute, la mairie le dit.</p>
+{% if maison.copropriete %}<h2 class="titre-groupe">Copropriété</h2>
+<div class="groupe">
+<p class="champ"><label for="id_lots"><span>Nombre de lots</span><i>dans la copropriété</i></label><input id="id_lots" name="lots" inputmode="numeric" maxlength="4" value="{{ lots }}"></p>
+<p class="champ"><label for="id_charges"><span>Charges par an</span><i>euros, moyenne payée par le vendeur</i></label><input id="id_charges" name="charges" inputmode="numeric" maxlength="6" value="{{ charges }}"></p>
+</div>
+<fieldset class="choix"><legend>Une procédure est en cours dans la copropriété</legend>
+<div class="choix__options choix__options--deux">
+<label><input type="radio" name="procedure" value="oui"{% if procedure is True %} checked{% endif %}><span>Oui</span></label>
+<label><input type="radio" name="procedure" value="non"{% if procedure is False %} checked{% endif %}><span>Non</span></label>
+</div></fieldset>{% endif %}
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+{% endblock %}
