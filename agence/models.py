@@ -595,6 +595,16 @@ class Visite(AvecResponsable):
     motif_annulation = models.CharField(max_length=160, blank=True)
     annulee_par = models.CharField(max_length=10, blank=True)  # visiteur, vendeur ou agence
     avis_prix = models.CharField(max_length=10, blank=True)  # ce que le visiteur dit du prix : correct, cher, bas
+    # Ce qui a été dit à chacun, et quand : rien n'est supposé, tout est noté par l'agent.
+    vendeur_prevenu_le = models.DateTimeField(null=True, blank=True)  # il connaît le jour et l'heure
+    visiteur_prevenu_le = models.DateTimeField(null=True, blank=True)  # il a reçu le jour, l'heure et l'adresse
+    deplacee_du = models.DateTimeField(null=True, blank=True)  # l'ancien créneau, tant que le report n'est pas dit
+    annulation_dite_le = models.DateTimeField(null=True, blank=True)  # l'autre partie sait que la visite n'a pas lieu
+    bon_envoye_le = models.DateTimeField(null=True, blank=True)  # la reconnaissance de visite est partie
+    bon_comment = models.CharField(max_length=40, blank=True)  # par SMS, par courriel
+    vendeur_informe_le = models.DateTimeField(null=True, blank=True)  # il a reçu le retour de la visite
+    visiteur_remercie_le = models.DateTimeField(null=True, blank=True)  # le visiteur a reçu la suite
+    suite = models.CharField(max_length=20, blank=True)  # seconde_visite, relance, sans_suite : dit au vendeur
 
 
 class CompteRendu(models.Model):

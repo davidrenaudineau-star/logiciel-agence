@@ -96,7 +96,14 @@ def liste_du_jour(utilisateur, maintenant=None):
         "retours_a_saisir": list(passees.select_related("maison").prefetch_related("visiteurs").order_by("creneau")),
         "ensuite": list(ouvertes.filter(pour_le__gt=fin_de_journee)[:5]),
         "demandes_sans_reponse": list(demandes_sans_reponse(utilisateur)),
+        "visites_a_preparer": _visites().a_preparer(utilisateur, maintenant),
+        "retours_a_dire": _visites().suites_a_dire(utilisateur, maintenant),
     }
+
+
+def _visites():
+    from . import visites
+    return visites
 
 
 @transaction.atomic
@@ -218,10 +225,12 @@ def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="",
     visite.interet = interet
     visite.avis_prix = avis_prix if avis_prix in AVIS_PRIX else ""
     visite.retour_saisi_le = maintenant or timezone.now()
-    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le"])
+    visite.suite = suite if suite in ("seconde_visite", "relance", "offre", "sans_suite") else ""
+    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le", "suite"])
     visiteur = visite.visiteurs.first()
-    if visiteur and quand and suite in ("seconde_visite", "relance"):
-        titre = f"Rappeler {visiteur}" + (" pour une seconde visite" if suite == "seconde_visite" else "")
+    if visiteur and quand and suite in ("seconde_visite", "relance", "offre"):
+        titre = f"Rappeler {visiteur}" + {"seconde_visite": " pour une seconde visite",
+                                          "offre": " pour son offre"}.get(suite, "")
         Tache.objects.create(titre=titre, pour_le=quand, maison=visite.maison, personne=visiteur, genre="appel",
                              responsable=visite.responsable or auteur)
     Journal.objects.create(auteur=auteur, par_ia=False, action="retour de visite saisi",

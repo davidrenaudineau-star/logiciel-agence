@@ -675,3 +675,28 @@ button.bouton--lien{width:100%}
 @media (max-width:359px){.etat--tete .pastille{display:inline-flex;margin:0}}
 .courrier .bouton--attente{color:var(--encre);font-weight:600}
 .depart .note{margin:0 0 10px}
+
+/* Acheteurs et visites */
+.ligne-deux--seule{grid-template-columns:1fr}
+.note--sous-bouton{margin:-4px 0 24px}
+.note--sous-courrier{margin:-2px 0 12px}
+.fait-le{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;margin-bottom:10px;background:var(--carte);border:1px solid var(--filet);border-radius:16px;color:var(--second);font-size:15px;line-height:21px}
+.fait-le::before{content:"";flex:none;width:6px;height:11px;margin:0 6px 3px 4px;border-right:2px solid var(--action);border-bottom:2px solid var(--action);transform:rotate(45deg)}
+.points--etat{margin-bottom:12px}
+.points--etat .point{cursor:default}
+.points--etat .point:not(.point--fait) .point__texte b{font-weight:600}
+.courrier form{margin-top:12px}
+.courrier--personne summary{min-height:64px;padding:8px 0}
+.courrier__qui{display:grid;min-width:0}
+.courrier__qui i{font:400 14px/19px var(--texte);color:var(--second)}
+.courrier__qui i.a-faire{color:var(--retard);font-weight:500}
+.courrier__projet{padding:12px 0;border-top:1px solid var(--filet);color:var(--second);font-size:15px;line-height:21px}
+.courrier--personne .bouton--lien{margin:0 0 8px}
+.courrier--personne .ligne-deux{margin:0 0 8px}
+.courrier--personne .lecture{margin-bottom:12px}
+.courrier--personne form.ligne-deux{margin-top:0}
+.replie--dans-carte{margin:0}
+.replie--dans-carte summary{font-weight:500;color:var(--second)}
+.courrier__fiche{display:flex;align-items:center;min-height:44px;margin-bottom:-10px;border-top:1px solid var(--filet);color:var(--action);font:600 15px/1 var(--texte)}
+.groupe__titre{padding:12px 14px 0;font:600 14px/18px var(--texte);color:#3F4963}
+.saisie > .liste--fixe{margin-bottom:8px}

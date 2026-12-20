@@ -3,7 +3,7 @@
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
+<a class="retour" href="{% url 'visite' visite.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
 <header class="tete">
 <p class="etiquette">Visite du {{ visite.creneau|jour_long }}, {{ visite.creneau|heure }}</p>
 <h1>Retour de visite</h1>
@@ -36,6 +36,7 @@
 <div class="choix__options choix__options--pile">
 <label><input type="radio" name="suite" value="seconde_visite"><span>Seconde visite à organiser</span></label>
 <label><input type="radio" name="suite" value="relance" checked><span>À rappeler</span></label>
+<label><input type="radio" name="suite" value="offre"><span>Veut faire une offre</span></label>
 <label><input type="radio" name="suite" value="sans_suite"><span>Pas de suite</span></label>
 </div></fieldset>
 <div class="groupe pour-date">

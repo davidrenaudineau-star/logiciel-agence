@@ -28,6 +28,22 @@
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
 </section>{% endif %}
 
+{% if visites_a_venir %}<section aria-labelledby="t-visites"><h2 id="t-visites">Visites à venir</h2>
+<ul class="liste">{% for v in visites_a_venir %}<li><a href="{% url 'visite' v.pk %}">
+{% include "agence/_vignette.html" with maison=v.maison personne=None %}
+<span class="liste__texte"><b>{{ v.creneau|jour_long|capfirst }}, {{ v.creneau|heure }}</b><span>{{ v.maison.lieu }}{% if v.confirmee_le %} · confirmée{% else %} · à confirmer{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
+</section>{% endif %}
+
+{% if demande_de_visite %}<a class="bouton bouton--plein bouton--large bouton--lien" href="{% url 'nouvelle_visite' %}?demande={{ demande_de_visite.pk }}">Programmer la visite demandée</a>{% endif %}
+{% if a_proposer %}<section aria-labelledby="t-proposer"><h2 id="t-proposer">Maisons qui correspondent</h2>
+<ul class="liste">{% for l in a_proposer %}<li><a href="{% url 'acheteurs' l.maison.pk %}?ouvert={{ projet.recherche.pk }}">
+{% include "agence/_vignette.html" with maison=l.maison personne=None %}
+<span class="liste__texte"><b>{{ l.maison.commune }} · {{ l.annonce.prix_affiche|milliers }}&nbsp;€</b><span>{{ l.maison.adresse }} · {{ l.detail|lower }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
+{% if not messages_ok %}<p class="note note--haut">Il n’a pas dit oui aux messages : proposez-les-lui par téléphone.</p>{% endif %}
+</section>{% endif %}
+
 <section aria-labelledby="t-faire"><div class="section__tete"><h2 id="t-faire">À faire</h2><a class="plus-discret" href="{% url 'nouvelle_tache' %}?personne={{ personne.pk }}">+ Tâche</a></div>
 {% if retours %}<ul class="liste liste--avant">{% for visite in retours %}<li><a href="{% url 'retour_de_visite' visite.pk %}">
 <span class="liste__texte"><b>Retour de visite à saisir</b><span>{{ visite.maison.lieu }}</span></span>

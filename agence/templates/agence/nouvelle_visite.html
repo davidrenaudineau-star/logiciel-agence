@@ -1,0 +1,40 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Programmer une visite{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% if maison %}{% url 'acheteurs' maison.pk %}{% elif personne %}{% url 'fiche_personne' personne.pk %}{% else %}{% url 'aujourd_hui' %}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{% if maison %}Acheteurs et visites{% elif personne %}{{ personne }}{% else %}Aujourd’hui{% endif %}</a>
+<header class="tete">
+<h1>{% if rang > 1 %}Programmer une seconde visite{% else %}Programmer une visite{% endif %}</h1>
+<p class="guide">Une heure est gardée pour chaque visite. Le vendeur et le visiteur sont prévenus juste après, par un message tout prêt.</p>
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif maison_refusee %}<p class="note note--alerte note--bloc">{{ maison_refusee }}</p>{% endif %}
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if demande %}<input type="hidden" name="demande" value="{{ demande.pk }}">{% endif %}
+{% if maison %}<input type="hidden" name="maison" value="{{ maison.pk }}">{% endif %}
+{% if personne %}<input type="hidden" name="personne" value="{{ personne.pk }}">{% endif %}
+{% if maison or personne %}<ul class="liste liste--fixe">{% if maison %}<li><div>
+{% include "agence/_vignette.html" with maison=maison personne=None %}
+<span class="liste__texte"><b>{{ maison.adresse }}</b><span>{{ maison.commune }}</span></span></div></li>{% endif %}
+{% if personne %}<li><div>{% include "agence/_vignette.html" with maison=None personne=personne %}
+<span class="liste__texte"><b>{{ personne }}</b><span>{% if rang > 1 %}{% if financement.verifie_le %}Justificatif de financement vu{% else %}Justificatif de financement à voir avant{% endif %}{% elif financement %}{{ financement.get_type_display }}{% else %}Financement à lui demander{% endif %}</span></span></div></li>{% endif %}</ul>{% endif %}
+{% if not maison %}{% if maisons %}<fieldset class="choix"><legend>Quelle maison</legend>
+<div class="choix__options choix__options--pile">
+{% for m in maisons %}<label><input type="radio" name="maison" value="{{ m.pk }}"{% if forloop.first and maisons|length == 1 %} checked{% endif %}><span>{{ m.adresse }}, {{ m.commune }}</span></label>{% endfor %}
+</div></fieldset>{% else %}<p class="vide">Aucune de vos maisons ne se visite pour l’instant : il faut un mandat signé et une annonce validée par le vendeur.</p>{% endif %}{% endif %}
+{% if not personne %}
+{% if acheteurs %}<fieldset class="choix"><legend>Qui visite</legend>
+<div class="choix__options choix__options--pile">
+{% for a in acheteurs %}<label><input type="radio" name="personne" value="{{ a.pk }}"><span>{{ a }}</span></label>{% endfor %}
+<label><input type="radio" name="personne" value="" checked><span>Une nouvelle personne</span></label>
+</div></fieldset>{% endif %}
+<div class="groupe"><p class="groupe__titre">{% if acheteurs %}Nouvelle personne{% else %}Qui visite{% endif %}</p>
+<p class="champ"><label for="id_prenom"><span>Prénom</span><i>facultatif</i></label><input id="id_prenom" name="prenom" maxlength="80" value="{{ saisie.prenom }}" autocomplete="off"></p>
+<p class="champ"><label for="id_nom"><span>Nom</span></label><input id="id_nom" name="nom" maxlength="120" value="{{ saisie.nom }}" autocomplete="off"></p>
+<p class="champ"><label for="id_telephone"><span>Téléphone</span></label><input id="id_telephone" name="telephone" type="tel" inputmode="tel" maxlength="30" value="{{ saisie.telephone }}" autocomplete="off"></p>
+</div>{% endif %}
+<div class="groupe"><p class="champ"><label for="id_quand"><span>Jour et heure</span></label>
+<input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}"></p></div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Programmer la visite</button></div>
+</form>
+{% endblock %}

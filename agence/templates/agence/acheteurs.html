@@ -1,0 +1,58 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Acheteurs et visites{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ maison.adresse }}</a>
+<header class="tete tete--piece">
+<p class="etiquette">{{ maison.commune }}</p>
+<h1>Acheteurs et visites</h1>
+{% if annonce %}<p class="guide">{% if avant_premiere %}Avant-première : vos acheteurs inscrits passent avant la mise en ligne.{% else %}Vos acheteurs inscrits pour qui cette maison est possible, et les visites.{% endif %}</p>{% endif %}
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if not annonce %}<p class="note note--alerte note--bloc">{{ raison }}</p>
+<a class="bouton bouton--doux bouton--large bouton--lien apres-tete" href="{% url 'annonce' maison.pk %}">Voir l’annonce</a>
+{% else %}
+<a class="bouton bouton--plein bouton--large bouton--lien" href="{% url 'nouvelle_visite' %}?maison={{ maison.pk }}">Programmer une visite</a>
+
+{% if a_venir %}<section aria-labelledby="t-venir"><h2 id="t-venir">Visites à venir</h2>
+<ul class="liste">{% for v in a_venir %}<li><a href="{% url 'visite' v.pk %}">
+<span class="liste__texte"><b>{{ v.creneau|jour_long|capfirst }}, {{ v.creneau|heure }}</b><span>{% for p in v.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}{% if v.confirmee_le %} · confirmée{% elif not v.vendeur_prevenu_le %} · vendeur à prévenir{% else %} · à confirmer{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul></section>{% endif %}
+
+<section aria-labelledby="t-acheteurs"><h2 id="t-acheteurs">Acheteurs inscrits</h2>
+{% if lignes %}{% for l in lignes %}<details class="courrier courrier--personne"{% if l.ouvert %} open{% endif %}><summary><span class="courrier__qui"><b>{{ l.personne }}</b><i{% if l.etat == "a_prevenir" %} class="a-faire"{% endif %}>{{ l.detail }}</i></span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<p class="courrier__projet">Budget jusqu’à {{ l.recherche.budget_max|milliers }}&nbsp;€{% if l.recherche.communes %} · {{ l.recherche.communes }}{% endif %}{% if l.recherche.criteres.a_savoir %}<br>{{ l.recherche.criteres.a_savoir }}{% endif %}</p>
+{% if l.etat == "a_prevenir" or l.etat == "prevenu" %}
+{% if l.messages %}<div class="ligne-deux ligne-deux--haut{% if not l.envoi.tel or not l.envoi.mel %} ligne-deux--seule{% endif %}">
+{% if l.envoi.tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ l.envoi.tel|urlencode:',+' }}?&amp;body={{ l.texte|urlencode:'' }}">Par SMS</a>{% endif %}
+{% if l.envoi.mel %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ l.envoi.mel|urlencode:',@' }}?subject={{ "Une maison pour vous"|urlencode:'' }}&amp;body={{ l.texte|urlencode:'' }}">Par courriel</a>{% endif %}
+</div>
+<div class="lecture lecture--message"><p>{{ l.texte|linebreaksbr }}</p></div>
+{% else %}<p class="note note--sms">{{ l.personne.prenom|default:l.personne }} n’a pas dit oui aux messages : appelez. S’il accepte de les recevoir, notez-le sur <a href="{% url 'modifier_personne' l.personne.pk %}">sa fiche</a>.</p>{% endif %}
+{% if l.envoi.tel %}<a class="bouton bouton--doux bouton--large bouton--lien" href="tel:{{ l.envoi.tel }}">Appeler {{ l.personne.prenom|default:l.personne }}</a>{% endif %}
+{% if l.etat == "a_prevenir" %}<form method="post" class="ligne-deux{% if not l.messages %} ligne-deux--seule{% endif %}">{% csrf_token %}<input type="hidden" name="recherche" value="{{ l.recherche.pk }}">
+{% if l.messages %}<button type="submit" name="action" value="propose" class="bouton bouton--doux bouton--attente">C’est envoyé</button>{% endif %}
+<button type="submit" name="action" value="appele" class="bouton bouton--doux bouton--attente">Je lui en ai parlé</button></form>{% endif %}
+{% endif %}
+{% if l.visite %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'visite' l.visite.pk %}">Voir sa visite</a>{% endif %}
+{% if l.etat != "prevue" and l.etat != "ecartee" %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'nouvelle_visite' %}?maison={{ maison.pk }}&amp;personne={{ l.personne.pk }}">{% if l.etat == "visitee" %}Programmer une seconde visite{% else %}Programmer sa visite{% endif %}</a>{% endif %}
+{% if l.etat == "ecartee" %}<form method="post">{% csrf_token %}<input type="hidden" name="recherche" value="{{ l.recherche.pk }}"><button type="submit" name="action" value="appele" class="bouton bouton--texte bouton--large">Lui en reparler quand même</button></form>
+{% else %}<details class="replie replie--dans-carte"><summary>Cette maison n’est pas pour lui</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="recherche" value="{{ l.recherche.pk }}">
+<div class="groupe"><p class="champ"><label for="id_motif_{{ l.recherche.pk }}"><span>Pourquoi</span></label>
+<input id="id_motif_{{ l.recherche.pk }}" name="motif" maxlength="200" list="motifs" autocomplete="off"></p></div>
+<button type="submit" name="action" value="ecarter" class="bouton bouton--doux bouton--second">Ne plus la lui proposer</button></form></details>{% endif %}
+<a class="courrier__fiche" href="{% url 'fiche_personne' l.personne.pk %}">Ouvrir sa fiche</a>
+</details>{% endfor %}
+<datalist id="motifs">{% for m in motifs %}<option value="{{ m }}">{% endfor %}</datalist>
+<p class="note note--haut">Un acheteur apparaît ici quand son budget et ses communes sont notés sur sa fiche.</p>
+{% else %}<p class="vide">Aucun de vos acheteurs inscrits ne correspond pour l’instant. Les demandes venues de l’annonce arrivent dans « Demandes ».</p>{% endif %}
+</section>
+
+{% if faites %}<section aria-labelledby="t-faites"><h2 id="t-faites">Visites faites</h2>
+<ul class="liste">{% for v in faites %}<li><a href="{% url 'visite' v.pk %}">
+<span class="liste__texte"><b>{% for p in v.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</b><span>{{ v.creneau|jour_long|capfirst }}{% if not v.retour_saisi_le %} · retour à saisir{% elif not v.vendeur_informe_le and v.suite %} · retour à envoyer au vendeur{% elif v.interet %} · intérêt {{ v.interet }}{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul></section>{% endif %}
+{% endif %}
+{% endblock %}

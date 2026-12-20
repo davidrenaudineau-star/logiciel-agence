@@ -228,7 +228,7 @@ class Command(BaseCommand):
                          texte="Maison de famille, souhaite vendre avant l’été. Joignable le matin.",
                          commune="Éguilles", responsable=agent, recue_le=maintenant - timedelta(hours=5))
         recevoir_demande(prenom="Julien", nom="Mercadier", telephone="06 39 98 01 27", canal="application",
-                         objet="visite", maison=maisons[2], responsable=agent, recue_le=maintenant - timedelta(minutes=20))
+                         objet="visite", maison=maisons[0], responsable=agent, recue_le=maintenant - timedelta(minutes=20))
         ancienne = recevoir_demande(prenom="Sophie", nom="Roumanille", telephone="06 39 98 01 44", canal="Instagram",
                                     objet="question", responsable=agent, recue_le=maintenant - timedelta(days=2))
         cocher_tache(ancienne.taches.first(), agent, maintenant - timedelta(days=2) + timedelta(hours=1))
@@ -250,13 +250,19 @@ class Command(BaseCommand):
                                                  maintenant + timedelta(minutes=30)), soir))
         visiteurs = [
             Personne.objects.create(prenom="Antoine", nom="Bellon", telephone="06 39 98 01 63", responsable=agent),
-            Personne.objects.create(prenom="Claire", nom="Bellon", telephone="06 39 98 01 64", responsable=agent),
         ]
         visite = Visite.objects.create(
             maison=maisons[0], responsable=agent,
             creneau=min(max(matin.replace(hour=14, minute=30), maintenant + timedelta(minutes=45)), soir),
         )
-        visite.visiteurs.set(visiteurs)
+        visite.vendeur_prevenu_le = visite.visiteur_prevenu_le = maintenant - timedelta(days=2)
+        visite.save()
+        visite.visiteurs.set(visiteurs[:1])
+        visiteurs[0].conjoint = "Claire Bellon"
+        visiteurs[0].save()
+        Recherche.objects.create(personne=visiteurs[0], responsable=agent, etat=Recherche.Etat.EN_VISITES,
+                                 budget_max=950000, communes="Éguilles, Ventabren",
+                                 criteres={"chambres": 4, "a_savoir": "Jardin plat pour les enfants, école à pied."})
         # Visites de la semaine passée : deux retours saisis, un qui attend.
         lundi_passe = matin - timedelta(days=matin.weekday() + 7)
         famille = Personne.objects.create(prenom="Lucie", nom="Vidal", telephone="06 39 98 01 71", responsable=agent)
@@ -276,12 +282,33 @@ class Command(BaseCommand):
                                            avis_prix="correct" if interet == "fort" else "cher",
                                            note_interne="Budget à confirmer." if interet == "moyen" else "",
                                            creneau=lundi_passe + timedelta(days=jour, hours=heure_ - 8),
-                                           retour_saisi_le=lundi_passe + timedelta(days=jour, hours=heure_ - 7))
+                                           retour_saisi_le=lundi_passe + timedelta(days=jour, hours=heure_ - 7),
+                                           suite="seconde_visite" if interet == "fort" else "relance",
+                                           vendeur_prevenu_le=lundi_passe, visiteur_prevenu_le=lundi_passe,
+                                           vendeur_informe_le=lundi_passe + timedelta(days=jour, hours=heure_ - 6),
+                                           visiteur_remercie_le=lundi_passe + timedelta(days=jour, hours=heure_ - 6),
+                                           bon_de_visite_signe_le=lundi_passe + timedelta(days=jour, hours=heure_ - 6),
+                                           bon_comment="par SMS")
             passee.visiteurs.set([qui])
-        en_attente = Visite.objects.create(maison=maisons[2], responsable=agent,
+        en_attente = Visite.objects.create(maison=maisons[0], responsable=agent,
                                            creneau=min(maintenant - timedelta(hours=1),
                                                        matin - timedelta(days=2) + timedelta(hours=8, minutes=30)))
-        en_attente.visiteurs.set([couple])
+        en_attente.visiteurs.set([famille])
+        Recherche.objects.create(personne=famille, responsable=agent, etat=Recherche.Etat.EN_VISITES, budget_max=920000,
+                                 communes="Éguilles", criteres={"chambres": 4})
+        Financement.objects.create(personne=famille, type=Financement.Type.PRET, apport=250000,
+                                   piece_type="Accord de principe de la banque", piece_date=timezone.localdate(maintenant),
+                                   verifie_par=agent, verifie_le=maintenant - timedelta(days=3))
+        # Deux acheteurs inscrits qui n'ont pas encore entendu parler de la maison : l'un reçoit des messages, l'autre non.
+        from agence import visites as les_visites
+        sophie = Personne.objects.create(civilite="Madame", prenom="Inès", nom="Lambert", telephone="06 39 98 01 85",
+                                         courriel="ines.lambert@exemple.fr", responsable=agent)
+        Recherche.objects.create(personne=sophie, responsable=agent, etat=Recherche.Etat.DECLARE, budget_max=900000,
+                                 communes="Éguilles, Saint-Cannat", criteres={"a_savoir": "Piscine, quatre chambres."})
+        les_visites.noter_l_accord(sophie, agent, True, maintenant - timedelta(days=30))
+        hugo = Personne.objects.create(prenom="Hugo", nom="Morel", telephone="06 39 98 01 92", responsable=agent)
+        Recherche.objects.create(personne=hugo, responsable=agent, etat=Recherche.Etat.NOUVEAU, budget_max=1000000,
+                                 communes="Éguilles")
         Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent,
                              pour_le=matin + timedelta(days=1, hours=2))
         # L'annonce de la première maison : tout le parcours, jusqu'à la mise en ligne. Photos d'ambiance.

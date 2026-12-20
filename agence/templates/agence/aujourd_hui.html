@@ -54,6 +54,22 @@
 </section>
 {% endif %}
 
+{% if liste.visites_a_preparer or liste.retours_a_dire %}
+<section aria-labelledby="t-visites-prep">
+<h2 id="t-visites-prep">Visites : à dire</h2>
+<ul class="liste">
+{% for ligne in liste.visites_a_preparer %}<li><a href="{% url 'visite' ligne.visite.pk %}">
+{% include "agence/_vignette.html" with maison=ligne.visite.maison %}
+<span class="liste__texte"><b>{{ ligne.quoi }}</b><span class="une-ligne">Visite de {{ ligne.visite.creneau|jour_long }}, {{ ligne.visite.creneau|heure }} · {{ ligne.visite.maison.adresse }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}
+{% for visite in liste.retours_a_dire %}<li><a href="{% url 'visite' visite.pk %}">
+{% include "agence/_vignette.html" with maison=visite.maison %}
+<span class="liste__texte"><b>Retour à envoyer au vendeur</b><span class="une-ligne">Visite de {{ visite.creneau|jour_long }} · {{ visite.maison.adresse }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+
 <section aria-labelledby="t-jour">
 <div class="section__tete"><h2 id="t-jour">Dans la journée</h2><a class="plus-discret" href="{% url 'nouvelle_tache' %}">+ Tâche</a></div>
 {% if programme %}
@@ -62,7 +78,7 @@
 {% include "agence/_vignette.html" with maison=visite.maison %}
 <div class="carte__texte">
 <p class="carte__heure">{{ visite.creneau|heure }}</p>
-<p class="carte__titre"><a href="{% url 'fiche_maison' visite.maison.pk %}">Visite avec {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</a></p>
+<p class="carte__titre"><a href="{% url 'visite' visite.pk %}">Visite avec {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</a></p>
 <p class="carte__detail">{{ visite.maison.lieu }}{% if visite.confirmee_le %} · confirmée{% endif %}</p>
 </div>
 <div class="carte__gestes carte__gestes--trois">
@@ -70,7 +86,7 @@
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.3"/></svg>Itinéraire</a>
 {% with premier=visite.visiteurs.all.0 %}{% if premier.telephone %}<a class="geste geste--appel" href="tel:{{ premier.telephone_normalise|default:premier.telephone }}">
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>Appeler</a>{% endif %}{% endwith %}
-<a class="geste geste--appel" href="{% url 'modifier_visite' visite.pk %}">{% if visite.confirmee_le %}Modifier{% else %}Confirmer{% endif %}</a>
+<a class="geste geste--appel" href="{% url 'visite' visite.pk %}">{% if visite.confirmee_le %}Préparer{% else %}Confirmer{% endif %}</a>
 </div>
 </li>{% endwith %}{% endif %}{% endfor %}
 </ul>

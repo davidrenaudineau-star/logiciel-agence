@@ -1,0 +1,85 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Visite{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'acheteurs' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Acheteurs et visites</a>
+<header class="tete tete--piece">
+<p class="etiquette">{{ visite.creneau|jour_long }}, {{ visite.creneau|heure }}</p>
+<h1>{% if rang > 1 %}Seconde visite{% else %}Visite{% endif %}</h1>
+<p class="etat etat--tete">{% if visite.annulee_le %}<span class="pastille pastille--retard">Annulée</span><span>{{ qui_annule }}{% if visite.motif_annulation %} · {{ visite.motif_annulation }}{% endif %}</span>{% elif visite.retour_saisi_le %}<span class="pastille pastille--etat">Faite</span><span>{% if suite %}{{ suite|lower|capfirst }}{% else %}retour saisi{% endif %}</span>{% elif passee %}<span class="pastille pastille--retard">Retour à saisir</span>{% elif visite.confirmee_le %}<span class="pastille pastille--etat">Confirmée</span>{% else %}<span class="pastille pastille--retard">À confirmer</span>{% endif %}</p>
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<ul class="liste liste--fixe"><li><div>
+{% include "agence/_vignette.html" with maison=maison personne=None %}
+<span class="liste__texte"><b>{{ maison.adresse }}</b><span>{{ maison.commune }}{% if reference %} · référence {{ reference }}{% endif %}</span></span>
+</div></li>{% if visiteur %}<li><a href="{% url 'fiche_personne' visiteur.pk %}">
+{% include "agence/_vignette.html" with maison=None personne=visiteur %}
+<span class="liste__texte"><b>{{ visiteur }}</b><span>{% if projet.budget %}Budget jusqu’à {{ projet.budget|milliers }}&nbsp;€{% else %}Budget à demander{% endif %}{% if visiteur.conjoint %} · décide avec {{ visiteur.conjoint }}{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}</ul>
+<div class="contact contact--noms">
+{% if visiteur.telephone %}<a class="geste geste--appel" href="tel:{{ visiteur.telephone_normalise|default:visiteur.telephone }}">{% include "agence/_icone_tel.html" %}<span>Visiteur<b>{{ visiteur.prenom|default:visiteur.nom }}</b></span></a>{% endif %}
+{% if vendeur.telephone %}<a class="geste geste--appel" href="tel:{{ vendeur.telephone_normalise|default:vendeur.telephone }}">{% include "agence/_icone_tel.html" %}<span>Vendeur<b>{{ vendeur.prenom|default:vendeur.nom }}</b></span></a>{% endif %}
+</div>
+
+{% if visite.annulee_le %}
+{% if a_dire %}<section aria-labelledby="t-annul"><h2 id="t-annul">À dire maintenant</h2>
+{% if "vendeur" in a_dire and au_vendeur %}{% include "agence/_courrier.html" with titre="Au vendeur : la visite n’a pas lieu" texte=au_vendeur tel=envoi_vendeur.tel mel=envoi_vendeur.mel sujet="Visite annulée" ouvert=True geste="" %}{% endif %}
+{% if "visiteur" in a_dire and au_visiteur %}{% include "agence/_courrier.html" with titre="Au visiteur : la visite n’a pas lieu" texte=au_visiteur tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Visite annulée" ouvert=True geste="" %}{% endif %}
+<form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="annulation" class="bouton bouton--plein bouton--large">C’est dit</button></form>
+</section>{% else %}<p class="note">Rien d’autre à faire : la visite reste dans l’historique de la maison.</p>{% endif %}
+{% if visiteur %}<a class="bouton bouton--doux bouton--large bouton--lien apres-tete" href="{% url 'nouvelle_visite' %}?maison={{ maison.pk }}&amp;personne={{ visiteur.pk }}">Programmer une nouvelle visite</a>{% endif %}
+
+{% elif not visite.retour_saisi_le %}
+{% if passee %}<a class="bouton bouton--plein bouton--large bouton--lien" href="{% url 'retour_de_visite' visite.pk %}">Saisir le retour de la visite</a>
+<p class="note note--sous-bouton">À chaud, en deux minutes : c’est ce que le vendeur lira.</p>{% endif %}
+{% if not passee %}<section aria-labelledby="t-avant"><h2 id="t-avant">Avant la visite, trois points</h2>
+<div class="points points--liens points--etat">
+{% for p in points %}<div class="point{% if p.fait %} point--fait{% endif %}">{% include "agence/_coche.html" with fait=p.fait %}
+<span class="point__texte"><b>{{ p.nom }}</b><span>{{ p.detail }}</span></span></div>{% endfor %}
+</div>
+{% if not visite.vendeur_prevenu_le and au_vendeur %}{% include "agence/_courrier.html" with titre="Prévenir le vendeur" texte=au_vendeur tel=envoi_vendeur.tel mel=envoi_vendeur.mel sujet="Une visite de votre maison" ouvert=True geste="vendeur" libelle="C’est envoyé au vendeur" %}{% endif %}
+{% if not visite.visiteur_prevenu_le and au_visiteur %}{% include "agence/_courrier.html" with titre="Confirmer au visiteur" texte=au_visiteur tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Votre visite" ouvert=visite.vendeur_prevenu_le geste="visiteur" libelle="C’est envoyé au visiteur" %}{% endif %}
+{% if not visite.confirmee_le %}<form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="confirmer" class="bouton {% if visite.visiteur_prevenu_le and visite.vendeur_prevenu_le %}bouton--plein{% else %}bouton--doux{% endif %} bouton--large">Le visiteur a confirmé</button></form>{% endif %}
+{% for p in points %}{% if p.cle == "financement" and not p.fait and visiteur %}<a class="bouton bouton--texte bouton--large bouton--lien" href="{% url 'modifier_personne' visiteur.pk %}">Noter son financement</a>{% endif %}{% endfor %}
+</section>
+<section aria-labelledby="t-place"><h2 id="t-place">Sur place</h2>
+<div class="lecture">
+{% if projet.budget or projet.communes or projet.type %}<p><b>Ce qu’il cherche</b>{% if projet.budget %}Jusqu’à {{ projet.budget|milliers }}&nbsp;€{% endif %}{% if projet.communes %}{% if projet.budget %} · {% endif %}{{ projet.communes }}{% endif %}{% if projet.recherche.criteres.a_savoir %}<br>{{ projet.recherche.criteres.a_savoir }}{% endif %}{% if projet.type %}<br>{{ projet.financement.get_type_display }}{% if projet.apport %}, apport de {{ projet.apport|milliers }}&nbsp;€{% endif %}{% endif %}</p>{% endif %}
+{% if maison.points_douteux %}<p><b>Points à dire franchement</b>{{ maison.points_douteux|linebreaksbr }}</p>{% endif %}
+<p><b>À emporter</b>{% if dossier %}Les diagnostics : <a href="{% url 'dossier_des_pieces' maison.pk 'visiteur' %}">le dossier du visiteur</a>.{% else %}Les diagnostics ne sont pas encore reçus : dites-le au visiteur.{% endif %}</p>
+</div>
+<div class="gestes-liste apres-liste">
+<a href="https://www.google.com/maps/search/?api=1&amp;query={{ maison.lieu|urlencode }}" target="_blank" rel="noopener"><span>Itinéraire</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.600-6.500-10.500a6.500 6.500 0 0 1 13 0C18.500 15.400 12 21 12 21Z"/><circle cx="12" cy="10.500" r="2.300"/></svg></a>
+<a href="{% url 'annonce_apercu' maison.pk %}"><span>Revoir l’annonce</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>
+</div></section>{% endif %}
+<a class="bouton bouton--texte bouton--large bouton--lien apres-liste" href="{% url 'modifier_visite' visite.pk %}">{% if passee %}Le visiteur n’est pas venu{% else %}Déplacer ou annuler{% endif %}</a>
+
+{% else %}
+<section aria-labelledby="t-retour"><h2 id="t-retour">Le retour</h2>
+<div class="lecture"><p><b>Ce que le vendeur lit</b>{{ visite.retour|linebreaksbr }}</p>
+{% if visite.interet or visite.avis_prix %}<p><b>Intérêt et prix</b>{% if visite.interet %}Intérêt {{ visite.interet }}{% endif %}{% if visite.avis_prix %}{% if visite.interet %} · {% endif %}prix jugé {% if visite.avis_prix == "cher" %}trop élevé{% elif visite.avis_prix == "bas" %}bas{% else %}correct{% endif %}{% endif %}</p>{% endif %}
+{% if visite.note_interne %}<p><b>Note pour l’agence</b>{{ visite.note_interne|linebreaksbr }}</p>{% endif %}</div>
+</section>
+<section aria-labelledby="t-suite"><h2 id="t-suite">À envoyer</h2>
+{% if retour %}{% if visite.vendeur_informe_le %}<p class="fait-le">Retour envoyé au vendeur le {{ visite.vendeur_informe_le|jour_long }}.</p>{% else %}{% include "agence/_courrier.html" with titre="Au vendeur : le retour de la visite" texte=retour tel=envoi_vendeur.tel mel=envoi_vendeur.mel sujet="Retour de la visite" ouvert=True geste="retour" libelle="C’est envoyé au vendeur" %}{% endif %}{% endif %}
+{% if merci %}{% if visite.visiteur_remercie_le %}<p class="fait-le">Suite envoyée au visiteur le {{ visite.visiteur_remercie_le|jour_long }}.</p>{% else %}{% if dossier %}{% url 'dossier_des_pieces' maison.pk 'visiteur' as lien_dossier %}{% endif %}{% include "agence/_courrier.html" with titre="Au visiteur : merci, et la suite" texte=merci tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Votre visite" ouvert=visite.vendeur_informe_le geste="merci" libelle="C’est envoyé au visiteur" %}
+{% if dossier %}<p class="note note--sous-courrier">À joindre au courriel : <a href="{{ lien_dossier }}">le dossier du visiteur</a> (diagnostics).</p>{% endif %}{% endif %}{% endif %}
+</section>
+{% if visite.suite == "seconde_visite" and visiteur %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'nouvelle_visite' %}?maison={{ maison.pk }}&amp;personne={{ visiteur.pk }}">Programmer la seconde visite</a>{% endif %}
+{% endif %}
+
+{% if passee and not visite.annulee_le and bon %}<section aria-labelledby="t-bon"><h2 id="t-bon">Reconnaissance de visite</h2>
+{% if visite.bon_de_visite_signe_le %}<p class="fait-le">Approuvée {{ visite.bon_comment }} le {{ visite.bon_de_visite_signe_le|jour_long }}.</p>
+{% else %}<p class="guide guide--petit">Le visiteur reconnaît par écrit avoir vu la maison avec vous. Pas de papier : il répond « Lu et approuvé ».</p>
+{% include "agence/_courrier.html" with titre="Au visiteur : à approuver" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=False geste="" %}
+<details class="replie replie--bouton"{% if erreur %} open{% endif %}><summary class="bouton bouton--doux">Il a répondu « Lu et approuvé »</summary>
+<form method="post">{% csrf_token %}
+<fieldset class="choix"><legend>Comment</legend><div class="choix__options">
+<label><input type="radio" name="comment" value="par SMS" checked><span>Par SMS</span></label>
+<label><input type="radio" name="comment" value="par courriel"><span>Par courriel</span></label>
+</div></fieldset>
+<button type="submit" name="action" value="bon" class="bouton bouton--plein bouton--large">Noter son approbation</button>
+<p class="note">Gardez sa réponse dans votre messagerie : c’est elle qui fait foi.</p></form></details>{% endif %}
+</section>{% endif %}
+{% endblock %}

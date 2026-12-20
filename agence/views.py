@@ -284,15 +284,19 @@ def retour_de_visite(request, pk):
     if request.method == "POST":
         if not request.POST.get("retour", "").strip():
             erreur = "Notez au moins une phrase : c’est ce que lira le vendeur."
-        elif request.POST.get("suite") in ("seconde_visite", "relance") and not _quand(request):
+        elif visite.annulee_le or visite.creneau > timezone.now():
+            erreur = "Le retour se saisit une fois la visite faite."
+        elif request.POST.get("suite") not in ("seconde_visite", "relance", "offre", "sans_suite"):
+            erreur = "Choisissez la suite : c’est ce qui sera dit au vendeur."
+        elif request.POST.get("suite") in ("seconde_visite", "relance", "offre") and not _quand(request):
             erreur = "Indiquez la date du rappel, ou choisissez « Pas de suite »."
         else:
             saisir_retour_de_visite(visite, request.user, request.POST["retour"], request.POST.get("interet", ""),
                                     note_interne=request.POST.get("note_interne", ""),
                                     suite=request.POST.get("suite", ""), quand=_quand(request),
                                     avis_prix=request.POST.get("avis_prix", ""))
-            messages.success(request, "Retour de visite enregistré. Il nourrira le compte rendu du vendeur.")
-            return redirect("aujourd_hui")
+            messages.success(request, "Retour enregistré. Il reste à l’envoyer au vendeur : le message est prêt.")
+            return redirect("visite", visite.pk)
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
     return render(request, "agence/retour_visite.html", {
         "visite": visite, "erreur": erreur, "onglet": "aujourd_hui", "propose": demain.strftime("%Y-%m-%dT%H:%M")})
@@ -339,6 +343,11 @@ def _resume_annonce(maison):
     return annonces.resume(maison) if annonces.mandat_de(maison) else ""
 
 
+def _resume_acheteurs(maison, utilisateur):
+    from . import visites
+    return visites.resume(maison, utilisateur) if visites.annonce_visitable(maison)[0] else ""
+
+
 def _resume_mandat(maison):
     from . import mandats
     return mandats.resume(maison)
@@ -365,10 +374,12 @@ def fiche_maison(request, pk):
         "resume_mandat": _resume_mandat(maison),
         "resume_pieces": _resume_pieces(maison),
         "resume_annonce": _resume_annonce(maison),
+        "resume_acheteurs": _resume_acheteurs(maison, request.user),
         "echeance": echeance, "jours_restants": (echeance - timezone.localdate()).days if echeance else None,
         "a_valider": a_lui(CompteRendu.objects.filter(valide_par__isnull=True, mandat__maison=maison),
                            request.user, "mandat__responsable"),
-        "a_venir": maison.visites.filter(creneau__gte=maintenant).prefetch_related("visiteurs").order_by("creneau"),
+        "a_venir": maison.visites.filter(creneau__gte=maintenant, annulee_le__isnull=True)
+        .prefetch_related("visiteurs").order_by("creneau"),
         "historique": historique(maison=maison)})
 
 
@@ -459,12 +470,23 @@ def fiche_personne(request, pk):
     return render(request, "agence/personne.html", {
         "onglet": "dossiers", "personne": personne, "taches": taches, "maisons": list(maisons.values()),
         "maintenant": maintenant, "historique": historique(personne=personne), "projet": projet_d_achat(personne),
+        "a_proposer": _visites().maisons_pour(personne, request.user),
+        "messages_ok": bool(_visites().accepte_les_messages(personne)),
+        "visites_a_venir": a_lui(personne.visites.filter(creneau__gte=maintenant, annulee_le__isnull=True),
+                                 request.user).select_related("maison").order_by("creneau"),
+        "demande_de_visite": a_lui(personne.demandes.filter(objet="visite", traitee_le__isnull=True),
+                                   request.user).first(),
         "retours": a_lui(personne.visites.filter(creneau__lt=maintenant, retour_saisi_le__isnull=True,
                                                  annulee_le__isnull=True), request.user).select_related("maison"),
         "role": "Propriétaire" if personne.proprietes.exists() else (
             "Acheteur" if personne.visites.exists() or personne.recherches.exists()
             or personne.demandes.filter(objet="visite").exists() else (
                 "Vendeur" if personne.demandes.filter(objet="estimation").exists() else "Contact"))})
+
+
+def _visites():
+    from . import visites
+    return visites
 
 
 def models_q(personne):
@@ -532,6 +554,14 @@ class FichePersonne(forms.Form):
                              widget=forms.TextInput(attrs={"inputmode": "numeric"}))
     financement = forms.ChoiceField(label="Financement annoncé", choices=FINANCEMENTS, required=False)
     communes = forms.CharField(label="Communes recherchées", max_length=200, required=False)
+    chambres = forms.IntegerField(label="Chambres, au moins", min_value=1, max_value=12, required=False,
+                                  widget=forms.TextInput(attrs={"inputmode": "numeric"}))
+    surface = forms.IntegerField(label="Surface, au moins (m²)", min_value=20, max_value=2000, required=False,
+                                 widget=forms.TextInput(attrs={"inputmode": "numeric"}))
+    a_savoir = forms.CharField(label="Ce qui compte pour lui", max_length=300, required=False,
+                               widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Plain-pied, piscine, école à pied…"}))
+    messages_ok = forms.BooleanField(label="Il accepte de recevoir par SMS et courriel les maisons qui correspondent",
+                                     required=False)
 
     def clean_budget(self):
         try:
@@ -574,15 +604,21 @@ def modifier_personne(request, pk):
     initial.update(budget=estimer._milliers(projet["budget"]) if projet["budget"] else "",
                    financement=projet["type"], communes=projet["communes"], justificatif=projet["piece"],
                    apport=estimer._milliers(projet["apport"]) if projet["apport"] else "")
+    criteres = (projet["recherche"].criteres if projet["recherche"] else None) or {}
+    initial.update(chambres=criteres.get("chambres"), surface=criteres.get("surface"),
+                   a_savoir=criteres.get("a_savoir", ""), messages_ok=bool(_visites().accepte_les_messages(personne)))
     formulaire = FichePersonne(request.POST or None, initial=initial)
     if request.method == "POST" and formulaire.is_valid():
         d = formulaire.cleaned_data
         for champ in simples:
             setattr(personne, champ, d[champ])
         personne.save()
-        if d["budget"] or d["communes"] or projet["recherche"]:
+        voulu = {cle: d[cle] for cle in ("chambres", "surface", "a_savoir") if d[cle]}
+        if d["budget"] or d["communes"] or voulu or projet["recherche"]:
             recherche = projet["recherche"] or Recherche(personne=personne, responsable=request.user)
             recherche.budget_max, recherche.communes = d["budget"], d["communes"]
+            recherche.criteres = {**{cle: valeur for cle, valeur in (recherche.criteres or {}).items()
+                                     if cle not in ("chambres", "surface", "a_savoir")}, **voulu}
             if d["financement"] and recherche.etat == Recherche.Etat.NOUVEAU:
                 recherche.etat = Recherche.Etat.DECLARE
             recherche.save()
@@ -598,33 +634,11 @@ def modifier_personne(request, pk):
             elif not d["justificatif"]:
                 financement.piece_type, financement.verifie_par, financement.verifie_le = "", None, None
             financement.save()
+        _visites().noter_l_accord(personne, request.user, d["messages_ok"])
         messages.success(request, "Fiche mise à jour.")
         return redirect("fiche_personne", personne.pk)
     return render(request, "agence/modifier_personne.html", {
         "formulaire": formulaire, "personne": personne, "onglet": "dossiers"})
-
-
-@reserve_a_l_agence
-def modifier_visite(request, pk):
-    """Une visite à venir : la confirmer, la déplacer ou l'annuler."""
-    from .parcours import modifier_visite as appliquer
-    visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user).filter(
-        annulee_le__isnull=True, retour_saisi_le__isnull=True), pk=pk)
-    erreur = ""
-    if request.method == "POST":
-        action = request.POST.get("action", "")
-        quand = _quand(request)
-        if action == "deplacer" and not quand:
-            erreur = "Indiquez le nouveau jour et la nouvelle heure."
-        elif appliquer(visite, request.user, action, quand, request.POST.get("motif", ""),
-                       par=request.POST.get("par", "")):
-            messages.success(request, {"confirmer": "Visite confirmée.", "deplacer": "Visite déplacée.",
-                                       "annuler": "Visite annulée. Elle reste dans l’historique de la maison."}[action])
-            return redirect("aujourd_hui")
-    return render(request, "agence/modifier_visite.html", {
-        "visite": visite, "erreur": erreur, "onglet": "aujourd_hui",
-        "vendeur": estimer.vendeur_de(visite.maison), "visiteur": visite.visiteurs.first(),
-        "creneau": timezone.localtime(visite.creneau).strftime("%Y-%m-%dT%H:%M")})
 
 
 @reserve_a_l_agence
