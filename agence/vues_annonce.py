@@ -79,7 +79,7 @@ def annonce(request, pk):
         "suspendue": fiche.etat == A.SUSPENDUE, "retiree": fiche.etat == A.RETIREE,
         "a_revoir": en_cours and annonces.a_revoir(fiche), "mandat_fini": not en_cours,
         "acheteurs": les_siens, "autres_acheteurs": len(tous) - len(les_siens),
-        "avec_avant_premiere": fiche.avec_avant_premiere,
+        "avec_avant_premiere": annonces.suite_avec_avant_premiere(fiche),
         "parutions": fiche.parutions.filter(retiree_le__isnull=True).order_by("pk") if fiche.etat == A.EN_LIGNE else [],
         "a_enlever": annonces.parutions_a_enlever(maison),
         "titre_a_copier": fiche.titre, "texte_a_copier": annonces.texte_seul(fiche),

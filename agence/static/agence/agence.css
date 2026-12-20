@@ -673,3 +673,5 @@ button.bouton--lien{width:100%}
 .apres-tete{margin-top:16px}
 .saisie--piece .actions--collees{margin-top:24px}
 @media (max-width:359px){.etat--tete .pastille{display:inline-flex;margin:0}}
+.courrier .bouton--attente{color:var(--encre);font-weight:600}
+.depart .note{margin:0 0 10px}

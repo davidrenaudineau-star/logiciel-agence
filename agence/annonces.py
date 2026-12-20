@@ -504,11 +504,16 @@ def _l_annonce_a_change(maison, auteur, quoi):
     annonce = Annonce.objects.filter(mandat__maison=maison).exclude(etat=Annonce.Etat.RETIREE).order_by("-pk").first()
     if annonce is None:
         return
-    if annonce.validee_par_le_vendeur_le and annonce.empreinte_validee != empreinte(annonce):
+    actuelle = empreinte(annonce)
+    if annonce.envoyee_au_vendeur_le and not annonce.validee_par_le_vendeur_le and annonce.empreinte_envoyee != actuelle:
+        # envoyée, pas encore validée, puis modifiée : ce qu'il a reçu n'est plus l'annonce, il faut la lui renvoyer
+        annonce.envoyee_au_vendeur_le, annonce.empreinte_envoyee = None, ""
+        annonce.save(update_fields=["envoyee_au_vendeur_le", "empreinte_envoyee"])
+    if annonce.validee_par_le_vendeur_le and annonce.empreinte_validee != actuelle:
         annonce.validee_par_le_vendeur_le, annonce.empreinte_validee, annonce.accord_comment = None, "", ""
-        annonce.envoyee_au_vendeur_le = None
+        annonce.envoyee_au_vendeur_le, annonce.empreinte_envoyee = None, ""
         annonce.save(update_fields=["validee_par_le_vendeur_le", "empreinte_validee", "accord_comment",
-                                    "envoyee_au_vendeur_le"])
+                                    "envoyee_au_vendeur_le", "empreinte_envoyee"])
         Journal.objects.create(auteur=auteur, par_ia=False, action="accord du vendeur à redemander",
                                objet=f"Annonce {annonce.pk}", detail=quoi[:200])
         if annonce.etat != Annonce.Etat.PREPARATION:
@@ -542,6 +547,13 @@ def avant_l_accord(annonce):
     return manques
 
 
+def suite_avec_avant_premiere(annonce):
+    """Ce que le vendeur a lu. Si rien n'a été gardé (annonce d'avant ce suivi), les acheteurs inscrits décident."""
+    if annonce.avec_avant_premiere is not None:
+        return annonce.avec_avant_premiere
+    return bool(acheteurs_en_avant_premiere(annonce))
+
+
 def suite_annoncee(annonce):
     """Ce qui est dit au vendeur de la suite : une avant-première s'il y a des acheteurs inscrits pour cette maison,
     sinon la mise en ligne directe. Une fois le message envoyé, ce qu'il a lu est gardé, et le logiciel le tient."""
@@ -571,13 +583,15 @@ def message_d_accord(annonce, agent=None, maintenant=None):
     dites.append("renvoi au site public des risques (Géorisques)")
     if annonce.etat == Annonce.Etat.PREPARATION:
         debut = "Voici l’annonce de votre maison, telle qu’elle paraîtra. Rien n’est diffusé sans votre accord."
-    elif annonce.etat == Annonce.Etat.AVANT_PREMIERE:
-        debut = ("J’ai modifié l’annonce de votre maison. Voici la nouvelle version. Elle n’est toujours visible sur "
-                 f"aucun site : la mise en ligne reste prévue le {pieces._jour_long(fin_de_l_avant_premiere(annonce))}, "
-                 "une fois votre accord donné.")
-    else:
+    elif _sites(annonce):
         debut = ("J’ai modifié l’annonce de votre maison. Voici la nouvelle version : les sites gardent l’ancienne tant "
-                 "que vous ne m’avez pas donné votre accord.")
+                 "que vous ne m’avez pas donné votre accord (seules les mentions légales sont mises à jour sans attendre).")
+    else:
+        fin = fin_de_l_avant_premiere(annonce)
+        debut = ("J’ai modifié l’annonce de votre maison. Voici la nouvelle version. Elle n’est visible sur aucun site : "
+                 + (f"la mise en ligne reste prévue le {pieces._jour_long(fin)}, une fois votre accord donné."
+                    if annonce.etat == Annonce.Etat.AVANT_PREMIERE and fin > timezone.localdate(maintenant or timezone.now())
+                    else "elle ne repartira qu’une fois votre accord donné."))
     return "\n\n".join(morceau for morceau in [
         pieces._salut(maison), debut,
         f"{annonce.titre}\n{_milliers(annonce.prix_affiche)} € (honoraires à la charge du vendeur, compris dans ce prix)\n"
@@ -594,14 +608,23 @@ def message_d_accord(annonce, agent=None, maintenant=None):
         pieces._signature(agent)] if morceau)
 
 
+@transaction.atomic
 def noter_l_envoi(annonce, auteur, maintenant=None):
+    """Le message est parti : on garde quelle version, et ce qu'il dit de la suite. Un second appui ne réécrit rien."""
+    pieces._verrouiller(annonce.mandat.maison)
+    annonce.refresh_from_db()
     _modifiable(annonce)
     if avant_l_accord(annonce):
         raise ValidationError("L’annonce n’est pas prête à être montrée au vendeur.")
-    annonce.envoyee_au_vendeur_le = maintenant or timezone.now()
+    actuelle = empreinte(annonce)
+    if annonce.envoyee_au_vendeur_le and annonce.empreinte_envoyee == actuelle:
+        raise ValidationError("L’envoi de cette version est déjà noté.")
+    if accord_valable(annonce):
+        raise ValidationError("Le vendeur a déjà donné son accord sur cette version.")
+    annonce.envoyee_au_vendeur_le, annonce.empreinte_envoyee = maintenant or timezone.now(), actuelle
     if annonce.etat == Annonce.Etat.PREPARATION:
         annonce.avec_avant_premiere = bool(acheteurs_en_avant_premiere(annonce))  # ce qu'il vient de lire
-    annonce.save(update_fields=["envoyee_au_vendeur_le", "avec_avant_premiere"])
+    annonce.save(update_fields=["envoyee_au_vendeur_le", "empreinte_envoyee", "avec_avant_premiere"])
 
 
 @transaction.atomic
@@ -617,9 +640,13 @@ def noter_l_accord(annonce, auteur, comment, maintenant=None):
     if not comment:
         raise ValidationError("Notez comment le vendeur a donné son accord : « par SMS », « par courriel »…")
     maintenant = maintenant or timezone.now()
-    annonce.validee_par_le_vendeur_le, annonce.accord_comment = maintenant, comment
-    if not annonce.envoyee_au_vendeur_le:
+    if accord_valable(annonce):
+        raise ValidationError("Le vendeur a déjà donné son accord sur cette version.")
+    if not annonce.envoyee_au_vendeur_le or annonce.empreinte_envoyee != empreinte(annonce):
+        annonce.envoyee_au_vendeur_le = None
         noter_l_envoi(annonce, auteur, maintenant)
+        annonce.refresh_from_db()
+    annonce.validee_par_le_vendeur_le, annonce.accord_comment = maintenant, comment
     annonce.empreinte_validee = empreinte(annonce)
     annonce.save(update_fields=["validee_par_le_vendeur_le", "accord_comment", "empreinte_validee"])
     Journal.objects.create(auteur=auteur, par_ia=False, action="annonce validée par le vendeur",
@@ -667,7 +694,7 @@ def points(annonce):
 def _communes(texte):
     """Les communes d'une recherche, une par une, écrites comme on les compare (« St » vaut « Saint »)."""
     propres = []
-    for morceau in re.split(r"[,;/\n]| et ", texte or ""):
+    for morceau in re.split(r"[,;/\n]| et | ou ", texte or ""):
         mots = [{"st": "saint", "ste": "sainte"}.get(mot, mot) for mot in _mots(morceau).split()]
         if mots and mots[0] not in ("pas", "sauf", "hors"):
             propres.append(" ".join(mots))
@@ -697,7 +724,7 @@ def fin_de_l_avant_premiere(annonce):
     """Le jour annoncé au vendeur pour la mise en ligne : trois jours ouvrés pleins après le départ."""
     if not annonce.avant_premiere_le:
         return None
-    jour = timezone.localdate(annonce.avant_premiere_le)
+    jour = pieces._jour_ouvre(timezone.localdate(annonce.avant_premiere_le))  # lancée un dimanche : compte du lundi
     for _ in range(AVANT_PREMIERE_JOURS):
         jour = pieces._jour_ouvre(jour + timedelta(days=1))
     return jour
@@ -727,7 +754,7 @@ def lancer_l_avant_premiere(annonce, auteur, maintenant=None):
     if annonce.etat != Annonce.Etat.PREPARATION:
         raise ValidationError("L’avant-première est déjà lancée.")
     _verrou(annonce, maintenant)
-    if not annonce.avec_avant_premiere:
+    if not suite_avec_avant_premiere(annonce):
         raise ValidationError("Le vendeur a lu que l’annonce partait directement en ligne : mettez-la en ligne.")
     etats.changer_etat(annonce, Annonce.Etat.AVANT_PREMIERE, auteur)
     annonce.avant_premiere_le = maintenant
@@ -749,7 +776,7 @@ def mettre_en_ligne(annonce, auteur, maintenant=None):
     if annonce.etat == Annonce.Etat.RETIREE:
         raise ValidationError("Cette annonce est retirée.")
     _verrou(annonce, maintenant)
-    if annonce.etat == Annonce.Etat.PREPARATION and annonce.avec_avant_premiere:
+    if annonce.etat == Annonce.Etat.PREPARATION and suite_avec_avant_premiere(annonce):
         raise ValidationError("Le vendeur a lu que l’annonce était d’abord présentée aux acheteurs inscrits : "
                               "lancez l’avant-première.")
     fin = fin_de_l_avant_premiere(annonce)
@@ -760,6 +787,8 @@ def mettre_en_ligne(annonce, auteur, maintenant=None):
         annonce.en_ligne_le = maintenant
         annonce.save(update_fields=["en_ligne_le"])
     _fermer(annonce, A_METTRE_EN_LIGNE, maintenant)
+    if not parutions_a_enlever(annonce.mandat.maison).exists():
+        _fermer(annonce, A_ENLEVER, maintenant)  # remise en ligne : il n'y a plus rien à enlever
     return annonce
 
 
@@ -781,7 +810,6 @@ def suspendre(annonce, auteur, motif):
     if not diffusee(annonce):
         raise ValidationError("Cette annonce n’est pas diffusée.")
     etats.changer_etat(annonce, Annonce.Etat.SUSPENDUE, auteur, motif.replace("\x00", "")[:200])
-    _fermer(annonce, A_METTRE_EN_LIGNE)
     if _sites(annonce):
         _tache(annonce, auteur, A_ENLEVER)
 
@@ -812,10 +840,12 @@ def rouvrir(annonce, auteur):
         raise ValidationError("Cette annonce n’est pas retirée.")
     if not mandat_en_cours(annonce):
         raise ValidationError("Le mandat n’est plus en cours : il faut un nouveau mandat pour une nouvelle annonce.")
+    if _sites(annonce):
+        raise ValidationError("L’annonce est encore sur un site : enlevez-la d’abord, puis notez-le ici.")
     etats.changer_etat(annonce, Annonce.Etat.PREPARATION, auteur)
     annonce.validee_par_le_vendeur_le = annonce.envoyee_au_vendeur_le = None
     annonce.avant_premiere_le = annonce.en_ligne_le = annonce.avec_avant_premiere = None
-    annonce.empreinte_validee = annonce.accord_comment = ""
+    annonce.empreinte_validee = annonce.accord_comment = annonce.empreinte_envoyee = ""
     annonce.save()
 
 
@@ -883,7 +913,7 @@ def message_en_ligne(annonce, agent=None):
     maison = annonce.mandat.maison
     if annonce.etat == Annonce.Etat.AVANT_PREMIERE:
         fin = pieces._jour_long(fin_de_l_avant_premiere(annonce))
-        corps = (f"Votre annonce est prête. Jusqu’au {fin}, je la présente d’abord aux acheteurs déjà inscrits chez nous "
+        corps = (f"Votre annonce est prête. D’ici le {fin}, je la présente d’abord aux acheteurs déjà inscrits chez nous "
                  "dont la recherche correspond : elle n’est encore visible sur aucun site. Elle sera mise en ligne le "
                  f"{fin}, et je vous envoie les liens ce jour-là.")
     else:

@@ -471,6 +471,7 @@ class Annonce(AvecResponsable):
     avant_premiere_le = models.DateTimeField(null=True, blank=True)
     en_ligne_le = models.DateTimeField(null=True, blank=True)
     avec_avant_premiere = models.BooleanField(null=True, blank=True)  # ce qui a été écrit au vendeur de la suite
+    empreinte_envoyee = models.CharField(max_length=64, blank=True)  # la version qui lui a été envoyée
     # Maison en copropriété : trois mentions de plus.
     copro_lots = models.PositiveIntegerField(null=True, blank=True)
     copro_charges = models.PositiveIntegerField(null=True, blank=True)  # euros par an
