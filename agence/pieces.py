@@ -873,13 +873,15 @@ def _mot_des_diagnostics(maison, toutes, maintenant=None):
     mandat = maison.mandats.order_by("-pk").first()
     if mandat is None or mandat.etat != Mandat.Etat.SIGNE:
         return deja
-    debut = ("Pour les diagnostics obligatoires, je m’occupe de tout : je les commande et j’organise le passage du "
-             "diagnostiqueur, environ deux heures chez vous.")
+    # Décision de David (20/12/2026) : les diagnostics sont payés par le vendeur, qui doit les fournir.
+    debut = ("Pour les diagnostics obligatoires, je m’occupe de tout : je vous transmets le devis du diagnostiqueur, "
+             "puis je commande et j’organise son passage, environ deux heures chez vous. Ils sont à votre charge : "
+             "il vous adresse sa facture directement.")
     if mandat.en_retractation(maintenant) and not mandat.demande_expresse_le:
         return (f"{debut} J’attends pour cela la fin de votre délai de rétractation, le "
                 f"{_jour_long(mandat.dernier_jour_retractation)} ; si vous préférez gagner du temps, il suffit de me "
                 f"le demander par écrit. {deja}")
-    return f"{debut} Je vous propose le jour de passage avant de confirmer. {deja}"
+    return f"{debut} Rien n’est commandé sans votre accord sur le devis et sur le jour. {deja}"
 
 
 def _attendues_du_vendeur(toutes):
@@ -1002,7 +1004,8 @@ def message_du_passage(maison, agent=None):
         "dites-le-moi : je déplace le rendez-vous, ou vous me confiez une clé.",
         "Si vous les avez, sortez les factures d’isolation, de fenêtres et de chauffage : elles l’aident à établir "
         "la performance énergétique.",
-        "Je vous écris dès que j’ai les rapports, pour vous dire ce qu’ils contiennent.",
+        "Il vous adresse ensuite sa facture, au montant du devis que vous avez accepté. Je vous écris dès que "
+        "j’ai les rapports, pour vous dire ce qu’ils contiennent.",
         _signature(agent)])
 
 

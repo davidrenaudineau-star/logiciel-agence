@@ -1385,7 +1385,9 @@ class PiecesEtDiagnostics(Base):
         for attendu in ("Cabinet Mistral passera le", " à 9 h 30", "environ deux heures", "tableau électrique",
                         "Si ce jour ne vous convient pas", "je déplace le rendez-vous"):
             self.assertIn(attendu, message)
-        for interdit in ("devis", "DPE", "ERP"):
+        # Le vendeur paie les diagnostics (décision du 20/12/2026) : il le lit, sans montant inventé.
+        self.assertIn("sa facture, au montant du devis que vous avez accepté", message)
+        for interdit in ("€", "DPE", "ERP"):
             self.assertNotIn(interdit, message)
         self.assertContains(self.client.get(self.liste), "Passage du diagnostiqueur")
         self.client.post(self.liste, {"action": "passage"})
