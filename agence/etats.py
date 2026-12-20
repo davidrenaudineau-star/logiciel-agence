@@ -27,7 +27,7 @@ PASSAGES = {
         A.AVANT_PREMIERE: {A.EN_LIGNE, A.SUSPENDUE, A.RETIREE},
         A.EN_LIGNE: {A.SUSPENDUE, A.RETIREE},
         A.SUSPENDUE: {A.EN_LIGNE, A.RETIREE},
-        A.RETIREE: set(),
+        A.RETIREE: {A.PREPARATION},  # rouverte, tant que le mandat court : tout est à revalider
     },
     Vente: {
         V.OFFRE_ACCEPTEE: {V.COMPROMIS, V.OFFRE_ABANDONNEE},

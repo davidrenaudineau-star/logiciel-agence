@@ -657,3 +657,19 @@ button.bouton--lien{width:100%}
 .champ #id_texte{min-height:220px}
 .js-compte--court{color:var(--retard)}
 @media (max-width:359px){.photos__gestes button{font-size:12px}}
+
+/* Annonce, après la deuxième relecture */
+.gestes-liste > *{justify-content:space-between;gap:12px;font-weight:500;color:var(--encre)}
+.gestes-liste .icone{flex:none;width:20px;height:20px;color:var(--action)}
+.vitrine__suite{background:var(--carte);border:1px solid var(--filet)}
+.vitrine__dpe > div > span{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.vitrine__dpe span b{font:600 13px/18px var(--texte);color:var(--second)}
+.vitrine__dpe span i{font:400 13px/18px var(--texte);font-style:normal;color:var(--second)}
+.vitrine__depense{margin:0;padding-top:12px;border-top:1px solid var(--filet);font:500 15px/21px var(--texte);color:var(--encre)}
+.etat--tete{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.feuilles__retirer{color:var(--encre);font-weight:500}
+.feuilles__retirer--fort{color:var(--action);font-weight:600}
+.valide .icone{flex:none;margin-left:auto;width:20px;height:20px;color:var(--action)}
+.apres-tete{margin-top:16px}
+.saisie--piece .actions--collees{margin-top:24px}
+@media (max-width:359px){.etat--tete .pastille{display:inline-flex;margin:0}}

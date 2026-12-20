@@ -12,7 +12,7 @@
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if accord %}<p class="note note--alerte note--bloc">Le vendeur a validé ces photos. Si vous en ajoutez ou en retirez, il devra revoir l’annonce.</p>{% endif %}
 {% if photos %}<ul class="photos">{% for photo in photos %}
-<li class="photos__une{% if forloop.first %} photos__une--premiere{% endif %}"><a href="{% url 'annonce_photo' maison.pk forloop.counter %}" aria-label="Ouvrir la photo {{ forloop.counter }} en grand"><img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }}" loading="lazy"></a>
+<li class="photos__une{% if forloop.first %} photos__une--premiere{% endif %}"><a href="{% url 'annonce_photo' maison.pk forloop.counter %}" aria-label="Ouvrir la photo {{ forloop.counter }} en grand"><img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }}"></a>
 {% if forloop.first %}<span class="pastille pastille--etat photos__marque">Photo principale</span>{% else %}<span class="photos__rang">{{ forloop.counter }}</span>{% endif %}
 <details class="photos__retrait"><summary aria-label="Retirer la photo {{ forloop.counter }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="photo" value="{{ photo.pk }}"><span>Retirer cette photo ?</span><button type="submit" name="action" value="retirer">Oui, la retirer</button></form></details>

@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from . import annonces, pieces
-from .models import Annonce, Journal, Maison
+from .models import Annonce, Journal, Maison, Reglage
 from .parcours import a_lui
 from .views import _propre, reserve_a_l_agence
 
@@ -50,6 +50,8 @@ def annonce(request, pk):
                 annonces.suspendre(fiche, request.user, request.POST.get("motif", ""))
             elif action == "retirer":
                 annonces.retirer(fiche, request.user, request.POST.get("motif", ""))
+            elif action == "rouvrir":
+                annonces.rouvrir(fiche, request.user)
             else:
                 raise ValidationError("Ce geste n’existe pas.")
         except ValidationError as refus:
@@ -76,12 +78,15 @@ def annonce(request, pk):
         "avant_premiere": fiche.etat == A.AVANT_PREMIERE, "en_ligne": fiche.etat == A.EN_LIGNE,
         "suspendue": fiche.etat == A.SUSPENDUE, "retiree": fiche.etat == A.RETIREE,
         "a_revoir": en_cours and annonces.a_revoir(fiche), "mandat_fini": not en_cours,
-        "acheteurs": les_siens, "autres_acheteurs": len(tous) - len(les_siens), "avec_avant_premiere": bool(tous),
-        "parutions": fiche.parutions.filter(retiree_le__isnull=True).order_by("pk"),
+        "acheteurs": les_siens, "autres_acheteurs": len(tous) - len(les_siens),
+        "avec_avant_premiere": fiche.avec_avant_premiere,
+        "parutions": fiche.parutions.filter(retiree_le__isnull=True).order_by("pk") if fiche.etat == A.EN_LIGNE else [],
+        "a_enlever": annonces.parutions_a_enlever(maison),
         "titre_a_copier": fiche.titre, "texte_a_copier": annonces.texte_seul(fiche),
+        "mentions_a_copier": "\n".join(annonces.mentions(fiche)),
         "courrier": annonces.message_en_ligne(fiche, request.user),
         "photos": maison.photos.count(), "saisie": request.POST if erreur else {},
-        "mise_en_ligne_le": fin, "jour_venu": bool(fin) and timezone.localdate() >= fin}))
+        "mise_en_ligne_le": fin, "jour_venu": not fin or bool(fiche.en_ligne_le) or timezone.localdate() >= fin}))
 
 
 @reserve_a_l_agence
@@ -207,6 +212,7 @@ def annonce_apercu(request, pk):
     return render(request, "agence/annonce_apercu.html", {
         "onglet": "dossiers", "maison": maison, "annonce": fiche, "photos": list(maison.photos.all()),
         "mentions": annonces.mentions(fiche)[:-1], "lettres": "ABCDEFG", "reference": annonces.reference(fiche),
+        "agence_nom": Reglage.valeur_de("agence_nom", "") or "l’agence",
         "manques": [p["nom"].lower() for p in annonces.points(fiche) if not p["fait"] and p["cle"] != "accord"]})
 
 

@@ -9,28 +9,31 @@
 <h1>Annonce</h1>
 {% if not annonce %}<p class="guide guide--petit">L’annonce se prépare une fois le mandat signé.</p>
 {% elif preparation %}<p class="guide guide--petit">{% if seul_l_accord_manque %}L’annonce est prête : il ne manque que l’accord du vendeur.{% elif reste %}Cinq points avant de la diffuser.{% elif refus %}{{ refus }}{% elif avec_avant_premiere %}Tout est prêt : l’annonce peut partir en avant-première.{% else %}Tout est prêt : l’annonce peut partir en ligne.{% endif %}</p>
-{% elif avant_premiere %}<p class="etat etat--tete"><span class="pastille pastille--etat">En avant-première</span>mise en ligne le {{ mise_en_ligne_le|date:"l j F"|lower }}</p>
-{% elif en_ligne %}<p class="etat etat--tete"><span class="pastille pastille--etat">En ligne</span>depuis le {{ annonce.en_ligne_le|date:"j F"|lower }}</p>
-{% elif suspendue %}<p class="etat etat--tete"><span class="pastille pastille--retard">Suspendue</span>{{ annonce.motif_etat }}</p>
-{% else %}<p class="etat etat--tete"><span class="pastille pastille--retard">Retirée</span>{{ annonce.motif_etat }}</p>{% endif %}
+{% elif avant_premiere %}<p class="etat etat--tete"><span class="pastille pastille--etat">En avant-première</span><span>mise en ligne le {{ mise_en_ligne_le|date:"l j F"|lower }}</span></p>
+{% elif en_ligne %}<p class="etat etat--tete"><span class="pastille pastille--etat">En ligne</span><span>depuis le {{ annonce.en_ligne_le|date:"j F"|lower }}</span></p>
+{% elif suspendue %}<p class="etat etat--tete"><span class="pastille pastille--retard">Suspendue</span><span>{{ annonce.motif_etat }}</span></p>
+{% else %}<p class="etat etat--tete"><span class="pastille pastille--retard">Retirée</span><span>{{ annonce.motif_etat }}</span></p>{% endif %}
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if not annonce %}<a class="bouton bouton--doux bouton--large bouton--lien apres-tete" href="{% url 'mandat' maison.pk %}">Voir le mandat</a>{% endif %}
 {% if annonce %}
-{% if retiree and parutions %}<p class="note note--alerte note--bloc">{% if mandat_fini %}Le mandat n’est plus en cours. {% endif %}L’annonce est encore sur {{ parutions|length }} site{{ parutions|length|pluralize }} : enlevez-la, puis notez-le ici.</p>
-{% elif a_revoir %}<p class="note note--alerte note--bloc">L’annonce a changé depuis l’accord du vendeur. Les sites gardent la version qu’il a validée : ne la corrigez qu’après son nouvel accord. <a href="{% url 'annonce_accord' maison.pk %}">Lui envoyer la nouvelle version</a></p>
-{% elif refus and not preparation %}<p class="note note--alerte note--bloc">{{ refus }}</p>{% endif %}
+{% if a_enlever %}<p class="note note--alerte note--bloc">{% if mandat_fini %}Le mandat n’est plus en cours. {% endif %}{% if suspendue %}L’annonce est suspendue mais se lit{% elif retiree %}L’annonce se lit{% else %}L’ancienne annonce se lit{% endif %} encore sur {{ a_enlever|length }} site{{ a_enlever|length|pluralize }} : enlevez-la, puis notez-le ici.</p>
+{% elif a_revoir %}<p class="note note--alerte note--bloc">{% if avant_premiere %}L’annonce a changé depuis l’accord du vendeur : elle ne sera mise en ligne qu’après son nouvel accord.{% else %}L’annonce a changé depuis l’accord du vendeur. Les sites gardent la version qu’il a validée : ne la corrigez qu’après son nouvel accord. Seules les mentions obligatoires se reportent tout de suite si un diagnostic a changé.{% endif %}{% if not seul_l_accord_manque %} <a href="{% url 'annonce_accord' maison.pk %}">Lui envoyer la nouvelle version</a>{% endif %}</p>
+{% elif refus and not preparation and not retiree %}<p class="note note--alerte note--bloc">{{ refus }}</p>{% endif %}
 <dl class="chiffres chiffres--ligne chiffres--egales chiffres--deux">
 <div class="chiffres__fort"><dt>Prix affiché</dt><dd>{{ annonce.prix_affiche|milliers }} <small>€</small></dd><dd class="chiffres__sous">celui du mandat</dd></div>
 <div><dt>Honoraires</dt><dd class="chiffres__mot">Vendeur</dd><dd class="chiffres__sous">compris dans le prix</dd></div>
 </dl>
 <p class="note note--sous-chiffres note--avant-section">Le prix ne change qu’avec un avenant au mandat, signé par le vendeur.</p>
 
-{% if retiree %}{% if parutions %}<section aria-labelledby="t-enlever"><h2 id="t-enlever">À enlever des sites</h2>
-<ul class="feuilles feuilles--sobres">{% for parution in parutions %}
+{% if a_enlever %}<section aria-labelledby="t-enlever"><h2 id="t-enlever">À enlever des sites</h2>
+<ul class="feuilles feuilles--sobres">{% for parution in a_enlever %}
 <li>{% if parution.lien %}<a href="{{ parution.lien }}" target="_blank" rel="noopener noreferrer">{% else %}<span class="feuilles__seul">{% endif %}<span><b>{{ parution.site }}</b><i>Parue le {{ parution.parue_le|date:"j F"|lower }}</i></span>{% if parution.lien %}</a>{% else %}</span>{% endif %}
 <form method="post">{% csrf_token %}<input type="hidden" name="parution" value="{{ parution.pk }}"><button type="submit" name="action" value="retirer_parution" class="feuilles__retirer feuilles__retirer--fort" aria-label="L’annonce est enlevée de {{ parution.site }}">C’est enlevé</button></form></li>{% endfor %}</ul>
-</section>{% else %}<p class="vide">Elle n’est plus sur aucun site.</p>{% endif %}
+</section>{% elif retiree %}<p class="vide">Elle n’est plus sur aucun site.</p>{% endif %}
+{% if retiree %}{% if not mandat_fini %}<form method="post" class="depart">{% csrf_token %}
+<p class="note note--centre">Le mandat court toujours : l’annonce peut se préparer de nouveau. Le vendeur la revalide en entier.</p>
+<button type="submit" name="action" value="rouvrir" class="bouton bouton--doux bouton--large">Préparer de nouveau l’annonce</button></form>{% endif %}
 {% else %}
 <section aria-labelledby="t-prepa"><h2 id="t-prepa">{% if preparation %}Préparer{% else %}L’annonce{% endif %}</h2>
 <div class="points points--liens">
@@ -59,15 +62,18 @@
 {% else %}<p class="note note--haut">Mise en ligne à partir du {{ mise_en_ligne_le|date:"l j F"|lower }} : c’est la date donnée au vendeur.</p>{% endif %}{% endif %}
 </section>{% endif %}
 
-{% if suspendue and not a_revoir and not refus %}<form method="post" class="depart">{% csrf_token %}
-<button type="submit" name="action" value="en_ligne" class="bouton bouton--plein bouton--large">Remettre en ligne</button></form>{% endif %}
+{% if suspendue and not a_revoir and not refus %}{% if jour_venu %}<form method="post" class="depart">{% csrf_token %}
+<button type="submit" name="action" value="en_ligne" class="bouton bouton--plein bouton--large">{% if annonce.en_ligne_le %}Remettre en ligne{% else %}Mettre en ligne{% endif %}</button></form>
+{% else %}<p class="note note--haut">Mise en ligne à partir du {{ mise_en_ligne_le|date:"l j F"|lower }} : c’est la date donnée au vendeur.</p>{% endif %}{% endif %}
 
-{% if en_ligne %}<section aria-labelledby="t-depot"><h2 id="t-depot">À déposer sur les sites</h2>
+{% if en_ligne %}<section aria-labelledby="t-depot"><h2 id="t-depot">{% if a_revoir %}À reporter sur les sites{% else %}À déposer sur les sites{% endif %}</h2>
 <div class="gestes-liste">
-<button type="button" class="js-copier" data-texte="{{ titre_a_copier }}" data-fait="Titre copié">Copier le titre</button>
-<button type="button" class="js-copier" data-texte="{{ texte_a_copier }}" data-fait="Texte copié">Copier le texte et les mentions</button>
-<a href="{% url 'annonce_photos_zip' maison.pk %}">Télécharger les {{ photos }} photos</a>
+{% if a_revoir %}<button type="button" class="js-copier" data-texte="{{ mentions_a_copier }}" data-fait="Mentions copiées"><span>Copier les mentions obligatoires</span>{% include "agence/_copie.html" %}</button>
+{% else %}<button type="button" class="js-copier" data-texte="{{ titre_a_copier }}" data-fait="Titre copié"><span>Copier le titre</span>{% include "agence/_copie.html" %}</button>
+<button type="button" class="js-copier" data-texte="{{ texte_a_copier }}" data-fait="Texte copié"><span>Copier le texte et les mentions</span>{% include "agence/_copie.html" %}</button>
+<a href="{% url 'annonce_photos_zip' maison.pk %}"><span>Télécharger les {{ photos }} photos</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg></a>{% endif %}
 </div>
+{% if a_revoir %}<p class="note note--haut">Le titre, le texte et les photos se reportent après le nouvel accord du vendeur.</p>{% endif %}
 </section>
 <section aria-labelledby="t-sites"><h2 id="t-sites">Où elle est parue</h2>
 {% if parutions %}<ul class="feuilles feuilles--sobres">{% for parution in parutions %}

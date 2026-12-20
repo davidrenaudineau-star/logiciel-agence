@@ -13,7 +13,7 @@
 <p class="etiquette">{{ maison.commune }}</p>
 <h1>{{ annonce.titre|default:"Titre à écrire" }}</h1>
 <p class="vitrine__prix">{{ annonce.prix_affiche|milliers }}&nbsp;€</p>
-<p class="vitrine__frais">Frais d’agence compris : rien à ajouter, hors frais de notaire.</p>
+<p class="vitrine__frais">Honoraires à la charge du vendeur : aucuns frais d’agence à ajouter. Restent les frais de notaire.</p>
 <dl class="chiffres chiffres--ligne chiffres--egales">
 {% if maison.surface_m2 %}<div><dt>Surface</dt><dd>{{ maison.surface_m2 }} <small>m²</small></dd></div>{% endif %}
 {% if maison.nombre_pieces %}<div><dt>Pièces</dt><dd>{{ maison.nombre_pieces }}{% if maison.chambres %} <small>dont {{ maison.chambres }} ch.</small>{% endif %}</dd></div>{% endif %}
@@ -21,10 +21,11 @@
 </dl>
 <div class="vitrine__texte">{{ annonce.texte|default:"Texte à écrire."|linebreaks }}</div>
 {% if maison.classe_energie %}<div class="vitrine__dpe">
-<div><span>Énergie</span><ol class="echelle" aria-label="Classe énergie {{ maison.classe_energie }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_energie|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
-<div><span>Climat</span><ol class="echelle echelle--climat" aria-label="Classe climat {{ maison.classe_climat }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_climat|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
+<div><span><b>Énergie</b>{% if maison.dpe_consommation %}<i>{{ maison.dpe_consommation }} kWh/m²/an</i>{% endif %}</span><ol class="echelle" aria-label="Classe énergie {{ maison.classe_energie }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_energie|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
+<div><span><b>Climat (émissions de CO₂)</b>{% if maison.dpe_emissions is not None %}<i>{{ maison.dpe_emissions }} kg/m²/an</i>{% endif %}</span><ol class="echelle echelle--climat" aria-label="Classe climat {{ maison.classe_climat }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_climat|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
+{% if maison.dpe_depense_min and maison.dpe_depense_max %}<p class="vitrine__depense">Dépense d’énergie estimée : {{ maison.dpe_depense_min|milliers }} à {{ maison.dpe_depense_max|milliers }}&nbsp;€ par an.</p>{% endif %}
 </div>{% endif %}
-<p class="vitrine__suite"><b>Visites sur rendez-vous avec l’agence</b><span>Référence {{ reference }}</span></p>
+<p class="vitrine__suite"><b>Pour visiter</b><span>Contactez {{ agence_nom }} en donnant la référence {{ reference }}. Les visites se font sur rendez-vous.</span></p>
 <div class="vitrine__mentions">{% for mention in mentions %}<p>{{ mention }}</p>{% endfor %}</div>
 </article>
 {% endblock %}

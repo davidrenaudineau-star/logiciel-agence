@@ -13,9 +13,8 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if accord %}<a class="valide" href="{% url 'annonce_apercu' maison.pk %}"><img src="{% url 'annonce_photo' maison.pk 1 %}" alt="">
-<span><b>{{ annonce.titre }}</b><span>{{ annonce.prix_affiche|milliers }}&nbsp;€ · {{ photos }} photos</span><span>{{ composition|capfirst }}</span></span></a>
+<span><b>{{ annonce.titre }}</b><span>{{ annonce.prix_affiche|milliers }}&nbsp;€ · {{ photos }} photos</span><span>{{ composition|capfirst }}</span></span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>
 <p class="note note--haut">Son accord vaut pour cette version exacte. Si le texte, une photo, un chiffre ou un diagnostic change, il la revoit.</p>
-<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'annonce_apercu' maison.pk %}">Voir l’annonce qu’il a validée</a>
 {% elif mandat_fini %}<p class="note note--alerte note--bloc">Le mandat n’est plus en cours.</p>
 {% elif manques %}<p class="note note--alerte note--bloc">Avant de la lui montrer, il manque : {{ manques }}.</p>
 <a class="bouton bouton--doux bouton--large bouton--lien apres-tete" href="{% url 'annonce' maison.pk %}">Revenir aux cinq points</a>
@@ -32,7 +31,7 @@
 {% if not annonce.envoyee_au_vendeur_le %}<form method="post">{% csrf_token %}
 <button type="submit" name="action" value="envoyee" class="bouton bouton--doux bouton--attente bouton--large">C’est envoyé</button></form>{% endif %}
 </details></section>
-<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if annonce.envoyee_au_vendeur_le %}<form method="post" class="saisie" novalidate>{% csrf_token %}
 <div class="groupe">
 <p class="champ"><label for="id_comment"><span>Il a répondu « d’accord »</span><i>par quel écrit</i></label><input id="id_comment" name="comment" maxlength="120" list="ecrits" placeholder="par SMS, par courriel" value=""></p>
 <datalist id="ecrits"><option value="par SMS"><option value="par courriel"></datalist>
@@ -40,5 +39,6 @@
 <p class="note note--avant">Gardez sa réponse écrite : c’est elle qui fait foi.</p>
 <div class="actions actions--collees"><button type="submit" name="action" value="accord" class="bouton bouton--plein">Le vendeur est d’accord</button></div>
 </form>
+{% else %}<p class="note note--haut">Sa réponse se note ici une fois le message envoyé.</p>{% endif %}
 {% endif %}
 {% endblock %}
