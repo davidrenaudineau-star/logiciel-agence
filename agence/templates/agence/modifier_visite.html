@@ -15,7 +15,7 @@
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Nouveau jour, nouvelle heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ creneau }}"></p></div>
 <button type="submit" name="action" value="deplacer" class="bouton bouton--doux bouton--large bouton--second">Déplacer la visite</button>
-<p class="note">Les messages au vendeur et au visiteur seront refaits avec le nouveau moment.</p>
+<p class="note">Le vendeur donne de nouveau son accord ; les messages sont refaits avec le nouveau moment.</p>
 </form>{% endif %}
 <form method="post" class="bloc-action">{% csrf_token %}
 <h2>{% if passee %}Qui a fait défaut{% else %}Annuler{% endif %}</h2>
@@ -25,8 +25,11 @@
 <label><input type="radio" name="par" value="vendeur"><span>{% if passee %}Du vendeur{% else %}Vendeur{% endif %}</span></label>
 <label><input type="radio" name="par" value="agence"><span>{% if passee %}De l’agence{% else %}Agence{% endif %}</span></label>
 </div></fieldset>
-<div class="groupe"><p class="champ"><label for="id_motif"><span>Pourquoi</span><i>facultatif</i></label>
-<input id="id_motif" name="motif" maxlength="160" placeholder="{% if passee %}Pas venu, pas prévenu{% else %}Empêchement, a trouvé ailleurs{% endif %}"></p></div>
+<fieldset class="choix"><legend>Pourquoi</legend>
+<div class="choix__options choix__options--pile">
+{% for motif in motifs %}<label><input type="radio" name="motif" value="{{ motif }}"{% if passee and motif == "N’est pas venu" %} checked{% endif %}><span>{{ motif }}</span></label>{% endfor %}
+<label><input type="radio" name="motif" value=""{% if not passee %} checked{% endif %}><span>Sans précision</span></label>
+</div></fieldset>
 <button type="submit" name="action" value="annuler" class="bouton bouton--doux bouton--large bouton--second bouton--grave">{% if passee %}Noter que la visite n’a pas eu lieu{% else %}Annuler la visite{% endif %}</button>
 <p class="note">La visite reste dans l’historique de la maison. L’écran suivant vous donne le message pour prévenir l’autre partie.</p>
 </form>

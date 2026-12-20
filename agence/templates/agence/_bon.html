@@ -1,0 +1,9 @@
+<form method="post" class="approbation">{% csrf_token %}
+<fieldset class="choix"><legend>Sa réponse est arrivée</legend><div class="choix__options choix__options--deux">
+<label><input type="radio" name="comment" value="par SMS" checked><span>Par SMS</span></label>
+<label><input type="radio" name="comment" value="par courriel"><span>Par courriel</span></label>
+</div></fieldset>
+<div class="groupe"><p class="champ"><label for="id_reponse"><span>Sa réponse, mot pour mot</span></label>
+<input id="id_reponse" name="reponse" maxlength="200" placeholder="Lu et approuvé" autocomplete="off"></p></div>
+<button type="submit" name="action" value="bon" class="bouton {% if plein %}bouton--plein{% else %}bouton--doux{% endif %} bouton--large">Noter son approbation</button>
+<p class="note">Le texte approuvé est gardé ici avec la date. Gardez aussi sa réponse dans votre messagerie.</p></form>

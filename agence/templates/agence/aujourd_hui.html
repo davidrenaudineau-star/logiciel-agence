@@ -56,7 +56,7 @@
 
 {% if liste.visites_a_preparer or liste.retours_a_dire %}
 <section aria-labelledby="t-visites-prep">
-<h2 id="t-visites-prep">Visites : à dire</h2>
+<h2 id="t-visites-prep">Visites : à prévenir</h2>
 <ul class="liste">
 {% for ligne in liste.visites_a_preparer %}<li><a href="{% url 'visite' ligne.visite.pk %}">
 {% include "agence/_vignette.html" with maison=ligne.visite.maison %}

@@ -6,5 +6,5 @@
 {% if joindre %}<p class="note note--sms">{{ joindre }}</p>{% endif %}
 <div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>
 {% if geste %}<form method="post">{% csrf_token %}{% if cache %}<input type="hidden" name="{{ cache }}" value="{{ cache_valeur }}">{% endif %}
-<button type="submit" name="action" value="{{ geste }}" class="bouton bouton--doux bouton--attente bouton--large">{{ libelle }}</button></form>{% endif %}
+<button type="submit" name="action" value="{{ geste }}" class="bouton {% if plein %}bouton--plein{% else %}bouton--doux bouton--attente{% endif %} bouton--large">{{ libelle }}</button></form>{% endif %}
 </details>

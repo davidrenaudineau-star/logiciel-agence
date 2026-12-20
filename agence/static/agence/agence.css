@@ -700,3 +700,17 @@ button.bouton--lien{width:100%}
 .courrier__fiche{display:flex;align-items:center;min-height:44px;margin-bottom:-10px;border-top:1px solid var(--filet);color:var(--action);font:600 15px/1 var(--texte)}
 .groupe__titre{padding:12px 14px 0;font:600 14px/18px var(--texte);color:#3F4963}
 .saisie > .liste--fixe{margin-bottom:8px}
+.points--etat .point:not(.point--fait):not(.point--cours) .point__coche{width:10px;height:10px;margin:0 8px;border-color:var(--champ)}
+.points--etat .point--cours .point__coche{width:14px;height:14px;margin:0 6px}
+.approbation{margin-top:12px}
+.approbation .bouton{margin-top:12px}
+.replie--consignes{margin:0 0 4px}
+.replie--consignes form{margin-top:8px}
+.replie--dans-carte .choix{margin:8px 0 12px}
+.replie--dans-carte .bouton--texte{margin-top:4px}
+.groupe--autre .choix{margin-bottom:12px}
+.tete h1,.courrier summary b,.note,.guide{text-wrap:balance}
+.note--apres-bouton{margin:10px 0 14px}
+.approbation .groupe{margin-top:12px}
+.choix__options:not(.choix__options--pile) input:checked + span{background:var(--action-fond);border-color:var(--action);color:var(--action)}
+.replie--dans-carte summary{line-height:19px;padding:6px 0}

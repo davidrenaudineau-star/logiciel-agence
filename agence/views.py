@@ -251,8 +251,9 @@ def _quand(request, champ="quand"):
     """Lit une date et une heure saisies sur le téléphone, à l'heure de Paris."""
     from datetime import datetime
     try:
-        return timezone.make_aware(datetime.fromisoformat(request.POST.get(champ, "")))
-    except (ValueError, TypeError):
+        lu = datetime.fromisoformat(request.POST.get(champ, "")[:25])
+        return timezone.make_aware(lu) if 2000 <= lu.year <= 2100 and lu.tzinfo is None else None
+    except (ValueError, TypeError, OverflowError):
         return None
 
 
@@ -279,10 +280,13 @@ def appel_abouti(request, pk):
 
 @reserve_a_l_agence
 def retour_de_visite(request, pk):
+    _propre(request)
     visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user), pk=pk)
     erreur = ""
     if request.method == "POST":
-        if not request.POST.get("retour", "").strip():
+        if visite.vendeur_informe_le:
+            erreur = "Le vendeur a déjà reçu ce retour : il ne se réécrit plus."
+        elif not request.POST.get("retour", "").strip():
             erreur = "Notez au moins une phrase : c’est ce que lira le vendeur."
         elif visite.annulee_le or visite.creneau > timezone.now():
             erreur = "Le retour se saisit une fois la visite faite."

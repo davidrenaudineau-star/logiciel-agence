@@ -148,6 +148,7 @@ class Maison(AvecResponsable):
     gaz_ancien = models.BooleanField(null=True, blank=True)  # installation de gaz de plus de quinze ans
     assainissement_individuel = models.BooleanField(null=True, blank=True)  # fosse, pas de tout-à-l'égout
     zone_termites = models.BooleanField(null=True, blank=True)  # commune visée par un arrêté préfectoral
+    consignes_visite = models.CharField(max_length=300, blank=True)  # clés, alarme, chien, vendeur présent ou non
     piscine = models.BooleanField(null=True, blank=True)
     lotissement = models.BooleanField(null=True, blank=True)  # règlement, cahier des charges, association
     copropriete = models.BooleanField(null=True, blank=True)  # parties communes et charges : un autre dossier
@@ -605,6 +606,14 @@ class Visite(AvecResponsable):
     vendeur_informe_le = models.DateTimeField(null=True, blank=True)  # il a reçu le retour de la visite
     visiteur_remercie_le = models.DateTimeField(null=True, blank=True)  # le visiteur a reçu la suite
     suite = models.CharField(max_length=20, blank=True)  # seconde_visite, relance, sans_suite : dit au vendeur
+    vendeur_d_accord_le = models.DateTimeField(null=True, blank=True)  # il a dit oui à ce moment-là
+    report_vendeur = models.BooleanField(default=False)  # il connaît l'ancien moment, pas encore le nouveau
+    report_visiteur = models.BooleanField(default=False)
+    accompagne = models.CharField(max_length=160, blank=True)  # qui vient avec le visiteur : repris dans la reconnaissance
+    derogation = models.CharField(max_length=200, blank=True)  # seconde visite sans justificatif vu : pourquoi
+    rappel_le = models.DateTimeField(null=True, blank=True)  # le jour dit au vendeur et au visiteur pour la suite
+    bon_texte = models.TextField(blank=True)  # la reconnaissance telle qu'elle a été approuvée
+    bon_reponse = models.CharField(max_length=200, blank=True)  # la réponse du visiteur, mot pour mot
 
 
 class CompteRendu(models.Model):

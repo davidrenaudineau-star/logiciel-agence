@@ -6,7 +6,7 @@
 <a class="retour" href="{% if maison %}{% url 'acheteurs' maison.pk %}{% elif personne %}{% url 'fiche_personne' personne.pk %}{% else %}{% url 'aujourd_hui' %}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{% if maison %}Acheteurs et visites{% elif personne %}{{ personne }}{% else %}Aujourd’hui{% endif %}</a>
 <header class="tete">
 <h1>{% if rang > 1 %}Programmer une seconde visite{% else %}Programmer une visite{% endif %}</h1>
-<p class="guide">Une heure est gardée pour chaque visite. Le vendeur et le visiteur sont prévenus juste après, par un message tout prêt.</p>
+<p class="guide">Une heure est gardée pour chaque visite. Le vendeur donne d’abord son accord sur le moment ; le visiteur reçoit ensuite sa confirmation.</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif maison_refusee %}<p class="note note--alerte note--bloc">{{ maison_refusee }}</p>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
@@ -28,13 +28,20 @@
 {% for a in acheteurs %}<label><input type="radio" name="personne" value="{{ a.pk }}"><span>{{ a }}</span></label>{% endfor %}
 <label><input type="radio" name="personne" value="" checked><span>Une nouvelle personne</span></label>
 </div></fieldset>{% endif %}
-<div class="groupe"><p class="groupe__titre">{% if acheteurs %}Nouvelle personne{% else %}Qui visite{% endif %}</p>
+<div class="groupe--autre"><fieldset class="choix"><legend>{% if acheteurs %}Nouvelle personne{% else %}Qui visite{% endif %}</legend><div class="choix__options choix__options--deux">
+<label><input type="radio" name="civilite" value="Madame"{% if saisie.civilite == "Madame" %} checked{% endif %}><span>Madame</span></label>
+<label><input type="radio" name="civilite" value="Monsieur"{% if saisie.civilite == "Monsieur" %} checked{% endif %}><span>Monsieur</span></label>
+</div></fieldset>
+<div class="groupe">
 <p class="champ"><label for="id_prenom"><span>Prénom</span><i>facultatif</i></label><input id="id_prenom" name="prenom" maxlength="80" value="{{ saisie.prenom }}" autocomplete="off"></p>
 <p class="champ"><label for="id_nom"><span>Nom</span></label><input id="id_nom" name="nom" maxlength="120" value="{{ saisie.nom }}" autocomplete="off"></p>
 <p class="champ"><label for="id_telephone"><span>Téléphone</span></label><input id="id_telephone" name="telephone" type="tel" inputmode="tel" maxlength="30" value="{{ saisie.telephone }}" autocomplete="off"></p>
-</div>{% endif %}
+</div></div>{% endif %}
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Jour et heure</span></label>
-<input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}"></p></div>
+<input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}"></p>
+<p class="champ"><label for="id_accompagne"><span>Vient avec</span><i>facultatif</i></label><input id="id_accompagne" name="accompagne" maxlength="160" value="{{ accompagne|default:"" }}" placeholder="Conjoint, parent, artisan" autocomplete="off"></p></div>
+{% if outre %}<div class="groupe"><p class="champ"><label for="id_derogation"><span>Passer outre le justificatif</span><i>la raison est gardée</i></label>
+<input id="id_derogation" name="derogation" maxlength="200" value="{{ saisie.derogation }}" placeholder="Attestation promise pour lundi" autocomplete="off"></p></div>{% endif %}
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Programmer la visite</button></div>
 </form>
 {% endblock %}

@@ -1,5 +1,6 @@
 """Étape 1 du déroulé : l'arrivée d'une demande, et la liste du jour de l'agent."""
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -220,14 +221,21 @@ def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="",
     Deux textes : ce que le vendeur lira (sans le nom du visiteur), et la note de l'agent, qui reste à l'agence.
     La suite (seconde visite, à rappeler) crée le rappel.
     """
+    visite = Visite.objects.select_for_update().get(pk=visite.pk)
+    if visite.retour_saisi_le and visite.vendeur_informe_le:
+        raise ValidationError("Le vendeur a déjà reçu ce retour : il ne se réécrit plus. Ajoutez une note à la maison.")
+    visiteur = visite.visiteurs.order_by("pk").first()
+    if visite.retour_saisi_le and visiteur:  # correction avant envoi : l'ancien rappel est remplacé, pas doublé
+        Tache.objects.filter(faite_le__isnull=True, genre="appel", personne=visiteur, maison=visite.maison,
+                             demande__isnull=True, titre__startswith=f"Rappeler {visiteur}").delete()
     visite.retour = retour.strip()
     visite.note_interne = note_interne.strip()
-    visite.interet = interet
+    visite.interet = interet if interet in ("fort", "moyen", "faible") else ""
     visite.avis_prix = avis_prix if avis_prix in AVIS_PRIX else ""
     visite.retour_saisi_le = maintenant or timezone.now()
     visite.suite = suite if suite in ("seconde_visite", "relance", "offre", "sans_suite") else ""
-    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le", "suite"])
-    visiteur = visite.visiteurs.first()
+    visite.rappel_le = quand if visite.suite in ("seconde_visite", "relance", "offre") else None
+    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le", "suite", "rappel_le"])
     if visiteur and quand and suite in ("seconde_visite", "relance", "offre"):
         titre = f"Rappeler {visiteur}" + {"seconde_visite": " pour une seconde visite",
                                           "offre": " pour son offre"}.get(suite, "")
@@ -377,27 +385,6 @@ MOTS_ENTHOUSIASTES = ("coup de cœur", "coup de coeur", "très intéressé", "en
 
 
 @transaction.atomic
-def modifier_visite(visite, auteur, action, quand=None, motif="", maintenant=None, par=""):
-    """Confirmer, déplacer ou annuler une visite à venir ; tout va à l'historique de la maison."""
-    maintenant = maintenant or timezone.now()
-    if action == "confirmer":
-        visite.confirmee_le = maintenant
-        detail = "confirmée"
-    elif action == "deplacer" and quand:
-        visite.creneau, visite.confirmee_le = quand, None
-        detail = "déplacée"
-    elif action == "annuler":
-        visite.annulee_le, visite.motif_annulation = maintenant, motif.strip()[:160]
-        visite.annulee_par = par if par in QUI_ANNULE else ""
-        detail = f"annulée. {motif.strip()}".strip()
-    else:
-        return None
-    visite.save()
-    Journal.objects.create(auteur=auteur, par_ia=False, action=f"visite {detail.split('.')[0]}",
-                           objet=f"Visite {visite.pk}", detail=str(visite.maison))
-    return visite
-
-
 def statut_parlant(maison, maintenant=None):
     """En une ligne, où en est une maison : la prochaine chose à faire, sinon l'état de son mandat."""
     from .templatetags.affichage import JOURS, MOIS
