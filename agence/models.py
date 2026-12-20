@@ -700,6 +700,12 @@ class Tache(AvecResponsable):
     genre = models.CharField(max_length=20, blank=True)  # appel, rendez_vous, ou rien pour une tâche simple
     lieu = models.CharField(max_length=200, blank=True)  # où se tient le rendez-vous, s'il n'est pas à la maison du dossier
     annulee_le = models.DateTimeField(null=True, blank=True)  # un rendez-vous annulé n'est pas « fait » : il ne se rouvre pas
+    # Ce que la personne a lu en dernier. « su_pour » vide : elle connaît le moment et le lieu actuels.
+    su_pour = models.DateTimeField(null=True, blank=True)  # le moment qu'elle connaît encore, s'il a changé depuis
+    su_lieu = models.CharField(max_length=200, blank=True)
+    a_excuser = models.BooleanField(default=False)  # un changement non encore redit vient de l'agence
+    confirme_le = models.DateTimeField(null=True, blank=True)  # dernier message gardé qui redit ce moment
+    rappele_le = models.DateTimeField(null=True, blank=True)  # rappel de la veille parti
 
     @property
     def contact(self):

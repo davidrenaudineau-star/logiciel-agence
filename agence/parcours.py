@@ -244,8 +244,10 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
                                      texte=note.strip(), suite=SUITES.get(suite, ""))
     if suite == "rendez_vous" and quand:
         objet = "d’estimation " if tache.demande_id and tache.demande.objet == "estimation" else ""
+        from . import agenda  # sans dossier, le lieu est figé le jour où le rendez-vous est pris : il ne bouge plus seul
         Tache.objects.create(titre=f"Rendez-vous {objet}avec {personne}"[:200], pour_le=quand, maison=tache.maison,
-                             personne=personne, genre="rendez_vous", responsable=tache.responsable or auteur)
+                             personne=personne, genre="rendez_vous", responsable=tache.responsable or auteur,
+                             lieu="" if tache.maison_id else agenda.lieu_de(Tache(personne=personne, demande=tache.demande)))
         mandat = tache.maison.mandats.order_by("-pk").first() if tache.maison_id else None
         if mandat and mandat.etat == Mandat.Etat.DEMANDE:
             from .etats import changer_etat

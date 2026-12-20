@@ -823,12 +823,18 @@ button.bouton--lien{width:100%}
 .agenda__passes{margin-top:8px}
 .agenda__passes .jour{margin-top:12px}
 .vide--haut{margin-bottom:16px}
-.lignes--simples li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;color:var(--encre)}
+.lignes--simples li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;min-height:46px;padding-top:1px;padding-bottom:1px;color:var(--encre)}
+.lignes--simples li > b{padding:11px 0}
 .lignes--simples li span{color:var(--second);font-size:14px}
-.lignes--simples a{color:var(--action);font-weight:600}
+.lignes--simples a{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font-weight:600}
+.lignes--simples li:has(span a){flex-wrap:nowrap}
+.lignes--simples li span:has(a){flex:none}
 .lignes--simples + .saisie{margin-top:24px}
 .jour__libre{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;margin:0 0 12px;padding:2px 6px 2px 14px;border:1px dashed #DDD6C9;border-radius:14px;color:var(--second);font-size:14px;line-height:22px}
 .jour__libre b{margin-right:6px;font:500 16px/22px var(--titre);color:var(--second);white-space:nowrap}
+.jour__libre + .jour{margin-top:24px}
+.jour h2 + .jour__taches summary{display:flex;justify-content:space-between}
+.note--deja span{hyphens:manual;word-break:keep-all}
 .jour__quoi{flex:1;min-width:0}
 .jour__quoi i{display:inline-block;font-style:normal;white-space:nowrap}
 .jour__libre a{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:var(--action);font:500 24px/1 var(--texte)}

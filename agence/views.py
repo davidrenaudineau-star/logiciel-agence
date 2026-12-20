@@ -340,6 +340,7 @@ def _quand(request, champ="quand"):
 @reserve_a_l_agence
 def appel_abouti(request, pk):
     """« Joint » : ce qui s'est dit, et la suite."""
+    _propre(request)
     tache = get_object_or_404(_taches_de(request.user).filter(genre="appel", faite_le__isnull=True), pk=pk)
     erreur, avertir = "", False
     if request.method == "POST":
@@ -618,7 +619,7 @@ class NouvelleTache(forms.Form):
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
         attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"), input_formats=["%Y-%m-%dT%H:%M"])
     lieu = forms.CharField(label="Où", max_length=200, required=False, widget=forms.TextInput(
-        attrs={"placeholder": "Sinon, l’adresse du dossier", "autocomplete": "off"}))
+        attrs={"placeholder": "Sinon, l’adresse du dossier ou de la personne", "autocomplete": "off"}))
 
     def clean_quand(self):
         quand = self.cleaned_data["quand"]
@@ -670,8 +671,10 @@ def nouvelle_tache(request):
         personne = personne or formulaire.cleaned_data["avec"]
         rendez_vous = request.POST.get("genre") == "rendez_vous"
         lieu = formulaire.cleaned_data["lieu"].strip() if rendez_vous else ""
-        if lieu == agenda.lieu_propose(personne, maison):
-            lieu = ""  # le lieu du dossier se relit tout seul : on ne garde que ce qui a été écrit à la main
+        if rendez_vous and not lieu:
+            lieu = agenda.lieu_propose(personne, maison)
+        if maison and lieu == maison.lieu:
+            lieu = ""  # le lieu du dossier se relit tout seul ; sans dossier, il est figé ici et ne bouge plus seul
         pareil = {"titre": formulaire.cleaned_data["titre"], "pour_le": formulaire.cleaned_data["quand"],
                   "maison": maison, "personne": personne, "responsable": request.user,
                   "genre": "rendez_vous" if rendez_vous else ""}

@@ -33,11 +33,14 @@ def maison_de(tache):
     contact = tache.contact
     if contact is None:
         return None
-    demande = contact.demandes.filter(maison__isnull=False).select_related("maison").order_by("-recue_le").first()
-    if demande:
-        return demande.maison
+    # Sa maison à elle : celle dont elle est propriétaire, ou qu'elle a demandé à faire estimer. Jamais la maison
+    # d'un autre qu'elle a seulement demandé à visiter : son adresse ne lui est pas donnée par un message de rendez-vous.
     lien = contact.proprietes.select_related("maison").order_by("pk").first()
-    return lien.maison if lien else None
+    if lien:
+        return lien.maison
+    demande = contact.demandes.filter(maison__isnull=False, objet="estimation").select_related("maison").order_by(
+        "recue_le", "pk").first()
+    return demande.maison if demande else None
 
 
 def lieu_de(tache):
@@ -152,55 +155,58 @@ def _dit(moment):
     return f"{pieces._jour_long(timezone.localdate(moment))} à {_heure(moment)}"
 
 
-def dernier_deplacement(tache):
-    """La dernière fois que ce rendez-vous a changé de moment : (quand, de quel moment, qui l'a demandé), ou rien."""
-    if not tache.pk:
-        return None
-    trace = Journal.objects.filter(action="rendez-vous déplacé", objet=f"Tâche {tache.pk}").order_by("-quand", "-pk").first()
-    if trace is None:
-        return None
-    import re
-    du = re.search(r"du (.+?) au ", trace.detail)
-    par = "agence" if trace.detail.startswith("Par l’agence") else "client" if trace.detail.startswith("À sa demande") else ""
-    return trace.quand, du.group(1) if du else "", par
+def moment_connu(tache):
+    """Le moment que la personne a lu ou entendu en dernier : l'actuel, sauf changement pas encore redit."""
+    return tache.su_pour or tache.pour_le
 
 
-def _messages_valables(tache, titre):
-    """Les messages gardés qui redisent ce moment-là, écrits depuis le dernier déplacement et la dernière annulation."""
-    import re
-    contact = tache.contact
-    if contact is None:
-        return None
-    dit = _dit(tache.pour_le)
-    exact = re.compile(re.escape(dit) + r"(?! ?\d)")  # « à 10 h » ne vaut pas pour « à 10 h 30 »
-    depuis = tache.pour_le - timedelta(days=300)  # le jour est écrit sans l'année : un message de l'an passé ne vaut pas
-    deplace = dernier_deplacement(tache)
-    if deplace:
-        depuis = max(depuis, deplace[0])
-    annule = Echange.objects.filter(personne=contact, canal="note", suite=ANNULE).order_by("-quand").first()
-    if annule:
-        depuis = max(depuis, annule.quand)
-    for garde in Echange.objects.filter(personne=contact, canal=courriers.CANAL, texte__contains=dit, quand__gte=depuis,
-                                        suite__startswith=titre).order_by("-quand")[:5]:
-        if exact.search(garde.texte):
-            return garde.quand
-    return None
+def a_redire(tache):
+    """Vrai si le moment ou le lieu a changé depuis ce que la personne sait : il faut le lui redire."""
+    return tache.su_pour is not None
 
 
 def _confirme(tache):
-    """Le jour où ce moment a été confirmé par message à la personne, ou rien. Un déplacement remet tout à zéro."""
-    return _messages_valables(tache, "Confirmer notre rendez-vous")
+    """Le jour où le moment actuel a été écrit à la personne, ou rien. Tout changement non redit l'efface."""
+    tache.refresh_from_db()
+    return None if a_redire(tache) else tache.confirme_le
 
 
 def _rappele(tache):
-    return _messages_valables(tache, "Rappel de la veille")
+    tache.refresh_from_db()
+    veille = timezone.localdate(tache.pour_le) - timedelta(days=1)
+    if a_redire(tache) or not tache.rappele_le or timezone.localdate(tache.rappele_le) != veille:
+        return None
+    return tache.rappele_le
 
 
-def ou_en_est_le_message(tache, maintenant=None):
+@transaction.atomic
+def message_parti(personne, auteur, texte, cle, maintenant=None):
+    """Un message de rendez-vous est parti : s'il cite bien le moment actuel, la personne le connaît désormais."""
+    import re
+    maintenant = maintenant or timezone.now()
+    tache = courriers._rendez_vous(personne, auteur, maintenant)
+    if tache is None:
+        return None
+    lu = (texte or "").replace("\u00a0", " ").replace("\u202f", " ")
+    if not re.search(re.escape(_dit(tache.pour_le)) + r"(?! ?\d)", lu):  # « à 10 h » ne vaut pas pour « à 10 h 30 »
+        return None
+    tache.su_pour, tache.su_lieu, tache.a_excuser = None, "", False
+    if cle == "rendez_vous_veille":
+        tache.rappele_le = maintenant
+    else:
+        tache.confirme_le = maintenant
+    tache.save(update_fields=["su_pour", "su_lieu", "a_excuser", "confirme_le", "rappele_le"])
+    return tache
+
+
+def ou_en_est_le_message(tache, maintenant=None, utilisateur=None):
     """Ce qui a été écrit à la personne pour ce moment, et ce qu'il reste à lui écrire.
 
-    La veille, on ne propose que le rappel : il vaut confirmation. Une personne représentée ne reçoit rien en direct.
+    Un changement se redit avant tout. La veille, un rendez-vous déjà confirmé se rappelle ; sinon il se confirme.
+    Une personne représentée ne reçoit rien en direct ; on n'écrit qu'aux personnes qu'on suit, et qu'on peut joindre.
     """
+    from .models import Personne
+    from .parcours import a_lui
     maintenant = maintenant or timezone.now()
     contact = tache.contact
     if contact is None or tache.faite_le:
@@ -208,10 +214,21 @@ def ou_en_est_le_message(tache, maintenant=None):
     representant = courriers.represente_par(contact)
     if representant:
         return {"representant": representant}
-    confirme_le, rappele_le = _confirme(tache), _rappele(tache)
-    demain = timezone.localdate(tache.pour_le) == timezone.localdate(maintenant) + timedelta(days=1)
-    return {"confirme_le": confirme_le, "rappele_le": rappele_le, "a_rappeler": demain and not rappele_le,
-            "a_confirmer": not confirme_le and not rappele_le and not demain}
+    if utilisateur is not None and not a_lui(Personne.objects.filter(pk=contact.pk), utilisateur).exists():
+        return {"suivie_par": (contact.responsable.first_name or contact.responsable.get_username())
+                if contact.responsable_id else "un collègue"}
+    if not (contact.telephone or contact.courriel):
+        return {"sans_coordonnees": True}
+    redire = a_redire(tache)
+    confirme_le = None if redire else tache.confirme_le
+    veille = timezone.localdate(tache.pour_le) - timedelta(days=1)
+    rappele_le = tache.rappele_le if (not redire and tache.rappele_le
+                                      and timezone.localdate(tache.rappele_le) == veille) else None
+    demain = veille == timezone.localdate(maintenant)
+    deja = confirme_le and timezone.localdate(confirme_le) < timezone.localdate(maintenant)
+    return {"ecrire": True, "a_redire": redire, "confirme_le": confirme_le, "rappele_le": rappele_le,
+            "a_rappeler": bool(demain and deja and not rappele_le),
+            "a_confirmer": not confirme_le and not rappele_le}
 
 
 def proche(tache, maintenant=None):
@@ -234,7 +251,7 @@ def semaine(utilisateur, lundi, maintenant=None):
         for ligne in lignes:
             ligne["passe"] = ligne["fin"] < maintenant
             if ligne["genre"] == "rendez_vous" and not ligne["fait"] and not ligne["passe"] and ligne["personne"]:
-                ligne["message"] = ou_en_est_le_message(ligne["tache"], maintenant)
+                ligne["message"] = ou_en_est_le_message(ligne["tache"], maintenant, utilisateur)
             if ligne["genre"] == "visite":
                 from .vues_visites import statut
                 ligne["statut"] = statut(ligne["visite"], maintenant)
@@ -314,36 +331,42 @@ def rappel_au_plus_tard(maintenant):
 
 @transaction.atomic
 def deplacer(tache, auteur, quand, maintenant=None, par="", lieu=None):
-    """Le rendez-vous change de moment ou de lieu. Ce qui a été dit à la personne ne vaut plus : il faut le lui redire."""
+    """Le rendez-vous change de moment ou de lieu. Ce que la personne sait ne vaut plus : il faut le lui redire."""
     maintenant = maintenant or timezone.now()
     tache = Tache.objects.select_for_update().get(pk=tache.pk)
     if tache.genre != "rendez_vous" or tache.faite_le:
         raise ValidationError("Ce rendez-vous est déjà fait ou annulé : il ne se déplace plus.")
     if quand is None:
         raise ValidationError("Indiquez le jour et l’heure.")
-    if lieu is not None and lieu.strip() != lieu_de(tache):
-        tache.lieu = lieu.strip()[:200]
-        tache.save(update_fields=["lieu"])
+    su_pour, su_lieu = moment_connu(tache), (tache.su_lieu if a_redire(tache) else lieu_de(tache))
+    change = False
+    if lieu is not None and lieu.strip()[:200] != lieu_de(tache):
+        tache.lieu, change = lieu.strip()[:200], True
         Journal.objects.create(auteur=auteur, par_ia=False, action="rendez-vous : lieu changé", objet=f"Tâche {tache.pk}",
                                detail=f"{tache.titre} : {tache.lieu or 'lieu retiré'}"[:200])
-    if quand == tache.pour_le:
+    if quand != tache.pour_le:
+        if quand < maintenant:
+            raise ValidationError("Ce moment est déjà passé : choisissez-en un autre.")
+        if tache.contact is not None and par not in QUI:
+            raise ValidationError("Indiquez qui demande ce changement : le message ne dit pas la même chose.")
+        avant, tache.pour_le, change = tache.pour_le, quand, True
+        tache.a_excuser = tache.a_excuser or par == "agence"
+        Journal.objects.create(auteur=auteur, par_ia=False, action="rendez-vous déplacé", objet=f"Tâche {tache.pk}",
+                               detail=f"{QUI.get(par, 'déplacé').capitalize()} : du {_dit(avant)} au {_dit(quand)} ; "
+                                      f"{tache.titre}"[:200])
+    if not change:
         return tache
-    if quand < maintenant:
-        raise ValidationError("Ce moment est déjà passé : choisissez-en un autre.")
-    if tache.contact is not None and par not in QUI:
-        raise ValidationError("Indiquez qui demande ce changement : le message ne dit pas la même chose.")
-    avant = tache.pour_le
-    tache.pour_le = quand
-    tache.save(update_fields=["pour_le"])
-    Journal.objects.create(auteur=auteur, par_ia=False, action="rendez-vous déplacé", objet=f"Tâche {tache.pk}",
-                           detail=f"{QUI.get(par, 'déplacé').capitalize()} : du {_dit(avant)} au {_dit(quand)} ; "
-                                  f"{tache.titre}"[:200])
+    if tache.pour_le == su_pour and lieu_de(tache) == su_lieu:  # revenu à ce que la personne sait : rien à redire
+        tache.su_pour, tache.su_lieu, tache.a_excuser = None, "", False
+    else:
+        tache.su_pour, tache.su_lieu = su_pour, su_lieu
+    tache.save(update_fields=["pour_le", "lieu", "su_pour", "su_lieu", "a_excuser"])
     return tache
 
 
 @transaction.atomic
 def annuler(tache, auteur, par="", maintenant=None):
-    """Le rendez-vous n'aura pas lieu : il sort de l'agenda, et l'historique de la personne garde qui l'a annulé."""
+    """Le rendez-vous n'aura pas lieu : l'historique de la personne garde qui l'a annulé, pour le moment qu'elle connaît."""
     maintenant = maintenant or timezone.now()
     tache = Tache.objects.select_for_update().get(pk=tache.pk)
     if tache.genre != "rendez_vous" or tache.faite_le:
@@ -351,13 +374,19 @@ def annuler(tache, auteur, par="", maintenant=None):
     qui = QUI.get(par)
     if qui is None:
         raise ValidationError("Indiquez qui annule ce rendez-vous.")
+    passe = tache.pour_le < maintenant
     tache.faite_le = tache.annulee_le = maintenant
     tache.save(update_fields=["faite_le", "annulee_le"])
     contact = tache.contact
     if contact is not None:
+        # Un rendez-vous déjà passé qu'on note comme non tenu n'appelle ni excuse ni rappel promis.
         Echange.objects.create(personne=contact, maison=tache.maison, auteur=auteur, quand=maintenant, canal="note",
-                               texte=f"Rendez-vous du {_dit(tache.pour_le)} annulé {qui}.", suite=ANNULE)
-        if par == "agence":  # l'agence annule : c'est à elle de rappeler, et le rappel est porté par la liste
+                               texte=f"Rendez-vous du {_dit(moment_connu(tache))} annulé {qui}.",
+                               suite="Rendez-vous non tenu" if passe else ANNULE)
+        rappel = Tache.objects.filter(personne=contact, genre="appel", faite_le__isnull=True,
+                                      titre__endswith="pour un nouveau rendez-vous")
+        if par == "agence" and not passe and not rappel.exists():
+            # l'agence annule : c'est à elle de rappeler, et le rappel est porté par la liste (un seul par personne)
             Tache.objects.create(titre=f"Rappeler {contact} pour un nouveau rendez-vous"[:200], genre="appel",
                                  pour_le=rappel_au_plus_tard(maintenant), personne=contact, maison=tache.maison,
                                  responsable=tache.responsable or auteur)

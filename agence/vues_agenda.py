@@ -60,7 +60,9 @@ def rendez_vous(request, pk):
     tache = get_object_or_404(_taches_de(request.user).filter(genre="rendez_vous"), pk=pk)
     contact, erreur, avertir, annulation = tache.contact, "", False, False
     representant = courriers.represente_par(contact) if contact is not None else ""
-    ecrire = contact is not None and not representant and (contact.telephone or contact.courriel)
+    etat = regles.ou_en_est_le_message(tache, utilisateur=request.user)
+    a_venir = tache.pour_le >= timezone.now()
+    ecrire = bool(etat.get("ecrire")) and a_venir  # on ne prépare un message que pour une personne qu'on suit et qu'on peut joindre
     saisi = request.POST.get("quand") or timezone.localtime(tache.pour_le).strftime("%Y-%m-%dT%H:%M")
     proche = regles.proche(tache)
     if request.method == "POST" and tache.faite_le:
@@ -80,6 +82,13 @@ def rendez_vous(request, pk):
                     messages.success(request, f"Rendez-vous annulé.{appeler} Le message d’excuse est prêt, "
                                               "et son rappel est dans votre liste.")
                     return redirect(f"/agence/personnes/{contact.pk}/ecrire/?modele=rendez_vous_annule")
+                if ecrire:
+                    messages.success(request, f"Rendez-vous annulé. Le message qui le confirme à {contact} est prêt.")
+                    return redirect(f"/agence/personnes/{contact.pk}/ecrire/?modele=rendez_vous_renonce")
+                if etat.get("suivie_par"):
+                    messages.success(request, f"Rendez-vous annulé. {contact} est suivi par {etat['suivie_par']} : "
+                                              "c’est à lui de le lui écrire.")
+                    return redirect("agenda")
                 messages.success(request, "Rendez-vous annulé. Il reste dans l’historique.")
                 return redirect("fiche_personne", contact.pk) if contact is not None else redirect("agenda")
             quand = _quand(request)
@@ -106,9 +115,12 @@ def rendez_vous(request, pk):
             if representant:
                 messages.success(request, f"{quoi}. Prévenez {representant}, qui représente {contact} : "
                                           "on ne lui écrit pas en direct.")
-            elif ecrire:
+            elif ecrire and regles.a_redire(tache):
                 messages.success(request, f"{quoi}.{appeler} Le message qui le redit à {contact} est prêt.")
                 return redirect(f"/agence/personnes/{contact.pk}/ecrire/?modele=rendez_vous")
+            elif etat.get("suivie_par"):
+                messages.success(request, f"{quoi}. {contact} est suivi par {etat['suivie_par']} : "
+                                          "c’est à lui de le lui redire.")
             else:
                 messages.success(request, f"{quoi}.")
             return redirect(f"/agence/agenda/?semaine={regles.lundi_de(timezone.localdate(tache.pour_le)).isoformat()}")
@@ -121,5 +133,5 @@ def rendez_vous(request, pk):
         "par": request.POST.get("par", ""), "proche": proche and not tache.faite_le, "ecrire": ecrire,
         "ce_jour": timezone.localdate(tache.pour_le) == timezone.localdate(),
         "deja": visites.deja_prevu(request.user, sauf_rendez_vous=tache),
-        "message": regles.ou_en_est_le_message(tache),
+        "message": regles.ou_en_est_le_message(tache, utilisateur=request.user),
         "hors": regles.hors_horaires(tache.pour_le) if not tache.faite_le else ""})
