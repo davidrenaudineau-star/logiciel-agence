@@ -1,0 +1,18 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block titre %}Agenda{% endblock %}
+{% block contenu %}
+<header class="tete">
+<p class="etiquette">Semaine du {{ lundi|jour_long }} au {{ dimanche|jour_long }}</p>
+<div class="section__tete"><h1>Agenda</h1><a class="plus-discret" href="{% url 'nouvelle_tache' %}?genre=rendez_vous&amp;jour={{ pour_ajouter|date:'Y-m-d' }}&amp;retour=agenda">+ Rendez-vous</a></div>
+</header>
+<nav class="semaines" aria-label="Changer de semaine">
+<a href="{% url 'agenda' %}?semaine={{ avant|date:'Y-m-d' }}" aria-label="Semaine précédente"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg></a>
+{% if cette_semaine %}<span>Cette semaine</span>{% else %}<a class="semaines__retour" href="{% url 'agenda' %}">Revenir à cette semaine</a>{% endif %}
+<a href="{% url 'agenda' %}?semaine={{ apres|date:'Y-m-d' }}" aria-label="Semaine suivante"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>
+</nav>
+{% if not nombre %}<p class="vide vide--haut">Aucune visite ni rendez-vous cette semaine-là.</p>{% endif %}
+{% for jour in jours %}{% if not jour.replie %}{% include "agence/_jour_agenda.html" %}{% endif %}{% endfor %}
+{% if passes %}<details class="replie agenda__passes"><summary>Déjà passé cette semaine</summary>
+{% for jour in passes %}{% include "agence/_jour_agenda.html" %}{% endfor %}
+</details>{% endif %}
+{% endblock %}

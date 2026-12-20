@@ -1,0 +1,256 @@
+"""L'agenda : la semaine de l'agent, « Déjà prévu » quand on pose un rendez-vous, déplacer et annuler."""
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.urls import reverse
+from django.utils import timezone
+
+from agence import agenda, courriers
+from agence.models import Echange, Journal, Personne, Tache, Visite
+
+from . import test_ecrans
+
+
+class Agenda(test_ecrans.AcheteursEtVisites):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.titulaire)
+        self.adresse = reverse("agenda")
+
+    def _moment(self, jours=3, heure=10, minute=0):
+        """Un moment à venir, jamais un dimanche : dans « jours » jours ouvrés environ."""
+        quand = (timezone.localtime() + timedelta(days=jours)).replace(hour=heure, minute=minute, second=0, microsecond=0)
+        from agence.horaires import est_ferie
+        while quand.weekday() == 6 or est_ferie(quand.date()):
+            quand += timedelta(days=1)
+        return quand
+
+    def _rendez_vous(self, quand, titre="Rendez-vous d’estimation", responsable=None, personne=None, **plus):
+        return Tache.objects.create(titre=titre, pour_le=quand, genre="rendez_vous", personne=personne or self.personne,
+                                    responsable=responsable or self.titulaire, **plus)
+
+    def _visite_le(self, quand, nom="Jourdan", responsable=None):
+        visite = Visite.objects.create(maison=self.maison, responsable=responsable or self.titulaire, creneau=quand,
+                                       vendeur_d_accord_le=timezone.now())
+        visite.visiteurs.set([self._acheteur(nom=nom).personne])
+        return visite
+
+    def _semaine(self, quand):
+        return f"{self.adresse}?semaine={agenda.lundi_de(timezone.localdate(quand)).isoformat()}"
+
+    def test_la_semaine_montre_visites_et_rendez_vous_dans_l_ordre(self):
+        quand = self._moment(3, 10)
+        self._rendez_vous(quand.replace(hour=16), titre="Signature du mandat")
+        self._visite_le(quand)
+        Tache.objects.create(titre="Relancer le notaire", pour_le=quand.replace(hour=9), responsable=self.titulaire)
+        page = self.client.get(self._semaine(quand))
+        texte = page.content.decode()
+        self.assertContains(page, "Visite avec Marc Jourdan")
+        self.assertLess(texte.index("Visite avec Marc Jourdan"), texte.index("Signature du mandat"))
+        self.assertContains(page, "1 chose à faire ce jour-là")
+        self.assertContains(page, "Relancer le notaire")
+        self.assertContains(page, 'aria-current="page"')
+        self.assertContains(self.client.get(reverse("aujourd_hui")), reverse("agenda"))  # l'onglet est dans la barre
+        # Une adresse abîmée, ou trop lointaine, ramène à cette semaine sans planter.
+        for abime in ("n-importe-quoi", "9999-12-31", "0001-01-01", "2026-02-30"):
+            self.assertContains(self.client.get(f"{self.adresse}?semaine={abime}"), "Cette semaine")
+        self.assertContains(self.client.get(f"{self.adresse}?semaine=2027-05-03"), "jour férié")  # le 8 mai 2027
+        self.assertNotContains(self.client.get(f"{self.adresse}?semaine=2027-05-03"), "Visite avec")
+
+    def test_deux_moments_trop_proches_sont_signales_dans_l_agenda(self):
+        quand = self._moment(3, 10)
+        self._visite_le(quand)
+        self._rendez_vous(quand.replace(hour=10, minute=45), titre="Signature du mandat")
+        self._rendez_vous(quand.replace(hour=16), titre="Estimation à Rognes")
+        page = self.client.get(self._semaine(quand))
+        self.assertContains(page, "Trop près de 10 h 45 : Signature du mandat")
+        self.assertContains(page, "Trop près de 10 h : Visite avec Marc Jourdan")
+        self.assertEqual(page.content.decode().count("Trop près de"), 2)  # celui de 16 h est tranquille
+
+    def test_chacun_son_agenda(self):
+        quand = self._moment(3, 10)
+        rendez_vous = self._rendez_vous(quand, titre="Estimation du titulaire")
+        self._visite_le(quand.replace(hour=15))
+        self.client.force_login(self.nego)
+        page = self.client.get(self._semaine(quand))
+        self.assertNotContains(page, "Estimation du titulaire")
+        self.assertNotContains(page, "Visite avec")
+        self.assertEqual(self.client.get(reverse("rendez_vous", args=[rendez_vous.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("rendez_vous", args=[rendez_vous.pk]),
+                                          {"action": "annuler", "par": "agence"}).status_code, 404)
+        # Le rendez-vous d'un collègue ne gêne pas le sien : pas d'avertissement.
+        self.assertEqual(agenda.genants(self.nego, quand), [])
+        self.client.force_login(self.client_final)
+        self.assertEqual(self.client.get(self.adresse).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.adresse).status_code, 302)
+        # Le titulaire voit l'agenda de tous, avec le prénom de celui qui y va.
+        self._rendez_vous(quand.replace(hour=17), titre="Estimation de la négociatrice", responsable=self.nego)
+        self.client.force_login(self.titulaire)
+        self.assertContains(self.client.get(self._semaine(quand)), "Estimation de la négociatrice")
+
+    def test_poser_un_rendez_vous_dit_ce_qui_est_deja_prevu_et_previent(self):
+        quand = self._moment(3, 10)
+        self._visite_le(quand)
+        nouvelle = reverse("nouvelle_tache") + "?genre=rendez_vous&retour=agenda&jour=" + quand.date().isoformat()
+        page = self.client.get(nouvelle)
+        self.assertContains(page, "Déjà prévu")
+        self.assertContains(page, "Nouveau rendez-vous")
+        self.assertContains(page, quand.strftime("%Y-%m-%dT10:00"))  # le jour regardé dans l'agenda est proposé
+        saisie = {"titre": "Estimation à Rognes", "quand": quand.strftime("%Y-%m-%dT10:30"), "genre": "rendez_vous",
+                  "retour": "agenda"}
+        page = self.client.post(nouvelle, saisie)
+        self.assertContains(page, "ce rendez-vous tombe trop près")
+        self.assertContains(page, "Ajouter quand même")
+        self.assertFalse(Tache.objects.filter(titre="Estimation à Rognes").exists())
+        # « Quand même » ne vaut que pour l'heure avertie : une autre heure trop proche avertit de nouveau.
+        autre = dict(saisie, quand=quand.strftime("%Y-%m-%dT10:15"), malgre=saisie["quand"])
+        self.assertContains(self.client.post(nouvelle, autre), "ce rendez-vous tombe trop près")
+        self.assertRedirects(self.client.post(nouvelle, dict(saisie, malgre=saisie["quand"])), self._semaine(quand))
+        self.assertTrue(Tache.objects.filter(titre="Estimation à Rognes", genre="rendez_vous").exists())
+        # Une simple tâche à la même heure ne prévient pas, et un moment libre non plus.
+        self.client.post(nouvelle, {"titre": "Appeler le notaire", "quand": saisie["quand"], "genre": ""})
+        self.assertTrue(Tache.objects.filter(titre="Appeler le notaire", genre="").exists())
+        self.client.post(nouvelle, {"titre": "Signature", "quand": quand.strftime("%Y-%m-%dT16:00"), "genre": "rendez_vous"})
+        self.assertTrue(Tache.objects.filter(titre="Signature").exists())
+
+    def test_joint_previent_aussi_et_garde_la_saisie(self):
+        quand = self._moment(3, 10)
+        self._rendez_vous(quand, titre="Signature du mandat")
+        appel = Tache.objects.create(titre="Rappeler", pour_le=timezone.now(), genre="appel", personne=self.personne,
+                                     responsable=self.titulaire)
+        joint = reverse("appel_abouti", args=[appel.pk])
+        self.assertContains(self.client.get(joint), "Déjà prévu")
+        saisie = {"note": "Veut vendre avant l’été.", "suite": "rendez_vous", "quand": quand.strftime("%Y-%m-%dT11:00")}
+        page = self.client.post(joint, saisie)
+        self.assertContains(page, "« Signature du mandat » à 10 h")
+        self.assertContains(page, "Veut vendre avant l’été.")  # la note n'est pas perdue
+        self.assertContains(page, "Enregistrer quand même")
+        appel.refresh_from_db()
+        self.assertIsNone(appel.faite_le)
+        # Un rappel à la même heure n'est pas un rendez-vous : il ne prévient pas.
+        self.assertRedirects(self.client.post(joint, dict(saisie, suite="relance")), reverse("aujourd_hui"))
+
+    def test_deplacer_un_rendez_vous_et_le_redire(self):
+        quand = self._moment(3, 10)
+        rendez_vous = self._rendez_vous(quand, maison=self.maison)
+        self._visite_le(quand.replace(hour=15))
+        fiche = reverse("rendez_vous", args=[rendez_vous.pk])
+        page = self.client.get(fiche)
+        for attendu in ("Déplacer le rendez-vous", "Déjà prévu", "Confirmer par message", "Annuler ce rendez-vous"):
+            self.assertContains(page, attendu)
+        # Dans le passé, ou sans heure : refusé.
+        self.assertContains(self.client.post(fiche, {"action": "deplacer", "quand": "2020-01-06T10:00"}), "déjà passé")
+        self.assertContains(self.client.post(fiche, {"action": "deplacer", "quand": "demain"}), "Indiquez le jour")
+        # Trop près de la visite : averti, puis gardé au second appui.
+        vers = quand.replace(hour=15, minute=30).strftime("%Y-%m-%dT%H:%M")
+        page = self.client.post(fiche, {"action": "deplacer", "quand": vers})
+        self.assertContains(page, "une visite à 15 h")
+        self.assertContains(page, "Déplacer quand même")
+        ecrire = reverse("ecrire", args=[self.personne.pk]) + "?modele=rendez_vous"
+        self.assertRedirects(self.client.post(fiche, {"action": "deplacer", "quand": vers, "malgre": vers}), ecrire)
+        rendez_vous.refresh_from_db()
+        self.assertEqual(timezone.localtime(rendez_vous.pour_le).strftime("%H:%M"), "15:30")
+        self.assertTrue(Journal.objects.filter(action="rendez-vous déplacé", objet=f"Tâche {rendez_vous.pk}").exists())
+        # Le message prêt dit que le moment a changé, et laisse la personne refuser.
+        page = self.client.get(ecrire)
+        self.assertContains(page, "Notre rendez-vous change de moment")
+        self.assertContains(page, "à 15 h 30")
+        self.assertContains(page, "Si cela ne vous convient pas")
+        # Une fois le message noté comme envoyé, l'agenda le dit.
+        texte = courriers.brouillon(self.personne, self.titulaire, "rendez_vous")
+        Personne.objects.filter(pk=self.personne.pk).update(telephone="06 39 98 00 11")
+        self.personne.refresh_from_db()
+        courriers.noter_l_envoi(self.personne, self.titulaire, texte, "sms", "rendez_vous")
+        self.assertContains(self.client.get(self._semaine(quand)), "Confirmé par message")
+        self.assertNotContains(self.client.get(fiche), "pas encore confirmé par écrit")
+
+    def test_annuler_un_rendez_vous(self):
+        quand = self._moment(3, 10)
+        Personne.objects.filter(pk=self.personne.pk).update(telephone="06 39 98 00 11")
+        rendez_vous = self._rendez_vous(quand)
+        fiche = reverse("rendez_vous", args=[rendez_vous.pk])
+        self.assertContains(self.client.post(fiche, {"action": "annuler"}), "Indiquez qui annule")
+        rendez_vous.refresh_from_db()
+        self.assertIsNone(rendez_vous.faite_le)
+        # L'agence annule : la note reste, le message d'excuse est prêt, et le rappel promis est dans la liste.
+        ecrire = reverse("ecrire", args=[self.personne.pk]) + "?modele=rendez_vous_annule"
+        self.assertRedirects(self.client.post(fiche, {"action": "annuler", "par": "agence"}), ecrire)
+        self.assertTrue(Echange.objects.filter(personne=self.personne, suite="Rendez-vous annulé",
+                                               texte__endswith="par l’agence.").exists())
+        page = self.client.get(ecrire)
+        self.assertContains(page, "Je dois annuler notre rendez-vous du")
+        self.assertContains(page, "je vous prie de m’en excuser")
+        rappel = Tache.objects.get(genre="appel", personne=self.personne, faite_le__isnull=True)
+        self.assertIn("pour un nouveau rendez-vous", rappel.titre)
+        self.assertLess(rappel.pour_le, timezone.now() + timedelta(days=3))
+        self.assertNotContains(self.client.get(self._semaine(quand)), "Confirmer par message")
+        # Fait ou annulé, il ne bouge plus ; un second appui ne crée pas un second rappel.
+        self.client.post(fiche, {"action": "annuler", "par": "agence"})
+        self.client.post(fiche, {"action": "deplacer", "quand": quand.strftime("%Y-%m-%dT17:00")})
+        self.assertEqual(Tache.objects.filter(genre="appel", personne=self.personne).count(), 1)
+        with self.assertRaises(ValidationError):
+            agenda.deplacer(rendez_vous, self.titulaire, quand + timedelta(hours=2))
+        # La personne annule : pas de message d'excuse ni de rappel, seulement la trace.
+        autre = self._rendez_vous(quand.replace(hour=16), titre="Signature")
+        self.assertRedirects(self.client.post(reverse("rendez_vous", args=[autre.pk]), {"action": "annuler", "par": "client"}),
+                             reverse("fiche_personne", args=[self.personne.pk]))
+        self.assertTrue(Echange.objects.filter(suite="Rendez-vous annulé", texte__endswith="à sa demande.").exists())
+        self.assertEqual(Tache.objects.filter(genre="appel", personne=self.personne).count(), 1)
+
+    def test_un_moment_passe_un_dimanche_ou_un_jour_ferie_fait_hesiter(self):
+        nouvelle = reverse("nouvelle_tache") + "?genre=rendez_vous"
+        self.assertContains(self.client.post(nouvelle, {"titre": "Estimation", "quand": "2020-01-06T10:00",
+                                                        "genre": "rendez_vous"}), "déjà passé")
+        dimanche = self._moment(7, 10)
+        dimanche += timedelta(days=(6 - dimanche.weekday()) % 7)
+        saisie = {"titre": "Estimation du dimanche", "quand": dimanche.strftime("%Y-%m-%dT%H:%M"), "genre": "rendez_vous"}
+        page = self.client.post(nouvelle, saisie)
+        self.assertContains(page, "C’est un dimanche.")
+        self.assertFalse(Tache.objects.filter(titre="Estimation du dimanche").exists())
+        self.client.post(nouvelle, dict(saisie, malgre=saisie["quand"]))
+        self.assertTrue(Tache.objects.filter(titre="Estimation du dimanche").exists())
+        self.assertEqual(agenda.hors_horaires(timezone.make_aware(timezone.datetime(2027, 5, 8, 10, 0))), "C’est un jour férié.")
+        self.assertIn("hors des heures habituelles", agenda.hors_horaires(timezone.make_aware(timezone.datetime(2027, 5, 10, 6, 0))))
+        self.assertEqual(agenda.hors_horaires(timezone.make_aware(timezone.datetime(2027, 5, 10, 10, 0))), "")
+        # « Joint » : un rendez-vous dans le passé est refusé, la tâche reste à faire.
+        appel = Tache.objects.create(titre="Rappeler", pour_le=timezone.now(), genre="appel", personne=self.personne,
+                                     responsable=self.titulaire)
+        self.assertContains(self.client.post(reverse("appel_abouti", args=[appel.pk]),
+                                             {"suite": "rendez_vous", "quand": "2020-01-06T10:00"}), "déjà passé")
+
+    def test_confirmation_a_la_bonne_heure_et_rappel_de_la_veille(self):
+        Personne.objects.filter(pk=self.personne.pk).update(telephone="06 39 98 00 11")
+        self.personne.refresh_from_db()
+        demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        rendez_vous = self._rendez_vous(demain)
+        noms = [cle for cle, _, _ in courriers.modeles(self.personne, self.titulaire)]
+        self.assertIn("rendez_vous_veille", noms)
+        self.assertContains(self.client.get(self._semaine(demain)), "Rappel de la veille")
+        # Confirmé pour 10 h : si le rendez-vous passe à 10 h 30, la confirmation ne vaut plus.
+        courriers.noter_l_envoi(self.personne, self.titulaire, courriers.brouillon(self.personne, self.titulaire, "rendez_vous"),
+                                "sms", "rendez_vous")
+        self.assertIsNotNone(agenda._confirme(rendez_vous))
+        Tache.objects.filter(pk=rendez_vous.pk).update(pour_le=demain.replace(minute=30))
+        rendez_vous.refresh_from_db()
+        self.assertIsNone(agenda._confirme(rendez_vous))
+        # Le rappel parti, l'agenda ne le propose plus.
+        courriers.noter_l_envoi(self.personne, self.titulaire,
+                                courriers.brouillon(self.personne, self.titulaire, "rendez_vous_veille"), "sms", "rendez_vous_veille")
+        self.assertNotContains(self.client.get(self._semaine(demain)), "modele=rendez_vous_veille")
+        # Dans une semaine, pas de rappel de la veille.
+        Tache.objects.filter(pk=rendez_vous.pk).update(pour_le=demain + timedelta(days=7))
+        self.assertNotIn("rendez_vous_veille", [cle for cle, _, _ in courriers.modeles(self.personne, self.titulaire)])
+
+    def test_un_texte_abime_ne_plante_pas(self):
+        rendez_vous = self._rendez_vous(self._moment(3, 10))
+        fiche = reverse("rendez_vous", args=[rendez_vous.pk])
+        for quand in ("\x00", "2026-13-45T99:99", "x" * 5000):
+            self.assertEqual(self.client.post(fiche, {"action": "deplacer", "quand": quand}).status_code, 200)
+        self.assertEqual(self.client.post(fiche, {"action": "annuler", "par": "x" * 5000}).status_code, 200)
+
+
+# Les essais hérités des étapes précédentes tournent déjà dans leur propre fichier : ici, seulement ceux de cette étape.
+for _nom in dir(test_ecrans.AcheteursEtVisites):
+    if _nom.startswith("test_") and _nom not in vars(Agenda):
+        setattr(Agenda, _nom, None)

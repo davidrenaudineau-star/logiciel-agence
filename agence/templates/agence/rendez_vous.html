@@ -1,0 +1,38 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block titre %}Rendez-vous{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'agenda' %}?semaine={{ tache.pour_le|date:'Y-m-d' }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Agenda</a>
+<header class="tete">
+<p class="etiquette">Rendez-vous{% if tache.faite_le %} · fait ou annulé{% endif %}</p>
+<h1>{{ tache.titre }}</h1>
+</header>
+<ul class="lignes lignes--simples">
+<li><b>{{ tache.pour_le|jour_long|capfirst }} à {{ tache.pour_le|heure }}</b>{% if hors %}<span>{{ hors }}</span>{% endif %}</li>
+{% if personne %}<li><a href="{% url 'fiche_personne' personne.pk %}">{{ personne }}</a>{% if personne.telephone %}<span><a href="tel:{{ personne.telephone_normalise|default:personne.telephone }}">{{ personne.telephone }}</a></span>{% endif %}</li>{% endif %}
+{% if tache.maison %}<li><a href="{% url 'fiche_maison' tache.maison.pk %}">{{ tache.maison.lieu }}</a><span><a href="https://www.google.com/maps/search/?api=1&amp;query={{ tache.maison.lieu|urlencode }}" target="_blank" rel="noopener">Itinéraire</a></span></li>{% endif %}
+{% if personne and not tache.faite_le %}<li>{% if confirme_le %}Confirmé par message {{ confirme_le|jour_long }}{% else %}<a href="{% url 'ecrire' personne.pk %}?modele=rendez_vous">Confirmer par message</a><span>pas encore confirmé par écrit</span>{% endif %}</li>{% endif %}
+</ul>
+{% if not tache.faite_le %}
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if avertir %}<input type="hidden" name="malgre" value="{{ quand }}">{% endif %}
+<h2>Déplacer</h2>
+<div class="groupe"><p class="champ{% if erreur and not annulation %} champ--erreur{% endif %}"><label for="id_quand"><span>Nouveau jour et nouvelle heure</span></label>
+<input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}">
+{% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p></div>
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
+{% if personne %}<p class="note">Après le déplacement, le message qui redit le nouveau moment à {{ personne.prenom|default:personne }} est prêt à envoyer.</p>{% endif %}
+<div class="actions actions--collees"><button type="submit" name="action" value="deplacer" class="bouton bouton--plein">{% if avertir %}Déplacer quand même{% else %}Déplacer le rendez-vous{% endif %}</button></div>
+</form>
+<details class="replie"><summary>Annuler ce rendez-vous</summary>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<fieldset class="choix"><legend>Qui annule</legend><div class="choix__options choix__options--deux">
+<label><input type="radio" name="par" value="client"><span>{% if personne %}{{ personne.prenom|default:"La personne" }}{% else %}L’autre partie{% endif %}</span></label>
+<label><input type="radio" name="par" value="agence"><span>L’agence</span></label>
+</div></fieldset>
+<p class="note">Le rendez-vous sort de l’agenda et l’annulation reste dans l’historique. Si c’est l’agence qui annule, le message d’excuse est préparé et un rappel s’ajoute à votre liste pour proposer un autre moment.</p>
+<button type="submit" name="action" value="annuler" class="bouton bouton--doux bouton--large">Annuler le rendez-vous</button>
+</form></details>
+{% endif %}
+{% endblock %}

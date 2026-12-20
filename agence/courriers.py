@@ -5,6 +5,8 @@ l'envoi. Ce module garde le texte parti, et propose quelques messages courants �
 """
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from datetime import timedelta
+
 from django.utils import timezone
 
 from .models import Echange, Journal, Tache
@@ -72,9 +74,26 @@ def modeles(personne, utilisateur, maintenant=None):
         quand = timezone.localtime(rendez_vous.pour_le)
         heure = f"{quand.hour} h" + (f" {quand.minute:02d}" if quand.minute else "")
         lieu = f", {rendez_vous.maison.adresse}, {rendez_vous.maison.commune}" if rendez_vous.maison_id else ""
+        deplace = Journal.objects.filter(action="rendez-vous déplacé", objet=f"Tâche {rendez_vous.pk}").exists()
         liste.append(("rendez_vous", "Confirmer notre rendez-vous",
-                      f"Je vous confirme notre rendez-vous {pieces._jour_long(quand.date())} à {heure}{lieu}. "
-                      "En cas d’empêchement, un simple message suffit."))
+                      (f"Notre rendez-vous change de moment : il est maintenant prévu {pieces._jour_long(quand.date())} "
+                       f"à {heure}{lieu}. Si cela ne vous convient pas, dites-le-moi : nous en trouverons un autre."
+                       if deplace else
+                       f"Je vous confirme notre rendez-vous {pieces._jour_long(quand.date())} à {heure}{lieu}. "
+                       "En cas d’empêchement, un simple message suffit.")))
+        if quand.date() == timezone.localdate(maintenant) + timedelta(days=1):
+            liste.append(("rendez_vous_veille", "Rappel de la veille",
+                          f"Je vous rappelle notre rendez-vous de demain, {pieces._jour_long(quand.date())} à {heure}{lieu}. "
+                          "En cas d’empêchement, un simple message suffit. À demain."))
+    annule = Echange.objects.filter(personne=personne, canal="note", suite="Rendez-vous annulé", texte__endswith="par l’agence.",
+                                    quand__gte=maintenant - timedelta(days=2)).order_by("-quand").first()
+    if annule and not Echange.objects.filter(personne=personne, canal=CANAL, suite__startswith="Rendez-vous annulé",
+                                             quand__gte=annule.quand).exists():
+        du = annule.texte.split(" annulé ")[0].replace("Rendez-vous du ", "")
+        liste.append(("rendez_vous_annule", "Rendez-vous annulé",
+                      f"Je dois annuler notre rendez-vous du {du}, et je vous prie de m’en excuser. Je vous rappelle "
+                      "d’ici demain soir pour convenir d’un autre moment ; si vous préférez me proposer une date par "
+                      "écrit, répondez simplement à ce message."))
     from django.db.models import Q
     from .models import Maison
     vend = any(personne in pieces.vendeurs(maison) for maison in Maison.objects.filter(

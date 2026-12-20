@@ -1,24 +1,26 @@
-{% extends "agence/base.html" %}
+{% extends "agence/base.html" %}{% load affichage %}
 {% block titre %}Nouvelle tâche{% endblock %}
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<a class="retour" href="{% if maison %}{% url 'fiche_maison' maison.pk %}{% elif personne %}{% url 'fiche_personne' personne.pk %}{% else %}{% url 'aujourd_hui' %}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Retour</a>
+<a class="retour" href="{% if vers_l_agenda %}{% url 'agenda' %}{% elif maison %}{% url 'fiche_maison' maison.pk %}{% elif personne %}{% url 'fiche_personne' personne.pk %}{% else %}{% url 'aujourd_hui' %}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{% if vers_l_agenda %}Agenda{% else %}Retour{% endif %}</a>
 <header class="tete">
 <p class="etiquette">{% if maison %}{{ maison.lieu }}{% elif personne %}{{ personne }}{% else %}Pour moi{% endif %}</p>
-<h1>Nouvelle tâche</h1>
+<h1>{% if genre == "rendez_vous" %}Nouveau rendez-vous{% else %}Nouvelle tâche{% endif %}</h1>
 </header>
-<form method="post" class="saisie" novalidate>{% csrf_token %}
+<form method="post" class="saisie" novalidate>{% csrf_token %}{% if vers_l_agenda %}<input type="hidden" name="retour" value="agenda">{% endif %}
+{% if avertir %}<input type="hidden" name="malgre" value="{{ request.POST.quand }}">{% endif %}
 <div class="groupe">
 {% include "agence/_champ.html" with champ=formulaire.titre %}
 {% include "agence/_champ.html" with champ=formulaire.quand %}
 {% if not maison and not personne %}{% include "agence/_champ.html" with champ=formulaire.dossier %}{% endif %}
 </div>
 <fieldset class="choix"><legend>C’est</legend><div class="choix__options choix__options--deux">
-<label><input type="radio" name="genre" value=""{% if request.POST.genre != "rendez_vous" %} checked{% endif %}><span>Une tâche</span></label>
-<label><input type="radio" name="genre" value="rendez_vous"{% if request.POST.genre == "rendez_vous" %} checked{% endif %}><span>Un rendez-vous</span></label>
+<label><input type="radio" name="genre" value=""{% if genre != "rendez_vous" %} checked{% endif %}><span>Une tâche</span></label>
+<label><input type="radio" name="genre" value="rendez_vous"{% if genre == "rendez_vous" %} checked{% endif %}><span>Un rendez-vous</span></label>
 </div></fieldset>
-<p class="note note--sous-choix">Un rendez-vous à heure fixe vous est rappelé quand vous programmez une visite.</p>
-<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter</button></div>
+<p class="note note--sous-choix">Un rendez-vous à heure fixe paraît dans l’agenda, et vous est rappelé quand vous programmez une visite ou un autre rendez-vous.</p>
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">{% if avertir %}Ajouter quand même{% else %}Ajouter{% endif %}</button></div>
 </form>
 {% endblock %}

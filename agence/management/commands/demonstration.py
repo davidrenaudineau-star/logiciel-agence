@@ -320,7 +320,11 @@ class Command(BaseCommand):
         Recherche.objects.create(personne=hugo, responsable=agent, etat=Recherche.Etat.NOUVEAU, budget_max=1000000,
                                  communes="Éguilles")
         Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent, genre="rendez_vous",
-                             pour_le=matin + timedelta(days=1, hours=2))
+                             pour_le=matin + timedelta(days=1, hours=2),
+                             personne=Personne.objects.filter(nom="Fabregat").first())
+        # Pour l'agenda : un second rendez-vous dans la semaine, rattaché à une personne et à sa maison.
+        Tache.objects.create(titre="Signature du mandat avec M. et Mme Vasseur", responsable=agent, genre="rendez_vous",
+                             pour_le=matin + timedelta(days=2, hours=7), personne=paul, maison=maisons[3])
         # L'annonce de la première maison : tout le parcours, jusqu'à la mise en ligne. Photos d'ambiance.
         from pathlib import Path
         from django.core.files.base import ContentFile

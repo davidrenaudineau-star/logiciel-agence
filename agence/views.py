@@ -318,6 +318,11 @@ def nouvelle_demande(request):
     return render(request, "agence/nouvelle_demande.html", {"formulaire": formulaire, "onglet": "aujourd_hui"})
 
 
+def _visites_regles():
+    from . import visites
+    return visites
+
+
 def _quand(request, champ="quand"):
     """Lit une date et une heure saisies sur le téléphone, à l'heure de Paris."""
     from datetime import datetime
@@ -332,11 +337,19 @@ def _quand(request, champ="quand"):
 def appel_abouti(request, pk):
     """« Joint » : ce qui s'est dit, et la suite."""
     tache = get_object_or_404(_taches_de(request.user).filter(genre="appel", faite_le__isnull=True), pk=pk)
-    erreur = ""
+    erreur, avertir = "", False
     if request.method == "POST":
         suite, quand = request.POST.get("suite", "sans_suite"), _quand(request)
+        from . import agenda
+        proches = agenda.genants(tache.responsable or request.user, quand) if suite == "rendez_vous" else []
         if suite in ("rendez_vous", "relance") and not quand:
             erreur = "Indiquez le jour et l’heure."
+        elif suite == "rendez_vous" and quand < timezone.now():
+            erreur = "Ce moment est déjà passé : choisissez-en un autre."
+        elif suite == "rendez_vous" and (proches or agenda.hors_horaires(quand)) \
+                and request.POST.get("malgre") != request.POST.get("quand"):
+            # averti une fois : un second appui, à la même heure, le garde
+            erreur, avertir = agenda.avertissement(proches, agenda.hors_horaires(quand)), True
         else:
             noter_appel_abouti(tache, request.user, request.POST.get("note", ""), suite, quand)
             suites = {"rendez_vous": "Rendez-vous noté", "relance": "Rappel programmé", "sans_suite": "Appel noté"}
@@ -346,7 +359,9 @@ def appel_abouti(request, pk):
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
     return render(request, "agence/appel.html", {
         "tache": tache, "personne": tache.contact, "erreur": erreur, "onglet": "aujourd_hui",
-        "propose": demain.strftime("%Y-%m-%dT%H:%M"), "retour": request.GET.get("retour", "")})
+        "propose": request.POST.get("quand") or demain.strftime("%Y-%m-%dT%H:%M"),
+        "retour": request.POST.get("retour") or request.GET.get("retour", ""), "avertir": avertir,
+        "saisie": request.POST, "deja": _visites_regles().deja_prevu(request.user)})
 
 
 @reserve_a_l_agence
@@ -603,23 +618,48 @@ def nouvelle_tache(request):
     maison = a_lui(Maison.objects.all(), request.user).filter(pk=_entier(request.GET.get("maison"))).first()
     personne = a_lui(Personne.objects.all(), request.user).filter(pk=_entier(request.GET.get("personne"))).first()
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    from datetime import date
+    from . import agenda
+    try:  # venu de l'agenda : le jour regardé est proposé, à dix heures
+        jour = date.fromisoformat(request.GET.get("jour", "")[:10])
+        if abs((jour - timezone.localdate()).days) <= 730:
+            demain = demain.replace(year=jour.year, month=jour.month, day=jour.day, hour=10)
+    except ValueError:
+        pass
+    genre = request.POST.get("genre", request.GET.get("genre", ""))
+    vers_l_agenda = (request.POST.get("retour") or request.GET.get("retour")) == "agenda"
+    avertir = False
     formulaire = NouvelleTache(request.POST or None, initial={
         "quand": demain, "titre": request.GET.get("titre", "")[:120]})
     formulaire.fields["dossier"].queryset = a_lui(Maison.objects.all(), request.user)
     formulaire.fields["dossier"].label_from_instance = lambda m: m.lieu
-    if request.method == "POST" and formulaire.is_valid():
+    proches, hors = [], ""
+    if request.method == "POST" and formulaire.is_valid() and genre == "rendez_vous":
+        proches = agenda.genants(request.user, formulaire.cleaned_data["quand"])
+        hors = agenda.hors_horaires(formulaire.cleaned_data["quand"])
+    if request.method == "POST" and formulaire.is_valid() and genre == "rendez_vous" \
+            and formulaire.cleaned_data["quand"] < timezone.now():
+        formulaire.add_error("quand", "Ce moment est déjà passé : choisissez-en un autre.")
+    elif (proches or hors) and request.POST.get("malgre") != request.POST.get("quand"):
+        avertir = True  # averti une fois : un second appui, à la même heure, le garde
+        formulaire.add_error("quand", agenda.avertissement(proches, hors))
+    elif request.method == "POST" and formulaire.is_valid():
         maison = maison or formulaire.cleaned_data["dossier"]
         Tache.objects.create(titre=formulaire.cleaned_data["titre"], pour_le=formulaire.cleaned_data["quand"],
                              maison=maison, personne=personne, responsable=request.user,
                              genre="rendez_vous" if request.POST.get("genre") == "rendez_vous" else "")
         messages.success(request, "Rendez-vous ajouté." if request.POST.get("genre") == "rendez_vous" else "Tâche ajoutée.")
+        if vers_l_agenda:
+            lundi = agenda.lundi_de(timezone.localdate(formulaire.cleaned_data["quand"]))
+            return redirect(f"/agence/agenda/?semaine={lundi.isoformat()}")
         if maison:
             return redirect("fiche_maison", maison.pk)
         if personne:
             return redirect("fiche_personne", personne.pk)
         return redirect("aujourd_hui")
     return render(request, "agence/nouvelle_tache.html", {
-        "formulaire": formulaire, "maison": maison, "personne": personne, "onglet": "aujourd_hui"})
+        "formulaire": formulaire, "maison": maison, "personne": personne, "onglet": "aujourd_hui", "genre": genre,
+        "avertir": avertir, "vers_l_agenda": vers_l_agenda, "deja": _visites_regles().deja_prevu(request.user)})
 
 
 class FichePersonne(forms.Form):
