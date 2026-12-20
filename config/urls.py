@@ -25,6 +25,7 @@ urlpatterns = [
     path("agence/maisons/<int:pk>/pieces/", views.pieces, name="pieces"),
     path("agence/maisons/<int:pk>/pieces/questions/", views.questions_maison, name="questions_maison"),
     path("agence/maisons/<int:pk>/pieces/rapport/", views.rapport_diagnostics, name="rapport_diagnostics"),
+    path("agence/maisons/<int:pk>/pieces/dossier/<slug:pour>/", views.dossier_des_pieces, name="dossier_des_pieces"),
     path("agence/maisons/<int:pk>/pieces/<slug:cle>/", views.piece, name="piece"),
     path("agence/maisons/<int:pk>/pieces/<slug:cle>/fichier/", views.piece_fichier, name="piece_fichier"),
     path("agence/maisons/<int:pk>/pieces/<slug:cle>/fichier/<int:numero>/", views.piece_fichier, name="piece_feuille"),

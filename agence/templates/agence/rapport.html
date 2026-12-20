@@ -22,6 +22,7 @@
 {% if l.resultats %}<div class="choix diag__conclusion"><div class="choix__options choix__options--deux">
 {% for valeur, nom in l.resultats %}<label><input type="radio" name="resultat_{{ l.ligne.cle }}" value="{{ valeur }}"{% if l.choisi == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div></div>{% endif %}
 {% if l.ligne.cle == "dpe" %}<div class="diag__dpe">{% include "agence/_dpe.html" %}</div>{% endif %}
+{% if l.ligne.cle == "erp" %}<div class="diag__dpe"><div class="groupe"><p class="champ"><label for="id_fait_le_erp"><span>Refait à part le</span><i>seulement si sa date diffère</i></label><input id="id_fait_le_erp" name="fait_le_erp" class="js-date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="{{ fait_le_erp }}"></p></div></div>{% endif %}
 </fieldset>{% endfor %}
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ranger le rapport</button></div>
 </form>{% endif %}

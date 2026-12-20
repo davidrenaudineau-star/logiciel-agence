@@ -7,7 +7,7 @@
 <header class="tete">
 <p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
 <h1>Pièces et diagnostics</h1>
-<p class="guide guide--petit">{% if avant_annonce %}Pour publier l’annonce, il manque : {{ avant_annonce|join:", "|lower }}.{% elif avant_compromis %}Tout est là pour l’annonce. Avant le compromis, il manque : {{ avant_compromis|join:", "|lower }}.{% else %}Le dossier est complet.{% endif %}</p>
+<p class="guide guide--petit">{% if avant_annonce %}Pour publier l’annonce, il manque : {{ avant_annonce }}.{% elif avant_compromis %}Tout est là pour l’annonce. Avant le compromis, il manque : {{ avant_compromis }}.{% else %}Le dossier est complet.{% endif %}</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 
@@ -20,14 +20,16 @@
 <div class="points points--liens points--pieces">
 {% for l in diagnostics %}{% include "agence/_ligne_piece.html" %}{% endfor %}
 </div>
-{% if a_commander or sans_passage %}<details class="replie replie--bouton"{% if saisie.action == "commander" %} open{% endif %}><summary class="bouton bouton--doux bouton--large">{% if a_commander %}Commander les {{ a_commander|length }} diagnostic{{ a_commander|pluralize }}{% else %}Noter le jour de passage{% endif %}</summary>
+{% if a_commander and avant_commande %}<p class="note note--alerte">Avant de commander, il reste à trancher : {{ avant_commande }}. <a href="{% url 'questions_maison' maison.pk %}">Répondre aux questions</a></p>
+{% elif a_commander or commandes %}<details class="replie replie--bouton"{% if saisie.action == "commander" %} open{% endif %}><summary class="bouton bouton--doux{% if not a_commander %} bouton--attente{% endif %} bouton--large">{% if a_commander %}Commander {{ a_commander|length|pluralize:"le,les" }} {{ a_commander|length }} diagnostic{{ a_commander|pluralize }}{% elif visite_le %}Changer le jour de passage{% else %}Noter le jour de passage{% endif %}</summary>
 <form method="post" class="saisie saisie--courte">{% csrf_token %}
 <div class="groupe">
 <p class="champ"><label for="id_cabinet"><span>Cabinet</span><i>facultatif</i></label><input id="id_cabinet" name="cabinet" maxlength="80" placeholder="Nom du diagnostiqueur" value="{{ saisie.cabinet|default:cabinet }}"></p>
-<p class="champ"><label for="id_visite_le"><span>Passe chez le vendeur le</span><i>si vous le savez</i></label><input id="id_visite_le" name="visite_le" class="js-date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="{{ saisie.visite_le }}"></p>
+<p class="champ"><label for="id_visite_le"><span>Passe chez le vendeur le</span><i>si vous le savez</i></label><input id="id_visite_le" name="visite_le" class="js-date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="{{ saisie.visite_le|default:visite_le }}"></p>
+<p class="champ"><label for="id_visite_heure"><span>À</span><i>l’heure, si vous la savez</i></label><input id="id_visite_heure" name="visite_heure" maxlength="8" placeholder="9 h" value="{{ saisie.visite_heure|default:visite_heure }}"></p>
 </div>
 <button type="submit" name="action" value="commander" class="bouton bouton--plein bouton--large">{% if a_commander %}C’est commandé{% else %}Enregistrer{% endif %}</button>
-{% if a_commander %}<p class="note">Tous passent à « commandé » : {% for l in a_commander %}{{ l.ligne.nom|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+{% if a_commander %}<p class="note">Passent à « commandé » : {{ a_commander_noms }}.</p>{% endif %}
 </form></details>{% endif %}
 {% if rapport_possible %}<a class="bouton bouton--doux{% if not commandes %} bouton--attente{% endif %} bouton--large bouton--lien apres-liste" href="{% url 'rapport_diagnostics' maison.pk %}">J’ai reçu le rapport</a>{% endif %}
 </section>
@@ -40,14 +42,22 @@
 
 {% if courriers %}<section aria-labelledby="t-courriers"><h2 id="t-courriers">À écrire au vendeur</h2>
 {% for c in courriers %}<details class="courrier"{% if forloop.first %} open{% endif %}><summary><b>{{ c.titre }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<div class="lecture lecture--message"><p>{{ c.texte|linebreaksbr }}</p></div>
 <div class="ligne-deux ligne-deux--haut">
-<a class="bouton bouton--doux bouton--lien" href="sms:{{ telephone|cut:' ' }}?&amp;body={{ c.texte|urlencode }}">Par SMS</a>
-<a class="bouton bouton--doux bouton--lien" href="mailto:{{ courriels }}?subject={{ c.objet|urlencode }}&amp;body={{ c.texte|urlencode }}">Par courriel</a>
+<a class="bouton bouton--doux bouton--lien" href="sms:{{ telephones|urlencode:',+' }}?&amp;body={{ c.sms|urlencode:'' }}">Par SMS</a>
+<a class="bouton bouton--doux bouton--lien" href="mailto:{{ courriels|urlencode:',@' }}?subject={{ c.objet|urlencode:'' }}&amp;body={{ c.texte|urlencode:'' }}">Par courriel</a>
 </div>
+{% if c.sms != c.texte %}<p class="note note--sms">Par SMS, une ligne annonce le courriel : le texte complet part par courriel.</p>{% endif %}
+<div class="lecture lecture--message"><p>{{ c.texte|linebreaksbr }}</p></div>
 {% if c.geste %}<form method="post">{% csrf_token %}
 <button type="submit" name="action" value="{{ c.geste }}" class="bouton bouton--doux bouton--attente bouton--large">C’est envoyé</button>
 {% if c.note %}<p class="note">{{ c.note }}</p>{% endif %}</form>{% endif %}
 </details>{% endfor %}
+</section>{% endif %}
+
+{% if a_transmettre %}<section aria-labelledby="t-transmettre"><h2 id="t-transmettre">Transmettre le dossier</h2>
+<div class="points points--liens">
+<a class="point" href="{% url 'dossier_des_pieces' maison.pk 'notaire' %}"><span class="point__texte"><b>Pour le notaire</b><span>Toutes les pièces reçues, en un fichier à joindre</span></span><svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg></a>
+{% if pour_visiteur %}<a class="point" href="{% url 'dossier_des_pieces' maison.pk 'visiteur' %}"><span class="point__texte"><b>Pour un visiteur</b><span>DPE, audit et état des risques, à remettre dès la première visite</span></span><svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg></a>{% endif %}
+</div>
 </section>{% endif %}
 {% endblock %}

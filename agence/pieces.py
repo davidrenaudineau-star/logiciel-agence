@@ -18,7 +18,8 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.formats import date_format
 
-from .models import Feuille, Journal, Maison, Mandat, Piece, Reglage, Tache
+from . import horaires
+from .models import Feuille, Journal, Maison, Mandat, Piece, Proprietaire, Reglage, Tache
 
 TAILLE_MAXIMUM = 15 * 1024 * 1024
 FEUILLES_MAXIMUM = 30
@@ -93,8 +94,8 @@ CATALOGUE = (
     Ligne("titre", "Titre de propriété", "papiers", "compromis", "vendeur",
           "La copie complète : le notaire en a besoin pour préparer le compromis. Si le vendeur ne l’a plus, "
           "son notaire en garde une copie.",
-          "Votre titre de propriété : l’acte que le notaire vous a remis à l’achat. Si vous ne l’avez plus, "
-          "dites-le-moi, je le demande à votre notaire."),
+          "Votre titre de propriété (l’acte reçu du notaire à l’achat). Le plus simple : donnez-moi le nom de "
+          "votre notaire, je le lui demande. Si vous l’avez sous la main, une photo de chaque page convient aussi."),
     Ligne("taxe", "Dernier avis de taxe foncière", "papiers", "compromis", "vendeur",
           "Son montant est demandé par presque tous les acheteurs.",
           "Votre dernier avis de taxe foncière : reçu à l’automne, ou sur impots.gouv.fr, rubrique Documents."),
@@ -206,11 +207,24 @@ def concernee(ligne, maison):
     if cle in CONDITIONS:
         champ, attendu, motif = CONDITIONS[cle]
         reponse = getattr(maison, champ)
+        if reponse is None and cle == "termites" and zone_termites_connue(maison):
+            return True, "Zone classée (réglage de l’agence)"
         if reponse is None:
             qui = next(q for c, _, q in QUESTIONS if c == champ)
             return None, "À vérifier par l’agence" if qui == "agence" else "Question à poser au vendeur"
         return reponse is attendu, "" if reponse is attendu else motif
     return True, ""
+
+
+def zone_termites_connue(maison):
+    """Le titulaire note une fois les zones classées (débuts de codes postaux, séparés par des virgules)."""
+    zones = [z.strip() for z in (Reglage.valeur_de("zones_termites", "") or "").split(",") if z.strip()]
+    return bool(maison.code_postal) and any(maison.code_postal.startswith(z) for z in zones)
+
+
+def quand(ligne, maison):
+    """L'échéance d'une ligne. Les papiers de travaux deviennent nécessaires quand les travaux sont récents."""
+    return "compromis" if ligne.cle == "travaux" and maison.travaux_recents else ligne.quand
 
 
 def ecartable(ligne, maison):
@@ -223,7 +237,8 @@ def ecartable(ligne, maison):
 
 
 def questions_sans_reponse(maison):
-    manque = [nom for champ, nom, _ in QUESTIONS if getattr(maison, champ) is None]
+    manque = [nom for champ, nom, _ in QUESTIONS if getattr(maison, champ) is None
+              and not (champ == "zone_termites" and zone_termites_connue(maison))]
     return (["Année de construction"] if not maison.annee_construction else []) + manque
 
 
@@ -241,11 +256,12 @@ def lignes(maison, aujourd_hui=None):
         piece = pieces.get(ligne.cle)
         due, motif = concernee(ligne, maison)
         fin = piece.valable_jusqu_au if piece else None
-        if piece and piece.etat == Piece.Etat.SANS_OBJET:
+        if piece and piece.etat == Piece.Etat.SANS_OBJET and ecartable(ligne, maison):
             due, motif = False, piece.note or ""
-        if due is False:
+        recue = piece and piece.etat == Piece.Etat.RECUE  # un document rangé reste visible, même s'il n'est plus dû
+        if due is False and not recue:
             etat, detail = "sans_objet", f"Sans objet · {_minuscule(motif)}" if motif else "Sans objet"
-        elif piece and piece.etat == Piece.Etat.RECUE:
+        elif recue:
             if fin and fin < aujourd_hui:
                 etat, detail = "perimee", f"Périmé depuis le {_jour(fin)} : à refaire"
             elif fin and fin <= aujourd_hui + timedelta(days=BIENTOT):
@@ -273,11 +289,12 @@ def lignes(maison, aujourd_hui=None):
                 ligne.par, "Le vendeur l’a-t-il déjà ?" if sans_mandat else "À commander")
             if motif:
                 detail += f" · {_minuscule(motif)}"
+        echeance = quand(ligne, maison)
         # L'audit attend la lettre du DPE : tant qu'on ne la connaît pas, il ne compte pas comme un manque.
         manque = etat in ("a_demander", "demandee", "perimee", "a_preciser") and not (
             ligne.cle == "audit" and etat == "a_preciser")
         resultat.append({"ligne": ligne, "piece": piece, "etat": etat, "detail": detail, "fait": etat in ("recue", "bientot"),
-                         "manque": manque and ligne.quand != "utile", "alerte": etat in ("perimee", "bientot"),
+                         "quand": echeance, "manque": manque and echeance != "utile", "alerte": etat in ("perimee", "bientot"),
                          "cours": etat == "demandee", "ecartable": ecartable(ligne, maison)})
     return resultat
 
@@ -292,9 +309,9 @@ def _jour_long(jour):
     return texte.replace(" 1 ", " 1er ", 1)
 
 
-def manques(maison, quand):
+def manques(maison, echeance):
     """Ce qui manque encore pour cette échéance : les noms, prêts à être affichés."""
-    return [l["ligne"].nom for l in lignes(maison) if l["manque"] and l["ligne"].quand == quand]
+    return [l["ligne"].nom for l in lignes(maison) if l["manque"] and l["quand"] == echeance]
 
 
 def resume(maison):
@@ -302,10 +319,10 @@ def resume(maison):
     toutes = lignes(maison)
     if not maison.pieces.exclude(cle="").exists() and questions_sans_reponse(maison):
         return "À commencer : quelques questions sur la maison"
-    dues = [l for l in toutes if l["etat"] != "sans_objet" and l["ligne"].quand != "utile"]
+    dues = [l for l in toutes if l["etat"] != "sans_objet" and l["quand"] != "utile"]
     recues = len([l for l in dues if l["fait"]])
     perimees = len([l for l in toutes if l["etat"] == "perimee"])
-    avant = len([l for l in dues if l["manque"] and l["ligne"].quand == "annonce"])
+    avant = len([l for l in dues if l["manque"] and l["quand"] == "annonce"])
     suite = (f"{perimees} à refaire" if perimees else
              f"{avant} manque{'nt' if avant > 1 else ''} pour l’annonce" if avant else
              "prêt pour l’annonce" if recues < len(dues) else "dossier complet")
@@ -356,17 +373,20 @@ def peut_commander(maison, maintenant=None):
     return ""
 
 
-def _demander(maison, ligne, maintenant, cabinet="", visite_le=None):
+def _demander(maison, ligne, maintenant, cabinet="", visite_le=None, visite_heure=None):
     piece = _piece(maison, ligne)
     piece.etat, piece.demandee_le = Piece.Etat.DEMANDEE, timezone.localdate(maintenant)
-    piece.cabinet, piece.visite_le, piece.vendeur_prevenu_le = cabinet[:80], visite_le, None
+    piece.cabinet, piece.visite_le, piece.visite_heure = cabinet[:80], visite_le, visite_heure if visite_le else None
+    piece.vendeur_prevenu_le = None
     piece.save()
     return piece
 
 
+@transaction.atomic
 def demander(maison, cle, auteur, maintenant=None):
     """Une pièce est demandée, ou un diagnostic commandé : on garde le jour."""
     ligne = _ligne(cle)
+    _verrouiller(maison)
     etat = next(l for l in lignes(maison) if l["ligne"].cle == cle)["etat"]
     if etat in ("sans_objet", "a_preciser"):
         raise ValidationError("Cette pièce n’est pas due pour cette maison, ou une réponse manque encore.")
@@ -390,34 +410,49 @@ def attendus_du_cabinet(maison):
             and l["etat"] in ("a_demander", "demandee", "perimee", "a_preciser")]
 
 
+def questions_avant_commande(maison):
+    """Ce qu'il faut savoir avant d'appeler le cabinet, pour qu'il ne revienne pas une seconde fois."""
+    return [l["ligne"].nom for l in lignes(maison) if l["ligne"].par == "diagnostiqueur" and l["etat"] == "a_preciser"
+            and l["ligne"].cle != "audit"]
+
+
 @transaction.atomic
-def commander(maison, auteur, cabinet="", visite_le=None, maintenant=None):
-    """Tous les diagnostics dus se commandent en une fois : un cabinet, un passage."""
+def commander(maison, auteur, cabinet="", visite_le=None, visite_heure=None, maintenant=None):
+    """Tous les diagnostics dus se commandent en une fois : un cabinet, un passage. Le jour se change ensuite."""
     refus = peut_commander(maison, maintenant)
     if refus:
         raise ValidationError(refus)
-    if visite_le and visite_le < timezone.localdate(maintenant):
-        raise ValidationError("Le jour de passage est déjà passé.")
+    aujourd_hui = timezone.localdate(maintenant)
+    if visite_le and not aujourd_hui <= visite_le <= aujourd_hui + timedelta(days=366):
+        raise ValidationError("Le jour de passage n’est pas possible : il est passé, ou dans plus d’un an.")
     _verrouiller(maison)
+    en_suspens = questions_avant_commande(maison)
+    if en_suspens:
+        raise ValidationError("Avant de commander, répondez aux questions sur la maison : il reste à trancher "
+                              + ", ".join(_minuscule(nom) for nom in en_suspens) + ". Sinon le cabinet devra revenir.")
     cabinet = cabinet.replace("\x00", "").strip()[:80]
-    faits = [_demander(maison, l["ligne"], maintenant, cabinet, visite_le) for l in a_commander(maison)]
-    if not faits:
-        deja = [l["piece"] for l in lignes(maison) if l["ligne"].par == "diagnostiqueur" and l["etat"] == "demandee"]
-        if not deja or not (cabinet or visite_le):
-            raise ValidationError("Il n’y a rien de nouveau à commander.")
-        for piece in deja:  # le jour de passage arrive souvent après la commande
-            piece.cabinet, piece.visite_le, piece.vendeur_prevenu_le = cabinet or piece.cabinet, visite_le, None
-            piece.save()
-        faits = deja
+    visite_heure = visite_heure if visite_le else None
+    faits = [_demander(maison, l["ligne"], maintenant, cabinet, visite_le, visite_heure) for l in a_commander(maison)]
+    deja = [l["piece"] for l in lignes(maison) if l["ligne"].par == "diagnostiqueur" and l["etat"] == "demandee"
+            and l["piece"] not in faits]
+    if not faits and not (deja and (cabinet or visite_le)):
+        raise ValidationError("Il n’y a rien de nouveau à commander.")
+    for piece in deja:  # le jour de passage arrive souvent après la commande, et il peut changer
+        change = (piece.visite_le, piece.visite_heure) != (visite_le, visite_heure)
+        piece.cabinet, piece.visite_le, piece.visite_heure = cabinet or piece.cabinet, visite_le, visite_heure
+        if change:
+            piece.vendeur_prevenu_le = None
+        piece.save()
     Journal.objects.create(auteur=auteur, par_ia=False, action="diagnostics commandés", objet=f"Maison {maison.pk}",
-                           detail=", ".join(p.type for p in faits)[:500])
-    return faits
+                           detail=", ".join(p.type for p in faits + deja)[:500])
+    return faits + deja
 
 
 @transaction.atomic
 def demander_au_vendeur(maison, auteur, maintenant=None):
     """Le message est parti : tout ce qui manque côté vendeur passe à « demandé », et une relance se programme."""
     maintenant = maintenant or timezone.now()
+    _verrouiller(maison)
     faites = [_demander(maison, l["ligne"], maintenant) for l in lignes(maison)
               if l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "perimee")]
     if not faites:
@@ -494,9 +529,9 @@ def _effacer_apres(chemins):
         transaction.on_commit(lambda: _effacer(chemins))
 
 
-def _nombre(texte, nom, maximum):
+def _nombre(texte, nom, maximum, minimum=1):
     brut = "".join((texte or "").split()).replace("\u202f", "").replace("€", "")
-    if not (brut.isascii() and brut.isdigit() and len(brut) <= 7 and 0 < int(brut) <= maximum):
+    if not (brut.isascii() and brut.isdigit() and len(brut) <= 7 and minimum <= int(brut) <= maximum):
         raise ValidationError(f"{nom} : écrivez un nombre entier.")
     return int(brut)
 
@@ -516,14 +551,14 @@ def _lire_le_dpe(dpe, fait_le):
     if bas > haut:
         bas, haut = haut, bas
     annee = _nombre(dpe.get("annee_prix"), "Année des prix de l’énergie", timezone.localdate().year)
-    if annee < 2020:
+    if annee < 2021:
         raise ValidationError("L’année des prix de l’énergie est écrite sous la dépense estimée : 2021 ou après.")
     numero = "".join((dpe.get("numero") or "").split()).upper()
     if numero and not (numero.isascii() and numero.isalnum() and len(numero) <= 20):
         raise ValidationError("Le numéro du DPE se compose de chiffres et de lettres : 2613E0123456A.")
     return {"classe_energie": energie, "classe_climat": climat,
             "dpe_consommation": _nombre(dpe.get("consommation"), "Consommation (kWh par m² et par an)", 2000),
-            "dpe_emissions": _nombre(dpe.get("emissions"), "Émissions (kg de CO₂ par m² et par an)", 500),
+            "dpe_emissions": _nombre(dpe.get("emissions"), "Émissions (kg de CO₂ par m² et par an)", 500, 0),
             "dpe_depense_min": bas, "dpe_depense_max": haut, "dpe_annee_prix": annee, "dpe_numero": numero}
 
 
@@ -535,7 +570,7 @@ def depense_affichee(maison):
             f"(prix de l’énergie de {maison.dpe_annee_prix})")
 
 
-def _controler(ligne, piece, fait_le, resultat, note, avec_fichier, aujourd_hui, dpe):
+def _controler(ligne, piece, fait_le, resultat, note, avec_fichier, aujourd_hui, dpe, empreintes=()):
     """Tout ce qui peut faire refuser une réception, avant d'écrire quoi que ce soit."""
     cle = ligne.cle
     if ligne.groupe == "diagnostics" and not fait_le:
@@ -551,6 +586,9 @@ def _controler(ligne, piece, fait_le, resultat, note, avec_fichier, aujourd_hui,
     nouveau = bool(deja and ligne.groupe == "diagnostics" and piece.date_document and fait_le != piece.date_document)
     if nouveau and not avec_fichier:
         raise ValidationError("La date change : c’est un nouveau document. Ajoutez son fichier, il remplacera l’ancien.")
+    if nouveau and empreintes and set(empreintes) <= set(piece.feuilles.values_list("empreinte", flat=True)):
+        raise ValidationError(f"{ligne.nom} : la date change mais le fichier est le même qu’avant. Ajoutez le "
+                              "nouveau document.")
     return valeurs, nouveau
 
 
@@ -569,7 +607,7 @@ def _inscrire(maison, ligne, piece, auteur, ranges, fait_le, resultat, note, val
         piece.fichier, piece.nom_fichier = ranges[0][0], ranges[0][1]
     if piece.etat != Piece.Etat.RECUE or nouveau or not piece.recue_le:
         piece.recue_le, piece.vendeur_prevenu_le = aujourd_hui, None
-    piece.etat = Piece.Etat.RECUE
+    piece.etat, piece.visite_le, piece.visite_heure = Piece.Etat.RECUE, None, None
     piece.date_document, piece.resultat = fait_le, resultat if cle in RESULTATS else ""
     piece.note, piece.ajoutee_par = note.replace("\x00", "").strip()[:200], auteur
     piece.valable_jusqu_au = fin_de_validite(cle, fait_le, piece.resultat)
@@ -596,14 +634,14 @@ def recevoir(maison, cle, auteur, fichier=None, fait_le=None, resultat="", note=
     ligne = _ligne(cle)
     fichiers = [f for f in (fichier if isinstance(fichier, (list, tuple)) else [fichier]) if f]
     aujourd_hui = timezone.localdate(maintenant)
-    for f in fichiers:
-        _verifier(f)
+    empreintes = [_verifier(f)[1] for f in fichiers]
     ranges = []
     try:
         with transaction.atomic():
             _verrouiller(maison)
             piece = _piece(maison, ligne)
-            valeurs, nouveau = _controler(ligne, piece, fait_le, resultat, note, bool(fichiers), aujourd_hui, dpe)
+            valeurs, nouveau = _controler(ligne, piece, fait_le, resultat, note, bool(fichiers), aujourd_hui, dpe,
+                                          empreintes)
             ranges = _ranger(maison, cle, fichiers)
             piece = _inscrire(maison, ligne, piece, auteur, ranges, fait_le, resultat, note, valeurs, nouveau,
                               aujourd_hui)
@@ -615,11 +653,14 @@ def recevoir(maison, cle, auteur, fichier=None, fait_le=None, resultat="", note=
     return piece
 
 
-def recevoir_le_rapport(maison, auteur, fichiers, fait_le, contenus, dpe=None, cabinet="", maintenant=None):
+def recevoir_le_rapport(maison, auteur, fichiers, fait_le, contenus, dpe=None, cabinet="", maintenant=None,
+                        dates=None):
     """Le rapport du cabinet arrive en un seul document : il vaut pour tous les diagnostics qu'il contient.
 
     contenus : {clé du diagnostic: sa conclusion (ou "")}, pour les seuls diagnostics présents dans le rapport.
+    dates : {clé: date} pour un diagnostic du lot refait à part (l'état des risques, le plus souvent).
     """
+    dates = dates or {}
     fichiers = [f for f in (fichiers or []) if f]
     aujourd_hui = timezone.localdate(maintenant)
     attendus = {l["ligne"].cle for l in attendus_du_cabinet(maison)}
@@ -629,6 +670,7 @@ def recevoir_le_rapport(maison, auteur, fichiers, fait_le, contenus, dpe=None, c
         raise ValidationError("Ajoutez le rapport : un PDF, ou une photo par page.")
     cabinet = cabinet.replace("\x00", "").strip()
     note = f"Rapport {cabinet}"[:200] if cabinet else "Rapport du cabinet"
+    empreintes = [_verifier(f)[1] for f in fichiers]
     ranges, prets = [], []
     try:
         with transaction.atomic():
@@ -638,11 +680,12 @@ def recevoir_le_rapport(maison, auteur, fichiers, fait_le, contenus, dpe=None, c
                 if cle not in attendus:
                     raise ValidationError(f"{ligne.nom} : ce diagnostic n’est pas attendu pour cette maison.")
                 piece = _piece(maison, ligne)
-                valeurs, nouveau = _controler(ligne, piece, fait_le, resultat, note, True, aujourd_hui, dpe)
-                prets.append((ligne, piece, resultat, valeurs, nouveau))
+                jour = dates.get(cle) or fait_le
+                valeurs, nouveau = _controler(ligne, piece, jour, resultat, note, True, aujourd_hui, dpe, empreintes)
+                prets.append((ligne, piece, resultat, valeurs, nouveau, jour))
             ranges = _ranger(maison, "rapport", fichiers)
-            for ligne, piece, resultat, valeurs, nouveau in prets:
-                _inscrire(maison, ligne, piece, auteur, ranges, fait_le, resultat, note, valeurs, nouveau, aujourd_hui)
+            for ligne, piece, resultat, valeurs, nouveau, jour in prets:
+                _inscrire(maison, ligne, piece, auteur, ranges, jour, resultat, note, valeurs, nouveau, aujourd_hui)
     except Exception:
         _effacer([chemin for chemin, _, _ in ranges])
         raise
@@ -690,7 +733,7 @@ def retirer_une_feuille(maison, cle, feuille, auteur):
     _effacer_apres([chemin])
     premiere = piece.feuilles.first()
     note_de_l_agent = piece.note and not piece.note.startswith("Rapport ")
-    if premiere is None and not note_de_l_agent:
+    if premiere is None and not note_de_l_agent and piece.etat == Piece.Etat.RECUE:
         retirer(maison, cle, auteur)
         return
     piece.fichier, piece.nom_fichier = (premiere.fichier, premiere.nom) if premiere else ("", "")
@@ -699,11 +742,13 @@ def retirer_une_feuille(maison, cle, feuille, auteur):
                            detail=ligne.nom)
 
 
+@transaction.atomic
 def noter_sans_objet(maison, cle, oui, motif=""):
     """Le vendeur n'a pas ce papier, ou la commune ne demande pas ce contrôle : la ligne s'écarte, et se rétablit."""
     ligne = _ligne(cle)
-    if not ecartable(ligne, maison):
+    if oui and not ecartable(ligne, maison):
         raise ValidationError("Cette pièce ne peut pas être écartée : elle dépend des réponses sur la maison.")
+    _verrouiller(maison)
     piece = _piece(maison, ligne)
     if oui:
         if piece.pk and piece.feuilles.exists():
@@ -716,30 +761,45 @@ def noter_sans_objet(maison, cle, oui, motif=""):
 
 # Ce que le vendeur reçoit
 
-def _vendeurs(maison):
-    return [p.personne for p in maison.proprietaires.select_related("personne").order_by("pk")]
+SANS_SALUT = (Proprietaire.Titre.PROTEGE, Proprietaire.Titre.CURATELLE, Proprietaire.Titre.SOCIETE)
+
+
+def vendeurs(maison):
+    """Ceux à qui l'on écrit : les propriétaires ; avant le mandat, la personne qui a fait la demande."""
+    liens = list(maison.proprietaires.select_related("personne").order_by("pk"))
+    personnes = [lien.personne for lien in liens if lien.titre not in SANS_SALUT]
+    if not liens:
+        demande = maison.demandes.select_related("personne").order_by("pk").first()
+        personnes = [demande.personne] if demande else []
+    return personnes
 
 
 def _salut(maison):
-    vendeurs = _vendeurs(maison)
-    if len(vendeurs) == 1:
-        v = vendeurs[0]
-        if v.civilite in ("Monsieur", "Madame"):
-            return f"Bonjour {v.civilite} {v.nom},"
-        return f"Bonjour {v.prenom}," if v.prenom else "Bonjour,"
-    prenoms = [v.prenom for v in vendeurs if v.prenom]
-    if vendeurs and len(prenoms) == len(vendeurs) <= 3:
-        return "Bonjour " + ", ".join(prenoms[:-1]) + " et " + prenoms[-1] + ","
+    a_qui = vendeurs(maison)
+    civils = [f"{v.civilite} {v.nom}" for v in a_qui if v.civilite in ("Monsieur", "Madame")]
+    prenoms = [v.prenom for v in a_qui if v.prenom]
+    for noms in (civils, prenoms):
+        if a_qui and len(noms) == len(a_qui) <= 3:
+            return "Bonjour " + (", ".join(noms[:-1]) + " et " if len(noms) > 1 else "") + noms[-1] + ","
     return "Bonjour,"
 
 
-def _signature(agent):
+def _signature(agent, courte=False):
     """Le nom de la personne, puis l'agence et le numéro où la joindre."""
     nom = (agent.get_full_name() if agent else "") or ""
     agence = Reglage.valeur_de("agence_nom", "")
     telephone = (getattr(agent, "telephone", "") or "") or Reglage.valeur_de("agence_telephone", "")
     suite = " · ".join(morceau for morceau in (agence, telephone) if morceau)
+    if courte:
+        return ", ".join(morceau for morceau in (nom, agence, telephone) if morceau)
     return "\n".join(morceau for morceau in ("Bien cordialement,", nom, suite) if morceau)
+
+
+def _jour_ouvre(jour):
+    """On ne donne pas rendez-vous au client un week-end, un jour férié ou une veille de fête."""
+    while jour.weekday() >= 5 or horaires.est_ferie(jour) or (jour.month, jour.day) in ((12, 24), (12, 31)):
+        jour += timedelta(days=1)
+    return jour
 
 
 def _echeance(maison, maintenant=None):
@@ -747,20 +807,26 @@ def _echeance(maison, maintenant=None):
     demandes = [p.demandee_le for p in maison.pieces.filter(etat=Piece.Etat.DEMANDEE) if p.demandee_le
                 and PAR_CLE.get(p.cle) and PAR_CLE[p.cle].par == "vendeur"]
     aujourd_hui = timezone.localdate(maintenant)
-    return max((max(demandes) if demandes else aujourd_hui) + timedelta(days=7), aujourd_hui + timedelta(days=2))
+    return _jour_ouvre(max((max(demandes) if demandes else aujourd_hui) + timedelta(days=7),
+                           aujourd_hui + timedelta(days=2)))
+
+
+def _heure(heure):
+    return f" à {heure.hour} h" + (f" {heure.minute:02d}" if heure.minute else "") if heure else ""
 
 
 def _mot_des_diagnostics(maison, toutes, maintenant=None):
     diagnostics = [l for l in toutes if l["ligne"].par == "diagnostiqueur"]
-    a_faire = [l for l in diagnostics if l["etat"] in ("a_demander", "perimee", "a_preciser")]
+    a_faire = [l for l in diagnostics if l["etat"] in ("a_demander", "perimee", "a_preciser")
+               and not (l["ligne"].cle == "audit" and l["etat"] == "a_preciser")]
     commandes = [l["piece"] for l in diagnostics if l["etat"] == "demandee"]
     passage = next((p for p in commandes if p.visite_le), None)
     if passage:
         qui = f" ({passage.cabinet})" if passage.cabinet else ""
-        return (f"Pour les diagnostics, tout est commandé : le diagnostiqueur{qui} passe le "
-                f"{_jour_long(passage.visite_le)}. Comptez environ deux heures.")
+        return (f"Pour les diagnostics : le diagnostiqueur{qui} passe le {_jour_long(passage.visite_le)}"
+                f"{_heure(passage.visite_heure)}. Comptez environ deux heures.")
     if commandes:
-        return "Pour les diagnostics, tout est commandé : je vous confirme le jour de passage dès que je l’ai."
+        return "Pour les diagnostics : ils sont commandés, je vous propose le jour de passage dès que je l’ai."
     if not a_faire:
         return ""
     deja = ("Si vous avez déjà des diagnostics (performance énergétique, amiante, électricité…), envoyez-les-moi "
@@ -771,14 +837,19 @@ def _mot_des_diagnostics(maison, toutes, maintenant=None):
     debut = ("Pour les diagnostics obligatoires, je m’occupe de tout : je les commande et j’organise le passage du "
              "diagnostiqueur, environ deux heures chez vous.")
     if mandat.en_retractation(maintenant) and not mandat.demande_expresse_le:
-        return (f"{debut} La loi me demande d’attendre la fin de votre délai de rétractation, le "
+        return (f"{debut} J’attends pour cela la fin de votre délai de rétractation, le "
                 f"{_jour_long(mandat.dernier_jour_retractation)} ; si vous préférez gagner du temps, il suffit de me "
                 f"le demander par écrit. {deja}")
-    return f"{debut} Je vous envoie son devis et la date avant de confirmer. {deja}"
+    return f"{debut} Je vous propose le jour de passage avant de confirmer. {deja}"
 
 
 def _attendues_du_vendeur(toutes):
     return [l for l in toutes if l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "demandee", "perimee")]
+
+
+TRAVAUX_RECENTS = ("Pour vos travaux de moins de dix ans (extension, toiture, piscine) : les autorisations de la "
+                   "mairie, les factures, les attestations d’assurance des entreprises (« décennale ») et, si vous "
+                   "en aviez pris une, l’assurance dommages-ouvrage.")
 
 
 def message_au_vendeur(maison, agent=None, maintenant=None):
@@ -787,12 +858,20 @@ def message_au_vendeur(maison, agent=None, maintenant=None):
     attendues = _attendues_du_vendeur(toutes)
     if not attendues:
         return ""
-    indispensables = [l["ligne"].vendeur for l in attendues if l["ligne"].quand != "utile"]
-    utiles = [l["ligne"].vendeur for l in attendues if l["ligne"].quand == "utile"]
+    cles = {l["ligne"].cle for l in attendues}
+    indispensables, utiles = [], []
+    for l in attendues:
+        texte = l["ligne"].vendeur
+        if {"dommages", "travaux"} <= cles:  # les mêmes travaux : une seule demande
+            if l["ligne"].cle == "travaux":
+                continue
+            if l["ligne"].cle == "dommages":
+                texte = TRAVAUX_RECENTS
+        (utiles if l["quand"] == "utile" else indispensables).append(texte)
     blocs = [_salut(maison)]
     if indispensables:
-        blocs.append("Pour préparer le compromis, le notaire et les acheteurs auront besoin de quelques documents. "
-                     "Ceux qu’il me faut :\n" + "\n".join(f"• {texte}" for texte in indispensables))
+        blocs.append("Pour préparer le compromis, le notaire aura besoin de quelques documents. Ceux qu’il me faut :\n"
+                     + "\n".join(f"• {texte}" for texte in indispensables))
     if utiles:
         blocs.append(("Si vous les avez, ils rassurent les acheteurs :\n" if indispensables else
                       "Si vous les avez, ces documents rassurent les acheteurs :\n")
@@ -803,14 +882,15 @@ def message_au_vendeur(maison, agent=None, maintenant=None):
     mot = _mot_des_diagnostics(maison, toutes, maintenant)
     if mot:
         blocs.append(mot)
-    blocs.append("Vos documents ne sont vus que par l’agence, puis transmis au notaire pour le compromis.")
+    blocs.append("Vos papiers personnels (titre, avis d’impôt, livret de famille) ne sont vus que par l’agence et le "
+                 "notaire. Les justificatifs de travaux ne sont montrés aux acheteurs qu’avec votre accord.")
     blocs.append(_signature(agent))
     return "\n\n".join(blocs)
 
 
-def _a_confirmer(maison):
+def _a_confirmer(maison, par="vendeur"):
     return [p for p in maison.pieces.filter(etat=Piece.Etat.RECUE, vendeur_prevenu_le__isnull=True).order_by("pk")
-            if PAR_CLE.get(p.cle) and PAR_CLE[p.cle].par == "vendeur"]
+            if PAR_CLE.get(p.cle) and PAR_CLE[p.cle].par == par]
 
 
 def accuse_de_reception(maison, agent=None, maintenant=None):
@@ -818,12 +898,15 @@ def accuse_de_reception(maison, agent=None, maintenant=None):
     recues = _a_confirmer(maison)
     if not recues:
         return ""
-    reste = [_minuscule(l["ligne"].nom) for l in _attendues_du_vendeur(lignes(maison)) if l["ligne"].quand != "utile"]
+    toutes = lignes(maison)
+    reste = [_minuscule(l["ligne"].nom) for l in _attendues_du_vendeur(toutes) if l["quand"] != "utile"]
+    en_suspens = any(l["ligne"].par == "vendeur" and l["etat"] == "a_preciser" for l in toutes)
     blocs = [_salut(maison), "J’ai bien reçu : " + ", ".join(_minuscule(PAR_CLE[p.cle].nom) for p in recues) + ". Merci."]
     if reste:
         blocs.append("Il me manque encore : " + ", ".join(reste) + ", si possible avant le "
-                     f"{_jour_long(_echeance(maison, maintenant))}.")
-    else:
+                     f"{_jour_long(_echeance(maison, maintenant))}. Si vous n’avez pas l’un de ces documents, "
+                     "dites-le-moi simplement : je le note et je m’en occupe.")
+    elif not en_suspens:
         blocs.append("De votre côté, tout ce qu’il fallait est là : vous n’avez plus rien à chercher.")
     blocs.append(_signature(agent))
     return "\n\n".join(blocs)
@@ -843,20 +926,88 @@ def message_du_passage(maison, agent=None):
     qui = pieces[0].cabinet or "Le diagnostiqueur"
     return "\n\n".join([
         _salut(maison),
-        f"Les diagnostics de votre maison sont commandés. {qui} passera le {_jour_long(pieces[0].visite_le)} ; "
-        "comptez environ deux heures.",
+        f"Pour les diagnostics de votre maison : {qui} passera le {_jour_long(pieces[0].visite_le)}"
+        f"{_heure(pieces[0].visite_heure)} ; comptez environ deux heures.",
         "Il lui faut l’accès à toutes les pièces, aux combles, au garage, au tableau électrique et à la chaudière. "
-        "Si ce jour ne vous convient pas, dites-le-moi : je le déplace.",
-        "Je vous envoie les rapports dès que je les reçois.",
+        "Si vous n’êtes pas disponible ce jour-là, dites-le-moi : je déplace le rendez-vous ou nous trouvons une "
+        "autre solution.",
+        "Je vous écris dès que j’ai les rapports, pour vous dire ce qu’ils contiennent.",
         _signature(agent)])
 
 
+EN_CLAIR = {  # la conclusion d'un diagnostic, dite au vendeur
+    ("amiante", "absence"): "pas d’amiante repéré", ("amiante", "presence"): "de l’amiante a été repéré",
+    ("plomb", "absence"): "pas de plomb au-dessus du seuil", ("plomb", "presence"): "du plomb a été relevé",
+    ("termites", "absence"): "pas de termites", ("termites", "presence"): "des termites ont été repérés",
+    ("electricite", "absence"): "électricité sans anomalie", ("electricite", "presence"): "l’électricité présente des anomalies",
+    ("gaz", "absence"): "gaz sans anomalie", ("gaz", "presence"): "le gaz présente des anomalies",
+}
+
+
+def message_des_rapports(maison, agent=None):
+    """Les rapports sont arrivés : le vendeur sait ce qu'ils disent, sans jargon, et qu'on l'appelle s'il y a un point."""
+    pieces = _a_confirmer(maison, "diagnostiqueur")
+    if not pieces:
+        return ""
+    points = []
+    for piece in pieces:
+        if piece.cle == "dpe" and maison.classe_energie:
+            points.append(f"performance énergétique : classe {maison.classe_energie}")
+        elif (piece.cle, piece.resultat) in EN_CLAIR:
+            points.append(EN_CLAIR[(piece.cle, piece.resultat)])
+    blocs = [_salut(maison), "J’ai reçu les rapports des diagnostics de votre maison"
+             + (" : " + ", ".join(points) + "." if points else ".") + " Je vous les envoie par courriel."]
+    if any(piece.resultat == "presence" for piece in pieces):
+        blocs.append("Les points relevés n’empêchent pas la vente : ils sont portés à la connaissance des acheteurs. "
+                     "Je vous appelle pour vous les expliquer.")
+    blocs.append(_signature(agent))
+    return "\n\n".join(blocs)
+
+
+def version_courte(maison, objet, agent=None):
+    """Pour un SMS : une ligne qui renvoie au courriel, plutôt que dix messages à la suite."""
+    return f"{_salut(maison)} je vous envoie par courriel {objet}. {_signature(agent, courte=True)}".strip()
+
+
 def noter_le_vendeur_prevenu(maison, quoi, maintenant=None):
-    """L'accusé de réception ou l'annonce du passage est parti : on ne le repropose plus."""
-    pieces = _a_confirmer(maison) if quoi == "accuse" else _passages_a_annoncer(maison)
+    """L'accusé de réception, l'annonce du passage ou des rapports est parti : on ne le repropose plus."""
+    pieces = {"accuse": lambda: _a_confirmer(maison), "passage": lambda: _passages_a_annoncer(maison),
+              "rapports": lambda: _a_confirmer(maison, "diagnostiqueur")}[quoi]()
     if not pieces:
         raise ValidationError("Il n’y a rien de nouveau à confirmer au vendeur.")
     Piece.objects.filter(pk__in=[p.pk for p in pieces]).update(vendeur_prevenu_le=timezone.localdate(maintenant))
+
+
+# Ce que l'agence transmet
+
+POUR = {"notaire": None, "visiteur": ("dpe", "audit", "erp")}
+
+
+def dossier_a_transmettre(maison, pour="notaire"):
+    """Toutes les pièces reçues en un seul fichier à joindre : pour le notaire, ou les trois documents du visiteur."""
+    import io
+    import zipfile
+    voulues = POUR[pour]
+    tampon, vus, rang = io.BytesIO(), {}, 0
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as archive:
+        for l in lignes(maison):
+            piece = l["piece"]
+            if not l["fait"] or not piece or (voulues and l["ligne"].cle not in voulues):
+                continue
+            for feuille in piece.feuilles.all():
+                if feuille.fichier in vus:  # un rapport commun n'est joint qu'une fois
+                    continue
+                rang += 1
+                partage = Feuille.objects.filter(fichier=feuille.fichier, piece__maison=maison).count() > 1
+                nom = "Rapport des diagnostics" if partage else l["ligne"].nom
+                extension = feuille.fichier.rsplit(".", 1)[-1].lower()
+                vus[feuille.fichier] = f"{rang:02d} {nom}.{extension}".replace("/", "-")
+                try:
+                    with default_storage.open(feuille.fichier, "rb") as contenu:
+                        archive.writestr(vus[feuille.fichier], contenu.read())
+                except FileNotFoundError:
+                    continue
+    return tampon.getvalue() if rang else b""
 
 
 def ouvrir(piece, numero=1):

@@ -167,7 +167,8 @@ class Command(BaseCommand):
         for cle in ("titre", "etat_civil"):
             pieces.recevoir(maisons[0], cle, agent, fichier=_faux_pdf(cle), note="Copie remise par le vendeur",
                             maintenant=maintenant - timedelta(days=1))
-        pieces.commander(maisons[0], agent, "Cabinet de démonstration", jour + timedelta(days=8),
+        from datetime import time
+        pieces.commander(maisons[0], agent, "Cabinet de démonstration", jour + timedelta(days=8), time(9, 30),
                          maintenant - timedelta(days=4))
         pieces.noter_sans_objet(maisons[0], "plans", True, "Le vendeur n’en a plus")
         pieces.noter_sans_objet(maisons[0], "raccordement", True, "La commune ne le demande pas")

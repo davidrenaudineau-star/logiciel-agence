@@ -1197,7 +1197,7 @@ class PiecesEtDiagnostics(Base):
         # Mandat pas signé : on ne propose pas de commander, on demande ce que le vendeur a déjà.
         self.assertContains(reponse, "Le vendeur l’a-t-il déjà ?")
         self.assertNotContains(reponse, "À commander")
-        self.assertContains(reponse, "Pour publier l’annonce, il manque : performance énergétique (dpe), état des risques.")
+        self.assertContains(reponse, "Pour publier l’annonce, il manque : performance énergétique (DPE), état des risques.")
         self.assertContains(self._repondre(annee="87"), "quatre chiffres")
         self._repondre(annee="2004", zone_termites="")
         vus = self._etats()
@@ -1349,30 +1349,52 @@ class PiecesEtDiagnostics(Base):
         self.assertContains(self.client.post(self._piece("dpe"), {"action": "demander"}), "n’est pas signé")
         mandat = self._signer(jours=3)
         self.assertContains(commander(), "Délai de rétractation")
-        self.assertIn("La loi me demande d’attendre la fin de votre délai de rétractation",
+        self.assertIn("J’attends pour cela la fin de votre délai de rétractation",
                       pieces.message_au_vendeur(self.maison, self.titulaire))
         mandat.demande_expresse_le = timezone.now()
         mandat.save()
         self.assertContains(self.client.get(self.liste), "Commander les 5 diagnostics")
         self.assertContains(commander(visite_le="hier"), "pas lisible")
-        self.assertContains(commander(visite_le="01/01/2020"), "déjà passé")
+        self.assertContains(commander(visite_le="01/01/2020"), "n’est pas possible")
+        self.assertContains(commander(visite_le="31/12/9999"), "n’est pas possible")
+        self.assertContains(commander(visite_heure="tôt"), "pas lisible")
+        # Une question en suspens (les termites) : on ne commande pas, le cabinet devrait revenir.
+        self._repondre(zone_termites="")
+        self.assertContains(self.client.get(self.liste), "Avant de commander, il reste à trancher : termites.")
+        self.assertContains(commander(), "répondez aux questions")
+        from agence.models import Reglage
+        Reglage.objects.create(cle="zones_termites", valeur="13, 84")
+        self.maison.code_postal = "13510"
+        self.maison.save()
+        self.assertEqual(self._etats()["termites"], "a_demander")
+        self.assertContains(self.client.get(self.liste), "Zone classée (réglage de l’agence)".lower())
         commander(cabinet="Cabinet Mistral")
         etats = self._etats()
         self.assertEqual([etats[cle] for cle in ("dpe", "erp", "amiante", "electricite", "termites", "audit", "gaz")],
                          ["demandee"] * 5 + ["a_preciser", "sans_objet"])
         self.assertContains(self.client.get(self.liste), "Noter le jour de passage")
         self.assertEqual(pieces.message_du_passage(self.maison), "")
+        self.assertIn("ils sont commandés, je vous propose le jour de passage",
+                      pieces.message_au_vendeur(self.maison, self.titulaire))
         # Le jour de passage arrive après : il s'ajoute, et le vendeur est prévenu par écrit, une seule fois.
         passage = timezone.localdate() + timedelta(days=6)
-        commander(cabinet="Cabinet Mistral", visite_le=passage.strftime("%d%m%Y"))
+        commander(cabinet="Cabinet Mistral", visite_le=passage.strftime("%d%m%Y"), visite_heure="9h30")
         self.assertEqual(Piece.objects.filter(visite_le=passage, cabinet="Cabinet Mistral").count(), 5)
         message = pieces.message_du_passage(self.maison, self.titulaire)
-        self.assertIn("Cabinet Mistral passera le", message)
-        self.assertIn("tableau électrique", message)
+        # Ce que le vendeur doit savoir : qui, quel jour, à quelle heure, combien de temps, quoi ouvrir, et s'il ne peut pas.
+        for attendu in ("Cabinet Mistral passera le", " à 9 h 30", "environ deux heures", "tableau électrique",
+                        "Si vous n’êtes pas disponible ce jour-là", "je déplace le rendez-vous"):
+            self.assertIn(attendu, message)
+        for interdit in ("devis", "DPE", "ERP"):
+            self.assertNotIn(interdit, message)
         self.assertContains(self.client.get(self.liste), "Passage du diagnostiqueur")
         self.client.post(self.liste, {"action": "passage"})
         self.assertNotContains(self.client.get(self.liste), "Passage du diagnostiqueur")
         self.assertContains(commander(), "rien de nouveau")
+        # Le jour change : il se corrige, et le vendeur est prévenu de nouveau.
+        self.assertContains(self.client.get(self.liste), "Changer le jour de passage")
+        commander(cabinet="Cabinet Mistral", visite_le=(passage + timedelta(days=2)).strftime("%d/%m/%Y"), visite_heure="14")
+        self.assertIn(" à 14 h ;", pieces.message_du_passage(self.maison, self.titulaire))
         # Une pièce qui n'est pas due ne se « commande » pas.
         self.assertContains(self.client.post(self._piece("gaz"), {"action": "demander"}), "n’est pas due")
 
@@ -1403,6 +1425,31 @@ class PiecesEtDiagnostics(Base):
         # Un seul fichier dans le stockage, montré par les cinq lignes.
         self.assertEqual((len(self._ranges()), Feuille.objects.count(), self.maison.classe_energie), (1, 5, "C"))
         self.assertContains(self.client.get(self.liste), "Tout est là pour l’annonce.")
+        # Le vendeur apprend ce que disent les rapports, en clair, et qu'on l'appelle pour le point relevé.
+        from agence import pieces
+        message = pieces.message_des_rapports(self.maison, self.titulaire)
+        for attendu in ("J’ai reçu les rapports", "performance énergétique : classe C", "pas d’amiante repéré",
+                        "l’électricité présente des anomalies", "n’empêchent pas la vente", "Je vous appelle"):
+            self.assertIn(attendu, message)
+        self.assertContains(self.client.get(self.liste), "Rapports des diagnostics")
+        self.client.post(self.liste, {"action": "rapports"})
+        self.assertEqual(pieces.message_des_rapports(self.maison), "")
+        # Le dossier se transmet en un fichier : le rapport commun n'y figure qu'une fois.
+        import io
+        import zipfile
+        self.client.post(self._piece("titre"), {"action": "recevoir", "fichier": self._fichier(self.JPEG, "titre.jpg")})
+        lire = lambda pour: zipfile.ZipFile(io.BytesIO(self.client.get(
+            reverse("dossier_des_pieces", args=[self.maison.pk, pour])).content)).namelist()
+        self.assertEqual(lire("notaire"), ["01 Rapport des diagnostics.pdf", "02 Titre de propriété.jpg"])
+        self.assertEqual(lire("visiteur"), ["01 Rapport des diagnostics.pdf"])
+        self.assertEqual(self.client.get(reverse("dossier_des_pieces", args=[self.maison.pk, "tout"])).status_code, 404)
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.get(reverse("dossier_des_pieces", args=[self.maison.pk, "notaire"])).status_code, 404)
+        self.client.force_login(self.client_final)
+        self.assertEqual(self.client.get(reverse("dossier_des_pieces", args=[self.maison.pk, "notaire"])).status_code, 403)
+        self.client.force_login(self.titulaire)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self._piece("titre"), {"action": "retirer"})
         # Retirer une ligne ne casse pas les autres : le fichier reste tant qu'une pièce le montre.
         with self.captureOnCommitCallbacks(execute=True):
             self.client.post(self._piece("termites"), {"action": "retirer"})
@@ -1432,37 +1479,63 @@ class PiecesEtDiagnostics(Base):
         message = pieces.message_au_vendeur(self.maison, self.titulaire)
         self.assertTrue(message.startswith("Bonjour Madame Durand,"))
         # Pourquoi, où trouver chaque papier, pour quand, comment, et que faire s'il manque.
-        for attendu in ("le notaire et les acheteurs auront besoin", "impots.gouv.fr", "je le demande à votre notaire",
+        for attendu in ("le notaire aura besoin", "impots.gouv.fr", "donnez-moi le nom de votre notaire, je le lui demande",
                         "Si vous les avez, ils rassurent les acheteurs", "en réponse à ce message", "si possible avant le ",
                         "Si un document vous manque", "Je vous confirme chaque réception",
-                        "Vos documents ne sont vus que par l’agence", "Agence d’essai · 04 42 00 00 00"):
+                        "ne sont vus que par l’agence et le notaire", "qu’avec votre accord",
+                        "Agence d’essai · 04 42 00 00 00"):
             self.assertIn(attendu, message)
+        # Rien qui engage sans décision : ni prix, ni devis, ni « la loi ».
+        for interdit in ("devis", "€", "La loi", "gratuit", "offert"):
+            self.assertNotIn(interdit, message)
+        # Les mêmes travaux ne sont demandés qu'une fois.
+        self.assertEqual(message.count("Pour vos travaux"), 1)
+        # L'échéance ne tombe ni un week-end, ni un jour férié, ni une veille de fête.
+        from datetime import date
+        from agence.pieces import _jour_ouvre
+        self.assertEqual([_jour_ouvre(date(2026, 12, j)).isoformat() for j in (24, 26, 31)],
+                         ["2026-12-28", "2026-12-28", "2027-01-04"])
+        # Par SMS, une ligne annonce le courriel ; sans adresse, le texte entier part par SMS.
+        self.assertNotContains(self.client.get(self.liste), "je vous envoie par courriel la liste")
+        self.personne.courriel = "anne@exemple.fr"
+        self.personne.save()
+        page = self.client.get(self.liste)
+        self.assertContains(page, "Bonjour%20Madame%20Durand%2C%20je%20vous%20envoie%20par%20courriel%20la%20liste")
+        self.assertLess(len(pieces.version_courte(self.maison, "la liste des documents à réunir pour le notaire", self.titulaire)), 300)
+        self.assertContains(page, "mailto:anne@exemple.fr?subject=")
         # Ses mots à lui : aucun sigle du métier, et rien de ce que l'agence fait elle-même.
         for jargon in ("DPE", "ERP", "SPANC", "assainissement", "raccordement", "termites", "Carrez", "diagnostic technique"):
             self.assertNotIn(jargon, message)
         # L'indispensable avant l'utile ; chaque papier une seule fois.
         self.assertLess(message.index("titre de propriété"), message.index("Les plans de la maison"))
+        self.assertLess(message.index("Pour vos travaux de moins de dix ans"), message.index("Si vous les avez"))
         self.assertEqual(message.count("taxe foncière"), 1)
         # Mandat non signé : on ne parle pas de commander, on demande ce qu'il a déjà.
         self.assertIn("Si vous avez déjà des diagnostics", message)
         self.assertNotIn("je les commande", message)
         reponse = self.client.get(self.liste)
-        self.assertContains(reponse, "Message pour le vendeur")
+        self.assertContains(reponse, "Documents à réunir")
         self.assertContains(self.client.post(self._piece("titre"), {"action": "sans_objet"}), "ne peut pas être écartée")
-        self.client.post(self._piece("travaux"), {"action": "sans_objet", "note": "Aucuns travaux"})
-        self.assertNotIn("autorisations de la mairie", pieces.message_au_vendeur(self.maison))
+        self.assertNotIn("Les plans de la maison", pieces.message_au_vendeur(self.maison) if not self.client.post(
+            self._piece("plans"), {"action": "sans_objet", "note": "Perdus"}) else pieces.message_au_vendeur(self.maison))
         self.client.post(self.liste, {"action": "demander_au_vendeur"})
         relance = Tache.objects.get(maison=self.maison, titre="Relancer Anne Durand pour les pièces")
         self.assertEqual((relance.pour_le.date() - timezone.localdate()).days, 7)
         self.assertContains(self.client.post(self.liste, {"action": "demander_au_vendeur"}), "rien de nouveau")
-        self.assertContains(self.client.get(self.liste), "Rappel pour le vendeur")
+        self.assertContains(self.client.get(self.liste), "Rappel des documents")
         # Il envoie deux papiers : on lui confirme ce qui est arrivé, on ne lui redemande que le reste.
         self.assertEqual(pieces.accuse_de_reception(self.maison), "")
         for cle in ("titre", "taxe"):
             self.client.post(self._piece(cle), {"action": "recevoir", "fichier": self._fichier(self.PDF + cle.encode())})
         accuse = pieces.accuse_de_reception(self.maison, self.titulaire)
         self.assertIn("J’ai bien reçu : titre de propriété, dernier avis de taxe foncière. Merci.", accuse)
-        self.assertIn("Il me manque encore : livret de famille, contrat de mariage, assurances des travaux récents", accuse)
+        self.assertIn("Il me manque encore : livret de famille, contrat de mariage, assurances des travaux récents, "
+                      "permis et factures de travaux, si possible avant le ", accuse)
+        self.assertIn("Si vous n’avez pas l’un de ces documents, dites-le-moi simplement", accuse)
+        for texte in (accuse, pieces.version_courte(self.maison, "x", self.titulaire)):
+            self.assertIn("Agence d’essai", texte)
+            for jargon in ("DPE", "ERP", "SPANC", "Carrez"):
+                self.assertNotIn(jargon, texte)
         rappel = pieces.message_au_vendeur(self.maison, self.titulaire)
         self.assertNotIn("titre de propriété", rappel)
         self.assertNotIn("taxe foncière", rappel)
@@ -1479,3 +1552,77 @@ class PiecesEtDiagnostics(Base):
         self.assertIn("vous n’avez plus rien à chercher", pieces.accuse_de_reception(self.maison))
         self.assertEqual(pieces.message_au_vendeur(self.maison), "")
         self.assertEqual(self.client.get(self._piece("inconnue")).status_code, 404)
+
+    def test_deux_vendeurs_avant_le_mandat_et_personne_protegee(self):
+        from agence import pieces
+        from agence.models import Personne, Proprietaire
+        # Avant le mandat, personne n'est encore inscrit comme propriétaire : on écrit à qui a fait la demande.
+        self.assertTrue(pieces.message_au_vendeur(self.maison).startswith("Bonjour Anne,"))
+        self.assertContains(self.client.get(self.liste), "sms:0639980001?")
+        leo = Personne.objects.create(prenom="Léo", nom="Durand", telephone="06 39 98 00 02", responsable=self.titulaire)
+        Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre="epoux")
+        Proprietaire.objects.create(maison=self.maison, personne=leo, titre="epoux")
+        self.assertTrue(pieces.message_au_vendeur(self.maison).startswith("Bonjour Anne et Léo,"))
+        # Le SMS part aux deux.
+        self.assertContains(self.client.get(self.liste), "sms:0639980001,0639980002?")
+        self.personne.civilite, leo.civilite = "Madame", "Monsieur"
+        self.personne.save()
+        leo.save()
+        self.assertTrue(pieces.message_au_vendeur(self.maison).startswith("Bonjour Madame Durand et Monsieur Durand,"))
+        # Un majeur protégé n'est pas salué par son prénom : on écrit à ceux qui décident.
+        Proprietaire.objects.filter(personne=leo).update(titre="protege")
+        self.assertTrue(pieces.message_au_vendeur(self.maison).startswith("Bonjour Madame Durand,"))
+
+    def test_les_etats_restent_coherents_quand_les_reponses_changent(self):
+        from agence import pieces
+        from agence.models import Piece
+        jour = lambda age: (timezone.localdate() - timedelta(days=age)).strftime("%d/%m/%Y")
+        # Amiante écarté pour une maison de 1998, puis l'année est corrigée : la ligne redevient due.
+        self._repondre(annee="1998")
+        self.client.post(self._piece("amiante"), {"action": "sans_objet", "note": "Permis de 1998"})
+        self.assertEqual(self._etats()["amiante"], "sans_objet")
+        self._repondre(annee="1975")
+        self.assertEqual(self._etats()["amiante"], "a_demander")
+        self.assertIn("Amiante", pieces.manques(self.maison, "compromis"))
+        self.assertEqual(self.client.post(self._piece("amiante"), {"action": "avec_objet"}).status_code, 302)
+        # Électricité reçue, puis la réponse passe à « non » : le document reste visible et retirable.
+        electricite = self._piece("electricite")
+        self.client.post(electricite, {"action": "recevoir", "fait_le": jour(10), "resultat": "absence",
+                                       "fichier": self._fichier()})
+        self._repondre(annee="1975", electricite_ancienne="non")
+        self.assertEqual(self._etats()["electricite"], "recue")
+        self.assertContains(self.client.get(electricite), "Retirer cette pièce")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(electricite, {"action": "retirer"})
+        self.assertEqual((self._etats()["electricite"], self._ranges()), ("sans_objet", []))
+        # Un état des risques périmé, recommandé avec un jour de passage : retirer l'ancien fichier garde la commande.
+        self._signer()
+        self._repondre(annee="1975")
+        erp = self._piece("erp")
+        self.client.post(erp, {"action": "recevoir", "fait_le": jour(300), "fichier": self._fichier(nom="ancien.pdf")})
+        passage = timezone.localdate() + timedelta(days=5)
+        self.client.post(self.liste, {"action": "commander", "visite_le": passage.strftime("%d/%m/%Y")})
+        piece = Piece.objects.get(cle="erp")
+        self.assertEqual((piece.etat, piece.visite_le), ("demandee", passage))
+        self.client.post(erp, {"action": "retirer_feuille", "feuille": piece.feuilles.get().pk})
+        piece.refresh_from_db()
+        self.assertEqual((piece.etat, piece.visite_le, piece.feuilles.count()), ("demandee", passage, 0))
+        # Renvoyer le même fichier avec une date récente ne renouvelle pas un diagnostic.
+        self.client.post(self._piece("termites"), {"action": "recevoir", "fait_le": jour(300), "resultat": "absence",
+                                                  "fichier": self._fichier(nom="termites.pdf")})
+        self.assertContains(self.client.post(self._piece("termites"), {
+            "action": "recevoir", "fait_le": jour(3), "resultat": "absence", "fichier": self._fichier(nom="termites.pdf")}),
+            "le fichier est le même")
+        self.assertEqual(self._etats()["termites"], "perimee")
+        # L'accusé ne dit pas « plus rien à chercher » tant qu'une question au vendeur reste ouverte.
+        self._repondre(annee="1975", lotissement="")
+        self.client.post(self.liste, {"action": "demander_au_vendeur"})
+        for l in pieces.lignes(self.maison):
+            if l["ligne"].par == "vendeur" and l["etat"] == "demandee":
+                self.client.post(self._piece(l["ligne"].cle), {"action": "recevoir", "note": "Vue sur papier"})
+        self.assertNotIn("plus rien à chercher", pieces.accuse_de_reception(self.maison))
+        # Le rapport peut porter un état des risques refait à part, à sa propre date.
+        self.client.post(self.rapport, {"fait_le": jour(400), "fait_le_erp": jour(20), "dans_erp": "1", "dans_amiante": "1",
+                                        "resultat_amiante": "absence", "fichier": self._fichier(self.PDF + b" lot")})
+        self.assertEqual((Piece.objects.get(cle="erp").date_document, Piece.objects.get(cle="amiante").date_document),
+                         (timezone.localdate() - timedelta(days=20), timezone.localdate() - timedelta(days=400)))

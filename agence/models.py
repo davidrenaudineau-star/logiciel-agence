@@ -425,6 +425,7 @@ class Piece(models.Model):
     deposee_par = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.SET_NULL)
     cabinet = models.CharField(max_length=80, blank=True)  # le diagnostiqueur à qui c'est commandé
     visite_le = models.DateField(null=True, blank=True)  # le jour où il passe chez le vendeur
+    visite_heure = models.TimeField(null=True, blank=True)
     vendeur_prevenu_le = models.DateField(null=True, blank=True)  # accusé de réception, ou date de passage annoncée
 
     class Meta:

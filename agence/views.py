@@ -914,10 +914,13 @@ def pieces(request, pk):
                 visite = _jour(brut)
                 if brut and not visite:
                     raise ValidationError("Le jour de passage n’est pas lisible : écrivez-le en chiffres, 05/01/2027.")
-                faits = dossier.commander(maison, request.user, request.POST.get("cabinet", ""), visite)
+                heure = _heure(request.POST.get("visite_heure"))
+                if request.POST.get("visite_heure", "").strip() and not heure:
+                    raise ValidationError("L’heure de passage n’est pas lisible : écrivez 9 h ou 14 h 30.")
+                faits = dossier.commander(maison, request.user, request.POST.get("cabinet", ""), visite, heure)
                 messages.success(request, f"{len(faits)} diagnostic{'s' if len(faits) > 1 else ''} noté"
                                           f"{'s' if len(faits) > 1 else ''} « commandé{'s' if len(faits) > 1 else ''} ».")
-            elif action in ("accuse", "passage"):
+            elif action in ("accuse", "passage", "rapports"):
                 dossier.noter_le_vendeur_prevenu(maison, action)
             else:
                 raise ValidationError("Ce geste n’existe pas.")
@@ -926,41 +929,82 @@ def pieces(request, pk):
         else:
             return redirect("pieces", maison.pk)
     toutes = dossier.lignes(maison)
-    vendeurs = [p.personne for p in maison.proprietaires.select_related("personne").order_by("pk")]
+    vendeurs = dossier.vendeurs(maison)
+    courriels = ",".join(v.courriel for v in vendeurs if v.courriel)
     diagnostics = [l for l in toutes if l["ligne"].groupe == "diagnostics"]
     papiers = [l for l in toutes if l["ligne"].groupe == "papiers"]
-    attente = lambda groupe: len([l for l in groupe if l["etat"] in ("a_demander", "demandee", "perimee", "a_preciser")
-                                  and not (l["ligne"].cle == "audit" and l["etat"] == "a_preciser")])
-    courriers = []
-    accuse = dossier.accuse_de_reception(maison, request.user)
-    if accuse:
-        courriers.append({"cle": "accuse", "titre": "Accusé de réception", "texte": accuse, "geste": "accuse",
-                          "objet": "Vos documents sont bien arrivés", "note": ""})
-    passage = dossier.message_du_passage(maison, request.user)
-    if passage:
-        courriers.append({"cle": "passage", "titre": "Passage du diagnostiqueur", "texte": passage, "geste": "passage",
-                          "objet": "Passage du diagnostiqueur", "note": ""})
-    demande = dossier.message_au_vendeur(maison, request.user)
+    attente = lambda groupe: len([l for l in groupe if l["manque"]])
     a_demander = any(l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "perimee") for l in toutes)
-    if demande:
-        courriers.append({"cle": "demande", "titre": "Message pour le vendeur" if a_demander else "Rappel pour le vendeur",
-                          "texte": demande, "geste": "demander_au_vendeur" if a_demander else "",
-                          "objet": "Documents pour la vente de votre maison",
-                          "note": "Les pièces passent à « demandé », et une relance s’ajoute à votre liste dans une "
-                                  "semaine." if a_demander else ""})
+    # Un long message part par courriel ; le SMS dit seulement qu'il arrive.
+    prevus = (
+        ("accuse", "Accusé de réception", dossier.accuse_de_reception(maison, request.user), "accuse",
+         "Vos documents sont bien arrivés", "", ""),
+        ("rapports", "Rapports des diagnostics", dossier.message_des_rapports(maison, request.user), "rapports",
+         "Les diagnostics de votre maison", "", "les rapports des diagnostics de votre maison"),
+        ("passage", "Passage du diagnostiqueur", dossier.message_du_passage(maison, request.user), "passage",
+         "Passage du diagnostiqueur", "", ""),
+        ("demande", "Documents à réunir" if a_demander else "Rappel des documents",
+         dossier.message_au_vendeur(maison, request.user), "demander_au_vendeur" if a_demander else "",
+         "Documents pour la vente de votre maison",
+         "Les pièces passent à « demandé », et une relance s’ajoute à votre liste dans une semaine." if a_demander else "",
+         "la liste des documents à réunir pour le notaire"))
+    courriers = [{"cle": cle, "titre": titre, "texte": texte, "geste": geste, "objet": objet, "note": note,
+                  "sms": dossier.version_courte(maison, court, request.user) if court and courriels else texte}
+                 for cle, titre, texte, geste, objet, note, court in prevus if texte]
     refus = dossier.peut_commander(maison)
     commandes = [l["piece"] for l in diagnostics if l["etat"] == "demandee" and l["ligne"].par == "diagnostiqueur"]
+    passage = next((p for p in commandes if p.visite_le), None)
+    phrase = lambda noms: ", ".join(nom[0].lower() + nom[1:] for nom in noms)
     return render(request, "agence/pieces.html", {
         "onglet": "dossiers", "maison": maison, "erreur": erreur, "diagnostics": diagnostics, "papiers": papiers,
         "attente_diagnostics": attente(diagnostics), "attente_papiers": attente(papiers),
-        "avant_annonce": dossier.manques(maison, "annonce"), "avant_compromis": dossier.manques(maison, "compromis"),
+        "avant_annonce": phrase(dossier.manques(maison, "annonce")),
+        "avant_compromis": phrase(dossier.manques(maison, "compromis")),
         "questions": dossier.questions_sans_reponse(maison), "refus_commande": refus,
         "a_commander": [] if refus else dossier.a_commander(maison), "commandes": commandes,
-        "sans_passage": bool(commandes) and not any(p.visite_le for p in commandes),
+        "a_commander_noms": "" if refus else phrase(l["ligne"].nom for l in dossier.a_commander(maison)),
+        "avant_commande": phrase(dossier.questions_avant_commande(maison)),
         "cabinet": next((p.cabinet for p in commandes if p.cabinet), ""),
+        "visite_le": passage.visite_le.strftime("%d/%m/%Y") if passage else "",
+        "visite_heure": passage.visite_heure.strftime("%H h %M").replace(" h 00", " h").lstrip("0")
+        if passage and passage.visite_heure else "",
         "rapport_possible": bool(dossier.attendus_du_cabinet(maison)), "saisie": request.POST if erreur else {},
-        "courriers": courriers, "telephone": next((v.telephone for v in vendeurs if v.telephone), ""),
-        "courriels": ",".join(v.courriel for v in vendeurs if v.courriel)})
+        "a_transmettre": any(l["fait"] and l["piece"].fichier for l in toutes),
+        "pour_visiteur": any(l["fait"] and l["piece"].fichier and l["ligne"].cle in ("dpe", "audit", "erp") for l in toutes),
+        "courriers": courriers, "telephones": ",".join(v.telephone.replace(" ", "") for v in vendeurs if v.telephone),
+        "courriels": courriels})
+
+
+@reserve_a_l_agence
+def dossier_des_pieces(request, pk, pour):
+    """Toutes les pièces reçues en un fichier à joindre : pour le notaire, ou pour un visiteur."""
+    from django.http import HttpResponse
+    from . import pieces as dossier
+    from .models import Journal
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    if pour not in dossier.POUR:
+        raise Http404
+    contenu = dossier.dossier_a_transmettre(maison, pour)
+    if not contenu:
+        raise Http404
+    Journal.objects.create(auteur=request.user, par_ia=False, action="dossier téléchargé", objet=f"Maison {maison.pk}",
+                           detail="Pour le notaire" if pour == "notaire" else "Pour un visiteur")
+    reponse = HttpResponse(contenu, content_type="application/zip")
+    nom = "dossier-notaire" if pour == "notaire" else "diagnostics-visiteur"
+    reponse["Content-Disposition"] = f'attachment; filename="{nom}-maison-{maison.pk}.zip"'
+    reponse["X-Content-Type-Options"] = "nosniff"
+    reponse["Cache-Control"] = "private, no-store"
+    return reponse
+
+
+def _heure(texte):
+    """« 9 », « 9h », « 9 h 30 », « 09:30 » : une heure de rendez-vous, ou rien."""
+    import re
+    from datetime import time
+    trouve = re.fullmatch(r"\s*(\d{1,2})\s*(?:[hH:]\s*(\d{2})?)?\s*", (texte or "")[:10])
+    if not trouve or int(trouve[1]) > 23 or int(trouve[2] or 0) > 59:
+        return None
+    return time(int(trouve[1]), int(trouve[2] or 0))
 
 
 def _saisie_dpe(request):
@@ -991,8 +1035,12 @@ def rapport_diagnostics(request, pk):
                 raise ValidationError("Indiquez la date du rapport, en chiffres : 14/03/2025.")
             contenus = {l["ligne"].cle: request.POST.get(f"resultat_{l['ligne'].cle}", "") for l in attendus
                         if request.POST.get(f"dans_{l['ligne'].cle}")}
+            autre = request.POST.get("fait_le_erp", "").strip()
+            if autre and not _jour(autre):
+                raise ValidationError("La date de l’état des risques n’est pas lisible : 14/03/2025.")
             noms = dossier.recevoir_le_rapport(maison, request.user, request.FILES.getlist("fichier"), fait_le, contenus,
-                                               _saisie_dpe(request), request.POST.get("cabinet", ""))
+                                               _saisie_dpe(request), request.POST.get("cabinet", ""),
+                                               dates={"erp": _jour(autre)} if autre else None)
             messages.success(request, f"Rapport rangé : {len(noms)} diagnostic{'s' if len(noms) > 1 else ''} "
                                       f"reçu{'s' if len(noms) > 1 else ''}.")
         except ValidationError as refus:
@@ -1009,6 +1057,7 @@ def rapport_diagnostics(request, pk):
         "avec_dpe": any(l["ligne"].cle == "dpe" for l in attendus), "lettres": dossier.LETTRES,
         "dpe": _saisie_dpe(request) if erreur else _dpe_de_la_maison(maison),
         "fait_le": request.POST.get("fait_le", "") if erreur else "",
+        "fait_le_erp": request.POST.get("fait_le_erp", "") if erreur else "",
         "cabinet": request.POST.get("cabinet", "") if erreur else next(
             (l["piece"].cabinet for l in attendus if l["piece"] and l["piece"].cabinet), "")})
 

@@ -8,19 +8,19 @@
 <p class="etiquette">{{ maison.adresse }}</p>
 <h1>{{ ligne.nom }}</h1>
 <p class="guide guide--petit">{{ ligne.aide }}</p>
-{% if etat.etat != "sans_objet" or ecartable %}<p class="etat etat--piece{% if etat.alerte %} etat--alerte{% endif %}">{{ etat.detail }}</p>{% endif %}
+<p class="etat etat--piece{% if etat.alerte %} etat--alerte{% endif %}">{{ etat.detail }}</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 
 {% if etat.etat == "sans_objet" and not piece %}
-<p class="note note--avant">Cette pièce n’est pas due pour cette maison, d’après les réponses sur la maison{% if etat.detail != "Sans objet" %} : {{ etat.detail|cut:"Sans objet · " }}{% endif %}.</p>
+<p class="note note--avant">D’après les réponses sur la maison, cette pièce n’est pas due.</p>
 <a class="bouton bouton--doux bouton--large bouton--lien apres-vide" href="{% url 'questions_maison' maison.pk %}">Revoir les réponses</a>
 {% elif etat.etat == "a_preciser" and ligne.cle != "audit" %}
 <a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'questions_maison' maison.pk %}">Répondre aux questions sur la maison</a>
 {% elif etat.etat == "a_preciser" %}
 <p class="note note--avant">L’audit n’est dû que si le DPE classe la maison E, F ou G. Rangez d’abord le DPE.</p>
 {% elif etat.etat == "sans_objet" %}
-<form method="post">{% csrf_token %}<button type="submit" name="action" value="avec_objet" class="bouton bouton--doux bouton--large">Finalement, il en faut une</button></form>
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="avec_objet" class="bouton bouton--doux bouton--large">Rétablir cette ligne</button></form>
 {% else %}
 {% if feuilles %}<ul class="feuilles">{% for feuille in feuilles %}
 <li><a href="{% url 'piece_feuille' maison.pk ligne.cle forloop.counter %}" target="_blank" rel="noopener"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4"/></svg><span><b>{% if feuilles|length > 1 %}Fichier {{ forloop.counter }}{% else %}Voir le document{% endif %}</b><i>{{ feuille.nom|default:"sans nom" }}</i></span></a>
@@ -34,7 +34,7 @@
 {% if resultats %}<fieldset class="choix"><legend>Conclusion</legend><div class="choix__options choix__options--pile">
 {% for valeur, nom in resultats %}<label><input type="radio" name="resultat" value="{{ valeur }}"{% if saisie.resultat == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div></fieldset>{% endif %}
 <div class="groupe">
-<p class="champ"><label for="id_note"><span>Note</span><i>facultatif</i></label><input id="id_note" name="note" maxlength="200" placeholder="{% if diagnostic %}Cabinet, points à signaler{% else %}Vue sur papier chez le vendeur{% endif %}" value="{{ saisie.note }}"></p>
+<p class="champ"><label for="id_note"><span>Note</span><i>facultatif</i></label><textarea id="id_note" name="note" maxlength="200" rows="2" placeholder="{% if diagnostic %}Cabinet, points à signaler{% else %}Vue sur papier chez le vendeur{% endif %}">{{ saisie.note }}</textarea></p>
 </div>
 <div class="actions actions--collees"><button type="submit" name="action" value="recevoir" class="bouton bouton--plein">Enregistrer la pièce</button></div>
 </form>
