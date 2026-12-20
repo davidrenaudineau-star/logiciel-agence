@@ -108,6 +108,15 @@ class Agenda(test_ecrans.AcheteursEtVisites):
         self.assertContains(self.client.post(nouvelle, autre), "ce rendez-vous tombe trop près")
         self.assertRedirects(self.client.post(nouvelle, dict(saisie, malgre=saisie["quand"])), self._semaine(quand))
         self.assertTrue(Tache.objects.filter(titre="Estimation à Rognes", genre="rendez_vous").exists())
+        # Avec qui : la personne choisie est rattachée, et celle d'un collègue ne peut pas l'être.
+        autre = Personne.objects.create(nom="Secret", prenom="Luc", responsable=self.titulaire)
+        libre = dict(saisie, titre="Estimation avec la vendeuse", quand=quand.strftime("%Y-%m-%dT19:30"), avec=self.personne.pk)
+        self.client.post(nouvelle, libre)
+        self.assertEqual(Tache.objects.get(titre="Estimation avec la vendeuse").personne, self.personne)
+        self.client.force_login(self.nego)
+        self.client.post(nouvelle, dict(libre, titre="Chez un autre", avec=autre.pk))
+        self.assertFalse(Tache.objects.filter(titre="Chez un autre").exists())
+        self.client.force_login(self.titulaire)
         # Une simple tâche à la même heure ne prévient pas, et un moment libre non plus.
         self.client.post(nouvelle, {"titre": "Appeler le notaire", "quand": saisie["quand"], "genre": ""})
         self.assertTrue(Tache.objects.filter(titre="Appeler le notaire", genre="").exists())

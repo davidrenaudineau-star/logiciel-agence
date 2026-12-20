@@ -608,6 +608,7 @@ class NouvelleTache(forms.Form):
         attrs={"placeholder": "Rappeler le notaire…", "autocomplete": "off"}))
     dossier = forms.ModelChoiceField(label="Dossier", queryset=Maison.objects.none(), required=False,
                                      empty_label="Aucun")
+    avec = forms.ModelChoiceField(label="Avec", queryset=Maison.objects.none(), required=False, empty_label="Personne")
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
         attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"), input_formats=["%Y-%m-%dT%H:%M"])
 
@@ -633,6 +634,10 @@ def nouvelle_tache(request):
         "quand": demain, "titre": request.GET.get("titre", "")[:120]})
     formulaire.fields["dossier"].queryset = a_lui(Maison.objects.all(), request.user)
     formulaire.fields["dossier"].label_from_instance = lambda m: m.lieu
+    formulaire.fields["avec"].queryset = a_lui(Personne.objects.all(), request.user).order_by("nom", "prenom")
+    if genre == "rendez_vous":
+        formulaire.fields["titre"].label = "Rendez-vous"
+        formulaire.fields["titre"].widget.attrs["placeholder"] = "Estimation, signature du mandat…"
     proches, hors = [], ""
     if request.method == "POST" and formulaire.is_valid() and genre == "rendez_vous":
         proches = agenda.genants(request.user, formulaire.cleaned_data["quand"])
@@ -645,6 +650,7 @@ def nouvelle_tache(request):
         formulaire.add_error("quand", agenda.avertissement(proches, hors))
     elif request.method == "POST" and formulaire.is_valid():
         maison = maison or formulaire.cleaned_data["dossier"]
+        personne = personne or formulaire.cleaned_data["avec"]
         Tache.objects.create(titre=formulaire.cleaned_data["titre"], pour_le=formulaire.cleaned_data["quand"],
                              maison=maison, personne=personne, responsable=request.user,
                              genre="rendez_vous" if request.POST.get("genre") == "rendez_vous" else "")

@@ -5,7 +5,7 @@
 {% block contenu %}
 <a class="retour" href="{% if vers_l_agenda %}{% url 'agenda' %}{% elif maison %}{% url 'fiche_maison' maison.pk %}{% elif personne %}{% url 'fiche_personne' personne.pk %}{% else %}{% url 'aujourd_hui' %}{% endif %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{% if vers_l_agenda %}Agenda{% else %}Retour{% endif %}</a>
 <header class="tete">
-<p class="etiquette">{% if maison %}{{ maison.lieu }}{% elif personne %}{{ personne }}{% else %}Pour moi{% endif %}</p>
+<p class="etiquette">{% if maison %}{{ maison.lieu }}{% elif personne %}{{ personne }}{% elif genre == "rendez_vous" %}Agenda{% else %}Pour moi{% endif %}</p>
 <h1>{% if genre == "rendez_vous" %}Nouveau rendez-vous{% else %}Nouvelle tâche{% endif %}</h1>
 </header>
 <form method="post" class="saisie" novalidate>{% csrf_token %}{% if vers_l_agenda %}<input type="hidden" name="retour" value="agenda">{% endif %}
@@ -13,6 +13,7 @@
 <div class="groupe">
 {% include "agence/_champ.html" with champ=formulaire.titre %}
 {% include "agence/_champ.html" with champ=formulaire.quand %}
+{% if not personne %}{% include "agence/_champ.html" with champ=formulaire.avec %}{% endif %}
 {% if not maison and not personne %}{% include "agence/_champ.html" with champ=formulaire.dossier %}{% endif %}
 </div>
 <fieldset class="choix"><legend>C’est</legend><div class="choix__options choix__options--deux">
