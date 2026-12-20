@@ -31,6 +31,13 @@ def jour_long(moment):
 
 
 @register.filter
+def adresse_liee(lieu):
+    """« 14 chemin des Restanques » ne se coupe pas juste après le numéro."""
+    import re
+    return re.sub(r"^(\d+(?: ?(?:bis|ter))?) ", "\\1\u00a0", lieu or "")
+
+
+@register.filter
 def echeance(moment, maintenant=None):
     """Pour une tâche à venir : « 9 h » si c'est aujourd'hui, sinon « mar. 5 janv., 9 h »."""
     from django.utils import timezone

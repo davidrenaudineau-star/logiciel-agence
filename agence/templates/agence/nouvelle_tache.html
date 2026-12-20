@@ -15,6 +15,7 @@
 {% include "agence/_champ.html" with champ=formulaire.quand %}
 {% if not personne %}{% include "agence/_champ.html" with champ=formulaire.avec %}{% endif %}
 {% if not maison and not personne %}{% include "agence/_champ.html" with champ=formulaire.dossier %}{% endif %}
+{% if genre == "rendez_vous" %}{% include "agence/_champ.html" with champ=formulaire.lieu %}{% endif %}
 </div>
 <fieldset class="choix"><legend>C’est</legend><div class="choix__options choix__options--deux">
 <label><input type="radio" name="genre" value=""{% if genre != "rendez_vous" %} checked{% endif %}><span>Une tâche</span></label>

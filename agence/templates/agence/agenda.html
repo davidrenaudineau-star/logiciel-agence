@@ -2,7 +2,7 @@
 {% block titre %}Agenda{% endblock %}
 {% block contenu %}
 <header class="tete">
-<p class="etiquette">Semaine du {{ lundi|jour_long }} au {{ dimanche|jour_long }}</p>
+<p class="etiquette">{{ surtitre }}</p>
 <div class="section__tete"><h1>Agenda</h1><a class="plus-discret" href="{% url 'nouvelle_tache' %}?genre=rendez_vous&amp;jour={{ pour_ajouter|date:'Y-m-d' }}&amp;retour=agenda">+ Rendez-vous</a></div>
 </header>
 <nav class="semaines" aria-label="Changer de semaine">

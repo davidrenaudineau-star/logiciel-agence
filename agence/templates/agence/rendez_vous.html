@@ -5,33 +5,40 @@
 {% block contenu %}
 <a class="retour" href="{% url 'agenda' %}?semaine={{ tache.pour_le|date:'Y-m-d' }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Agenda</a>
 <header class="tete">
-<p class="etiquette">Rendez-vous{% if tache.faite_le %} · fait ou annulé{% endif %}</p>
+<p class="etiquette">Rendez-vous{% if tache.annulee_le %} · annulé{% elif tache.faite_le %} · fait{% endif %}</p>
 <h1>{{ tache.titre }}</h1>
 </header>
 <ul class="lignes lignes--simples">
 <li><b>{{ tache.pour_le|jour_long|capfirst }} à {{ tache.pour_le|heure }}</b>{% if hors %}<span>{{ hors }}</span>{% endif %}</li>
 {% if personne %}<li><a href="{% url 'fiche_personne' personne.pk %}">{{ personne }}</a>{% if personne.telephone %}<span><a href="tel:{{ personne.telephone_normalise|default:personne.telephone }}">{{ personne.telephone }}</a></span>{% endif %}</li>{% endif %}
-{% if tache.maison %}<li><a href="{% url 'fiche_maison' tache.maison.pk %}">{{ tache.maison.lieu }}</a><span><a href="https://www.google.com/maps/search/?api=1&amp;query={{ tache.maison.lieu|urlencode }}" target="_blank" rel="noopener">Itinéraire</a></span></li>{% endif %}
-{% if personne and not tache.faite_le %}<li>{% if confirme_le %}Confirmé par message {{ confirme_le|jour_long }}{% else %}<a href="{% url 'ecrire' personne.pk %}?modele=rendez_vous">Confirmer par message</a><span>pas encore confirmé par écrit</span>{% endif %}</li>{% endif %}
+{% if lieu %}<li>{% if tache.maison %}<a href="{% url 'fiche_maison' tache.maison.pk %}">{{ lieu|adresse_liee }}</a>{% else %}{{ lieu|adresse_liee }}{% endif %}<span><a href="https://www.google.com/maps/search/?api=1&amp;query={{ lieu|urlencode }}" target="_blank" rel="noopener">Itinéraire</a></span></li>{% endif %}
+{% if personne and not tache.faite_le %}<li>{% if message.representant %}À dire à {{ message.representant }}, qui représente {{ personne.prenom|default:personne }}<span>on ne lui écrit pas en direct</span>{% elif message.rappele_le %}Rappelé par message {{ message.rappele_le|jour_long }}{% elif message.a_rappeler %}<a href="{% url 'ecrire' personne.pk %}?modele=rendez_vous_veille">Rappel de la veille</a><span>{% if message.confirme_le %}confirmé {{ message.confirme_le|jour_long }}{% else %}c’est demain{% endif %}</span>{% elif message.confirme_le %}Confirmé par message {{ message.confirme_le|jour_long }}{% else %}<a href="{% url 'ecrire' personne.pk %}?modele=rendez_vous">Confirmer par message</a><span>pas encore confirmé par écrit</span>{% endif %}</li>{% endif %}
 </ul>
 {% if not tache.faite_le %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if avertir %}<input type="hidden" name="malgre" value="{{ quand }}">{% endif %}
 <h2>Déplacer</h2>
+{% if proche and personne %}<p class="note note--alerte">C’est {% if ce_jour %}pour aujourd’hui{% else %}pour demain{% endif %} : appelez d’abord {{ personne.prenom|default:personne }}{% if personne.telephone %} au <a href="tel:{{ personne.telephone_normalise|default:personne.telephone }}">{{ personne.telephone }}</a>{% endif %}, un message peut ne pas être lu à temps.</p>{% endif %}
 <div class="groupe"><p class="champ{% if erreur and not annulation %} champ--erreur{% endif %}"><label for="id_quand"><span>Nouveau jour et nouvelle heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}">
-{% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p></div>
+{% if erreur and not annulation %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
+<p class="champ"><label for="id_lieu"><span>Où</span></label>
+<input type="text" id="id_lieu" name="lieu" value="{{ lieu_saisi }}" maxlength="200" autocomplete="off" placeholder="Adresse du rendez-vous"></p></div>
+{% if personne %}<fieldset class="choix"><legend>Qui demande ce changement</legend><div class="choix__options choix__options--deux">
+<label><input type="radio" name="par" value="client"{% if par == "client" and not annulation %} checked{% endif %}><span>{{ personne.prenom|default:"La personne" }}</span></label>
+<label><input type="radio" name="par" value="agence"{% if par == "agence" and not annulation %} checked{% endif %}><span>L’agence</span></label>
+</div></fieldset>{% endif %}
 {% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
-{% if personne %}<p class="note">Après le déplacement, le message qui redit le nouveau moment à {{ personne.prenom|default:personne }} est prêt à envoyer.</p>{% endif %}
+{% if message.representant %}<p class="note">On n’écrit pas en direct à {{ personne.prenom|default:personne }} : le changement se dit à {{ message.representant }}.</p>{% elif ecrire %}<p class="note">Après le déplacement, le message qui redit le nouveau moment à {{ personne.prenom|default:personne }} est prêt à envoyer. Si c’est l’agence qui déplace, il présente ses excuses.</p>{% endif %}
 <div class="actions actions--collees"><button type="submit" name="action" value="deplacer" class="bouton bouton--plein">{% if avertir %}Déplacer quand même{% else %}Déplacer le rendez-vous{% endif %}</button></div>
 </form>
-<details class="replie"><summary>Annuler ce rendez-vous</summary>
+<details class="replie"{% if annulation %} open{% endif %}><summary>Annuler ce rendez-vous</summary>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>Qui annule</legend><div class="choix__options choix__options--deux">
 <label><input type="radio" name="par" value="client"><span>{% if personne %}{{ personne.prenom|default:"La personne" }}{% else %}L’autre partie{% endif %}</span></label>
 <label><input type="radio" name="par" value="agence"><span>L’agence</span></label>
-</div></fieldset>
-<p class="note">Le rendez-vous sort de l’agenda et l’annulation reste dans l’historique. Si c’est l’agence qui annule, le message d’excuse est préparé et un rappel s’ajoute à votre liste pour proposer un autre moment.</p>
+</div>{% if erreur and annulation %}<span class="erreur">{{ erreur }}</span>{% endif %}</fieldset>
+<p class="note">Le rendez-vous sort de l’agenda et l’annulation reste dans l’historique. {% if message.representant %}Elle se dit à {{ message.representant }}.{% else %}Si c’est l’agence qui annule, le message d’excuse est préparé et un rappel s’ajoute à votre liste pour proposer un autre moment.{% endif %}</p>
 <button type="submit" name="action" value="annuler" class="bouton bouton--doux bouton--large">Annuler le rendez-vous</button>
 </form></details>
 {% endif %}

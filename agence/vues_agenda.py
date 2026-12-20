@@ -22,6 +22,18 @@ def _lundi(texte, aujourd_hui):
     return regles.lundi_de(jour)
 
 
+def _surtitre(lundi):
+    """« 21 – 27 décembre », ou « 28 décembre – 3 janvier » quand la semaine change de mois."""
+    from .templatetags.affichage import MOIS
+    dimanche = lundi + timedelta(days=6)
+
+    def jour(d):
+        return "1er" if d.day == 1 else str(d.day)
+    if lundi.month == dimanche.month:
+        return f"{jour(lundi)} – {jour(dimanche)} {MOIS[dimanche.month - 1]}"
+    return f"{jour(lundi)} {MOIS[lundi.month - 1]} – {jour(dimanche)} {MOIS[dimanche.month - 1]}"
+
+
 @reserve_a_l_agence
 def agenda(request):
     maintenant = timezone.now()
@@ -36,7 +48,7 @@ def agenda(request):
     return render(request, "agence/agenda.html", {
         "onglet": "agenda", "jours": jours, "lundi": lundi, "dimanche": lundi + timedelta(days=6),
         "avant": lundi - timedelta(days=7), "apres": lundi + timedelta(days=7), "cette_semaine": cette_semaine,
-        "nombre": nombre, "maintenant": maintenant,
+        "nombre": nombre, "maintenant": maintenant, "surtitre": _surtitre(lundi),
         "passes": [jour for jour in jours if jour.get("replie") and (jour["lignes"] or jour["taches"])],
         "pour_ajouter": (aujourd_hui if cette_semaine else lundi) + timedelta(days=1 if cette_semaine else 0)})
 
@@ -46,41 +58,68 @@ def rendez_vous(request, pk):
     """Un rendez-vous à heure fixe : le déplacer (avec ce qui est déjà prévu), ou l'annuler."""
     _propre(request)
     tache = get_object_or_404(_taches_de(request.user).filter(genre="rendez_vous"), pk=pk)
-    contact, erreur, avertir = tache.contact, "", False
+    contact, erreur, avertir, annulation = tache.contact, "", False, False
+    representant = courriers.represente_par(contact) if contact is not None else ""
+    ecrire = contact is not None and not representant and (contact.telephone or contact.courriel)
     saisi = request.POST.get("quand") or timezone.localtime(tache.pour_le).strftime("%Y-%m-%dT%H:%M")
+    proche = regles.proche(tache)
     if request.method == "POST" and tache.faite_le:
         return redirect("rendez_vous", tache.pk)
     if request.method == "POST":
-        action = request.POST.get("action")
+        action, par = request.POST.get("action"), request.POST.get("par", "")
+        appeler = f" C’est pour très bientôt : appelez d’abord {contact}." if proche and contact is not None else ""
         try:
             if action == "annuler":
-                regles.annuler(tache, request.user, request.POST.get("par", ""))
-                if contact is not None and request.POST.get("par") == "agence" and (contact.telephone or contact.courriel):
-                    messages.success(request, f"Rendez-vous annulé. Prévenez {contact} : le message est prêt, "
+                annulation = True
+                regles.annuler(tache, request.user, par)
+                if representant:
+                    messages.success(request, f"Rendez-vous annulé. Prévenez {representant}, qui représente {contact} : "
+                                              "on ne lui écrit pas en direct.")
+                    return redirect("fiche_personne", contact.pk)
+                if ecrire and par == "agence":
+                    messages.success(request, f"Rendez-vous annulé.{appeler} Le message d’excuse est prêt, "
                                               "et son rappel est dans votre liste.")
                     return redirect(f"/agence/personnes/{contact.pk}/ecrire/?modele=rendez_vous_annule")
                 messages.success(request, "Rendez-vous annulé. Il reste dans l’historique.")
                 return redirect("fiche_personne", contact.pk) if contact is not None else redirect("agenda")
             quand = _quand(request)
-            proches = regles.genants(tache.responsable or request.user, quand, sauf=tache)
+            lieu = request.POST.get("lieu")
+            proches, hors = [], ""
+            if quand is not None and quand >= timezone.now() and quand != tache.pour_le:
+                prevu = type(tache)(personne=contact, maison=tache.maison, demande=tache.demande,
+                                    lieu=(lieu if lieu is not None else tache.lieu).strip())
+                proches = regles.genants(tache.responsable or request.user, quand, sauf=tache,
+                                         commune=regles.commune_de(prevu))
+                hors = regles.hors_horaires(quand)
+            if contact is not None and quand is not None and quand >= timezone.now() and quand != tache.pour_le \
+                    and par not in regles.QUI:
+                raise ValidationError("Indiquez qui demande ce changement : le message ne dit pas la même chose.")
             # « Quand même » ne vaut que pour le moment qui a été averti : une autre heure avertit de nouveau.
-            hors = regles.hors_horaires(quand)
-            if (proches or hors) and request.POST.get("malgre") != request.POST.get("quand") and quand != tache.pour_le \
-                    and quand is not None and quand >= timezone.now():
+            if (proches or hors) and request.POST.get("malgre") != request.POST.get("quand"):
                 avertir = True
                 raise ValidationError(regles.avertissement(proches, hors))
-            avant = tache.pour_le
-            tache = regles.deplacer(tache, request.user, quand)
-            if tache.pour_le == avant:
+            avant, ou_avant = tache.pour_le, regles.lieu_de(tache)
+            tache = regles.deplacer(tache, request.user, quand, par=par, lieu=lieu)
+            if tache.pour_le == avant and regles.lieu_de(tache) == ou_avant:
                 return redirect("agenda")
-            if contact is not None and (contact.telephone or contact.courriel):
-                messages.success(request, f"Rendez-vous déplacé. Redites le nouveau moment à {contact} : le message est prêt.")
+            quoi = "Rendez-vous déplacé" if tache.pour_le != avant else "Lieu changé"
+            if representant:
+                messages.success(request, f"{quoi}. Prévenez {representant}, qui représente {contact} : "
+                                          "on ne lui écrit pas en direct.")
+            elif ecrire:
+                messages.success(request, f"{quoi}.{appeler} Le message qui le redit à {contact} est prêt.")
                 return redirect(f"/agence/personnes/{contact.pk}/ecrire/?modele=rendez_vous")
-            messages.success(request, "Rendez-vous déplacé.")
+            else:
+                messages.success(request, f"{quoi}.")
             return redirect(f"/agence/agenda/?semaine={regles.lundi_de(timezone.localdate(tache.pour_le)).isoformat()}")
         except ValidationError as non:
             erreur = " ".join(non.messages)
+    lieu = regles.lieu_de(tache)
     return render(request, "agence/rendez_vous.html", {
         "onglet": "agenda", "tache": tache, "personne": contact, "erreur": erreur, "avertir": avertir, "quand": saisi,
-        "deja": visites.deja_prevu(request.user), "confirme_le": regles._confirme(tache) if not tache.faite_le else None,
+        "annulation": annulation, "lieu": lieu, "lieu_saisi": request.POST.get("lieu", lieu),
+        "par": request.POST.get("par", ""), "proche": proche and not tache.faite_le, "ecrire": ecrire,
+        "ce_jour": timezone.localdate(tache.pour_le) == timezone.localdate(),
+        "deja": visites.deja_prevu(request.user, sauf_rendez_vous=tache),
+        "message": regles.ou_en_est_le_message(tache),
         "hors": regles.hors_horaires(tache.pour_le) if not tache.faite_le else ""})

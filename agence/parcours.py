@@ -180,7 +180,7 @@ def valider_compte_rendu(compte_rendu, auteur):
 @transaction.atomic
 def decocher_tache(tache, auteur):
     """Un appui par erreur se rattrape : la tâche revient, et la demande redevient sans réponse."""
-    if not tache.faite_le:
+    if not tache.faite_le or tache.annulee_le:  # un rendez-vous annulé a été dit à la personne : on en pose un autre
         return tache
     if tache.demande_id and tache.demande.traitee_le == tache.faite_le:
         tache.demande.traitee_le = None

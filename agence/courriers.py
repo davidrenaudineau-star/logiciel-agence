@@ -69,31 +69,57 @@ def modeles(personne, utilisateur, maintenant=None):
     from . import pieces
     maintenant = maintenant or timezone.now()
     liste = [("libre", "Message libre", "")]
+    from . import agenda
     rendez_vous = _rendez_vous(personne, utilisateur, maintenant)
     if rendez_vous:
         quand = timezone.localtime(rendez_vous.pour_le)
-        heure = f"{quand.hour} h" + (f" {quand.minute:02d}" if quand.minute else "")
-        lieu = f", {rendez_vous.maison.adresse}, {rendez_vous.maison.commune}" if rendez_vous.maison_id else ""
-        deplace = Journal.objects.filter(action="rendez-vous déplacé", objet=f"Tâche {rendez_vous.pk}").exists()
-        liste.append(("rendez_vous", "Confirmer notre rendez-vous",
-                      (f"Notre rendez-vous change de moment : il est maintenant prévu {pieces._jour_long(quand.date())} "
-                       f"à {heure}{lieu}. Si cela ne vous convient pas, dites-le-moi : nous en trouverons un autre."
-                       if deplace else
-                       f"Je vous confirme notre rendez-vous {pieces._jour_long(quand.date())} à {heure}{lieu}. "
-                       "En cas d’empêchement, un simple message suffit.")))
+        moment = agenda._dit(rendez_vous.pour_le)
+        lieu = agenda.lieu_de(rendez_vous)
+        if lieu and agenda.chez_la_personne(rendez_vous):
+            maison = agenda.maison_de(rendez_vous)
+            lieu = f", chez vous, {maison.adresse} à {maison.commune}" if maison.adresse and maison.commune else ", chez vous"
+        elif lieu:
+            lieu = f", {lieu}"
+        titre = rendez_vous.titre.lower()
+        estimation = "estimation" in titre
+        objet = (" pour l’estimation de votre maison" if estimation
+                 else " pour la signature du mandat" if "mandat" in titre else "")
+        sortie = ("Si ce moment ne vous convient plus, ou si vous préférez y renoncer, un simple message suffit"
+                  + (" : cela ne vous engage à rien." if estimation else "."))
+        deplace = agenda.dernier_deplacement(rendez_vous)
+        if deplace and agenda._confirme(rendez_vous):
+            deplace = None  # le nouveau moment a déjà été redit : le message redevient une simple confirmation
+        if deplace and deplace[2] == "agence":
+            corps = (f"Je dois déplacer notre rendez-vous du {deplace[1]}, et je vous prie de m’en excuser. "
+                     f"Je vous propose {moment}{lieu}. Si ce moment ne vous convient pas, dites-le-moi : nous en "
+                     "trouverons un autre.")
+        elif deplace and deplace[2] == "client":
+            corps = (f"Comme vous me l’avez demandé, notre rendez-vous du {deplace[1]} est déplacé : je vous retrouve "
+                     f"{moment}{lieu}. Si ce moment ne vous convient finalement pas, dites-le-moi : nous en "
+                     "trouverons un autre.")
+        elif deplace:
+            corps = (f"Notre rendez-vous est déplacé : je vous retrouve {moment}{lieu}. Si ce moment ne vous convient "
+                     "pas, dites-le-moi : nous en trouverons un autre.")
+        else:
+            corps = (f"Je vous confirme notre rendez-vous {moment}{lieu}{objet}. Comptez environ une heure et demie. "
+                     + ("Si vous les avez sous la main, sortez votre titre de propriété, votre dernier avis de taxe "
+                        "foncière et vos diagnostics : rien d’obligatoire. " if estimation else "") + sortie)
+        liste.append(("rendez_vous", "Confirmer notre rendez-vous", corps))
         if quand.date() == timezone.localdate(maintenant) + timedelta(days=1):
             liste.append(("rendez_vous_veille", "Rappel de la veille",
-                          f"Je vous rappelle notre rendez-vous de demain, {pieces._jour_long(quand.date())} à {heure}{lieu}. "
-                          "En cas d’empêchement, un simple message suffit. À demain."))
-    annule = Echange.objects.filter(personne=personne, canal="note", suite="Rendez-vous annulé", texte__endswith="par l’agence.",
+                          f"Je vous rappelle notre rendez-vous de demain, {moment}{lieu}. {sortie} À demain."))
+    annule = Echange.objects.filter(personne=personne, canal="note", suite=agenda.ANNULE, texte__endswith="par l’agence.",
                                     quand__gte=maintenant - timedelta(days=2)).order_by("-quand").first()
     if annule and not Echange.objects.filter(personne=personne, canal=CANAL, suite__startswith="Rendez-vous annulé",
                                              quand__gte=annule.quand).exists():
         du = annule.texte.split(" annulé ")[0].replace("Rendez-vous du ", "")
+        rappel = Tache.objects.filter(personne=personne, genre="appel", faite_le__isnull=True,
+                                      titre__endswith="pour un nouveau rendez-vous").order_by("pour_le").first()
+        promis = pieces._jour_long(timezone.localdate(rappel.pour_le if rappel else agenda.rappel_au_plus_tard(annule.quand)))
         liste.append(("rendez_vous_annule", "Rendez-vous annulé",
                       f"Je dois annuler notre rendez-vous du {du}, et je vous prie de m’en excuser. Je vous rappelle "
-                      "d’ici demain soir pour convenir d’un autre moment ; si vous préférez me proposer une date par "
-                      "écrit, répondez simplement à ce message."))
+                      f"au plus tard {promis} pour convenir d’un autre moment ; si vous préférez me proposer une date "
+                      "par écrit, répondez simplement à ce message."))
     from django.db.models import Q
     from .models import Maison
     vend = any(personne in pieces.vendeurs(maison) for maison in Maison.objects.filter(

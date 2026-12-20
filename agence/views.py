@@ -131,7 +131,11 @@ def tache_faite(request, pk):
 @reserve_a_l_agence
 @require_POST
 def tache_rouverte(request, pk):
-    decocher_tache(get_object_or_404(_taches_de(request.user), pk=pk), request.user)
+    tache = get_object_or_404(_taches_de(request.user), pk=pk)
+    if tache.annulee_le:
+        messages.error(request, "Ce rendez-vous a été annulé : il ne se rouvre pas. Posez-en un nouveau.")
+        return _retour(request)
+    decocher_tache(tache, request.user)
     return _retour(request)
 
 
@@ -341,7 +345,9 @@ def appel_abouti(request, pk):
     if request.method == "POST":
         suite, quand = request.POST.get("suite", "sans_suite"), _quand(request)
         from . import agenda
-        proches = agenda.genants(tache.responsable or request.user, quand) if suite == "rendez_vous" else []
+        proches = []
+        if suite == "rendez_vous" and quand and quand >= timezone.now():
+            proches = agenda.genants(tache.responsable or request.user, quand, commune=agenda.commune_de(tache))
         if suite in ("rendez_vous", "relance") and not quand:
             erreur = "Indiquez le jour et l’heure."
         elif suite == "rendez_vous" and quand < timezone.now():
@@ -611,6 +617,14 @@ class NouvelleTache(forms.Form):
     avec = forms.ModelChoiceField(label="Avec", queryset=Maison.objects.none(), required=False, empty_label="Personne")
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
         attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"), input_formats=["%Y-%m-%dT%H:%M"])
+    lieu = forms.CharField(label="Où", max_length=200, required=False, widget=forms.TextInput(
+        attrs={"placeholder": "Adresse du rendez-vous", "autocomplete": "off"}))
+
+    def clean_quand(self):
+        quand = self.cleaned_data["quand"]
+        if not 2000 <= quand.year <= 2100:  # une faute de frappe sur l'année ne doit rien casser
+            raise forms.ValidationError("Vérifiez l’année : cette date est trop loin.")
+        return quand
 
 
 @reserve_a_l_agence
@@ -631,7 +645,7 @@ def nouvelle_tache(request):
     vers_l_agenda = (request.POST.get("retour") or request.GET.get("retour")) == "agenda"
     avertir = False
     formulaire = NouvelleTache(request.POST or None, initial={
-        "quand": demain, "titre": request.GET.get("titre", "")[:120]})
+        "quand": demain, "titre": request.GET.get("titre", "")[:120], "lieu": agenda.lieu_propose(personne, maison)})
     formulaire.fields["dossier"].queryset = a_lui(Maison.objects.all(), request.user)
     formulaire.fields["dossier"].label_from_instance = lambda m: m.lieu
     formulaire.fields["avec"].queryset = a_lui(Personne.objects.all(), request.user).order_by("nom", "prenom")
@@ -639,22 +653,31 @@ def nouvelle_tache(request):
         formulaire.fields["titre"].label = "Rendez-vous"
         formulaire.fields["titre"].widget.attrs["placeholder"] = "Estimation, signature du mandat…"
     proches, hors = [], ""
-    if request.method == "POST" and formulaire.is_valid() and genre == "rendez_vous":
-        proches = agenda.genants(request.user, formulaire.cleaned_data["quand"])
+    valide = request.method == "POST" and formulaire.is_valid()
+    passe = valide and genre == "rendez_vous" and formulaire.cleaned_data["quand"] < timezone.now()
+    if valide and genre == "rendez_vous" and not passe:
+        prevu = Tache(personne=personne or formulaire.cleaned_data["avec"],
+                      maison=maison or formulaire.cleaned_data["dossier"], lieu=formulaire.cleaned_data["lieu"].strip())
+        proches = agenda.genants(request.user, formulaire.cleaned_data["quand"], commune=agenda.commune_de(prevu))
         hors = agenda.hors_horaires(formulaire.cleaned_data["quand"])
-    if request.method == "POST" and formulaire.is_valid() and genre == "rendez_vous" \
-            and formulaire.cleaned_data["quand"] < timezone.now():
+    if passe:
         formulaire.add_error("quand", "Ce moment est déjà passé : choisissez-en un autre.")
     elif (proches or hors) and request.POST.get("malgre") != request.POST.get("quand"):
         avertir = True  # averti une fois : un second appui, à la même heure, le garde
         formulaire.add_error("quand", agenda.avertissement(proches, hors))
-    elif request.method == "POST" and formulaire.is_valid():
+    elif valide:
         maison = maison or formulaire.cleaned_data["dossier"]
         personne = personne or formulaire.cleaned_data["avec"]
-        Tache.objects.create(titre=formulaire.cleaned_data["titre"], pour_le=formulaire.cleaned_data["quand"],
-                             maison=maison, personne=personne, responsable=request.user,
-                             genre="rendez_vous" if request.POST.get("genre") == "rendez_vous" else "")
-        messages.success(request, "Rendez-vous ajouté." if request.POST.get("genre") == "rendez_vous" else "Tâche ajoutée.")
+        rendez_vous = request.POST.get("genre") == "rendez_vous"
+        lieu = formulaire.cleaned_data["lieu"].strip() if rendez_vous else ""
+        if lieu == agenda.lieu_propose(personne, maison):
+            lieu = ""  # le lieu du dossier se relit tout seul : on ne garde que ce qui a été écrit à la main
+        pareil = {"titre": formulaire.cleaned_data["titre"], "pour_le": formulaire.cleaned_data["quand"],
+                  "maison": maison, "personne": personne, "responsable": request.user,
+                  "genre": "rendez_vous" if rendez_vous else ""}
+        if not Tache.objects.filter(faite_le__isnull=True, **pareil).exists():  # un double appui n'en crée pas deux
+            Tache.objects.create(lieu=lieu, **pareil)
+        messages.success(request, "Rendez-vous ajouté." if rendez_vous else "Tâche ajoutée.")
         if vers_l_agenda:
             lundi = agenda.lundi_de(timezone.localdate(formulaire.cleaned_data["quand"]))
             return redirect(f"/agence/agenda/?semaine={lundi.isoformat()}")

@@ -1295,22 +1295,30 @@ def rendez_vous_genants(maison, auteur, quand, duree=45, responsable=None):
     from .models import Tache
     if quand is None:
         return []
+    from . import agenda
     responsable = responsable or maison.responsable or auteur
-    return list(Tache.objects.filter(responsable=responsable, genre="rendez_vous", faite_le__isnull=True,
-                                     pour_le__gt=quand - timedelta(minutes=105), pour_le__lt=quand + _bloc(duree))
-                .select_related("maison").order_by("pour_le"))
+    fin, proches = quand + timedelta(minutes=duree or 45), []
+    for tache in Tache.objects.filter(responsable=responsable, genre="rendez_vous", faite_le__isnull=True,
+                                      pour_le__gt=quand - agenda.RENDEZ_VOUS, pour_le__lt=fin + timedelta(minutes=30)
+                                      ).select_related("maison", "demande__maison", "personne").order_by("pour_le"):
+        # le trajet : un quart d'heure dans la même commune, une demi-heure sinon ou quand le lieu n'est pas connu
+        marge = agenda.trajet(maison.commune, agenda.commune_de(tache))
+        if tache.pour_le < fin + marge and quand < tache.pour_le + agenda.SUR_PLACE + marge:
+            proches.append(tache)
+    return proches
 
 
 def avertissement_d_agenda(genants):
+    from . import agenda
     if not genants:
         return ""
-    lignes = [f"« {tache.titre} » à {_heure(tache.pour_le)}" + (f" à {tache.maison.commune}" if tache.maison_id else "")
+    lignes = [f"« {tache.titre} » à {_heure(tache.pour_le)}" + (f" à {agenda.commune_de(tache)}" if agenda.commune_de(tache) else "")
               for tache in genants]
     return (f"Il y a déjà {pieces._liste(lignes)} : cette visite tombe trop près. Changez l’heure, ou appuyez de "
             "nouveau pour la garder.")
 
 
-def deja_prevu(utilisateur, maintenant=None, sauf=None, nombre=8):
+def deja_prevu(utilisateur, maintenant=None, sauf=None, nombre=8, sauf_rendez_vous=None):
     """Les prochaines visites et les prochains rendez-vous à heure fixe de l'agent, dans l'ordre : pour choisir un moment libre."""
     from .models import Tache
     from .parcours import a_lui
@@ -1322,8 +1330,11 @@ def deja_prevu(utilisateur, maintenant=None, sauf=None, nombre=8):
     for visite in les_visites.select_related("maison").prefetch_related("visiteurs").order_by("creneau")[:nombre]:
         qui = " et ".join(str(p) for p in visite.visiteurs.all())
         lignes.append({"quand": visite.creneau, "quoi": f"Visite · {visite.maison.commune}", "qui": qui})
-    for tache in a_lui(Tache.objects.filter(genre="rendez_vous", faite_le__isnull=True, pour_le__gte=maintenant),
-                       utilisateur).select_related("maison").order_by("pour_le")[:nombre]:
-        lignes.append({"quand": tache.pour_le, "quoi": tache.titre,
-                       "qui": tache.maison.commune if tache.maison_id else ""})
+    from . import agenda
+    les_rendez_vous = a_lui(Tache.objects.filter(genre="rendez_vous", faite_le__isnull=True, pour_le__gte=maintenant),
+                            utilisateur)
+    if sauf_rendez_vous is not None:  # celui qu'on déplace n'est pas « déjà prévu »
+        les_rendez_vous = les_rendez_vous.exclude(pk=sauf_rendez_vous.pk)
+    for tache in les_rendez_vous.select_related("maison", "demande__maison", "personne").order_by("pour_le")[:nombre]:
+        lignes.append({"quand": tache.pour_le, "quoi": tache.titre, "qui": agenda.commune_de(tache)})
     return sorted(lignes, key=lambda ligne: ligne["quand"])[:nombre]

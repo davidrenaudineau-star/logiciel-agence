@@ -698,6 +698,8 @@ class Tache(AvecResponsable):
     # Pour un rendez-vous ou une relance : la personne concernée.
     personne = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
     genre = models.CharField(max_length=20, blank=True)  # appel, rendez_vous, ou rien pour une tâche simple
+    lieu = models.CharField(max_length=200, blank=True)  # où se tient le rendez-vous, s'il n'est pas à la maison du dossier
+    annulee_le = models.DateTimeField(null=True, blank=True)  # un rendez-vous annulé n'est pas « fait » : il ne se rouvre pas
 
     @property
     def contact(self):
