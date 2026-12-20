@@ -123,6 +123,10 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# Les pièces déposées (diagnostics, titres) : jamais servies directement, toujours par une vue qui vérifie les droits.
+# En local elles vont dans ce dossier ; en ligne, un stockage compatible S3 prendra le relais par ce même réglage.
+MEDIA_ROOT = Path(os.environ.get("DEPOT_PIECES", BASE_DIR / "depot"))
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

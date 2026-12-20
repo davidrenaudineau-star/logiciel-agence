@@ -1,0 +1,26 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Questions sur la maison · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'pieces' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Pièces</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>La maison</h1>
+<p class="guide guide--petit">Les réponses disent quels diagnostics sont dus. Sans réponse, la ligne reste « à préciser ».</p>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<div class="groupe">
+<p class="champ"><label for="id_annee"><span>Année de construction</span><i>celle du permis, à peu près</i></label><input id="id_annee" name="annee" inputmode="numeric" maxlength="4" placeholder="1987" value="{{ annee }}"></p>
+</div>
+{% for champ, nom, reponse in questions %}<fieldset class="choix"><legend>{{ nom }}</legend>
+<div class="choix__options">
+<label><input type="radio" name="{{ champ }}" value="oui"{% if reponse is True %} checked{% endif %}><span>Oui</span></label>
+<label><input type="radio" name="{{ champ }}" value="non"{% if reponse is False %} checked{% endif %}><span>Non</span></label>
+<label><input type="radio" name="{{ champ }}" value=""{% if reponse is None %} checked{% endif %}><span>À voir</span></label>
+</div></fieldset>{% endfor %}
+<p class="note">Zone à termites : la liste des communes se lit sur le site de la préfecture. En cas de doute, laissez « à voir » et demandez au diagnostiqueur.</p>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+{% endblock %}

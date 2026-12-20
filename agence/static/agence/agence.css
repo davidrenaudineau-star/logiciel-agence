@@ -476,3 +476,42 @@ a.bouton{text-decoration:none}
 .points--liens > .point:first-child{border-top:0}
 .points--liens .point{min-height:52px}
 .replie[open]:has(.lecture){margin-bottom:32px}
+
+/* Pièces et diagnostics */
+.points--pieces{margin-top:0}
+.points--pieces .point{min-height:64px}
+.point--alerte .point__coche{background:var(--retard-fond);border-color:var(--retard);color:var(--retard)}
+.point--alerte .point__texte span{color:var(--retard)}
+.point--sans .point__texte b{font-weight:500;color:var(--second)}
+.point__coche--sans{border-style:dashed}
+.point__marque{flex:none;margin:0}
+.appel{display:flex;align-items:center;gap:12px;margin:0 0 28px;padding:14px;background:var(--action-fond);border-radius:16px;color:inherit;text-decoration:none}
+.appel__texte{flex:1;display:grid;gap:2px}
+.appel__texte b{font:600 16px/22px var(--texte);color:var(--action)}
+.appel__texte span{font:400 14px/20px var(--texte);color:var(--second)}
+.etat--alerte{color:var(--retard)}
+.lecture--message p{white-space:normal;font-size:15px;line-height:22px}
+.ligne-deux--haut{margin:10px 0 12px}
+.depot{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;background:var(--carte);border:1px dashed var(--champ);border-radius:16px}
+.depot label{display:grid;gap:2px}
+.depot label b{font:600 16px/22px var(--texte)}
+.depot label span{font:400 14px/20px var(--texte);color:var(--second)}
+.depot input{font:inherit;font-size:15px;color:var(--second);max-width:100%}
+.depot__bouton{display:flex!important;align-items:center;justify-content:center;min-height:48px;border-radius:12px;background:var(--action-fond);color:var(--action);font:600 16px/1 var(--texte);cursor:pointer}
+.depot__bouton[hidden]{display:none!important}
+.depot input:focus-visible+.depot__bouton{outline:2px solid var(--action);outline-offset:2px}
+.depot__noms{margin:0;font:500 14px/20px var(--texte);color:var(--encre);overflow-wrap:anywhere}
+.hors-vue{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.feuilles{list-style:none;margin:14px 0 0;padding:0 14px;background:var(--carte);border:1px solid var(--filet);border-radius:16px}
+.feuilles li{display:flex;align-items:center;gap:8px;min-height:60px}
+.feuilles li+li{border-top:1px solid var(--filet)}
+.feuilles a{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:10px 0;color:inherit;text-decoration:none}
+.feuilles a .icone{flex:none;color:var(--action)}
+.feuilles a span{display:grid;min-width:0}
+.feuilles a b{font:600 16px/22px var(--texte);color:var(--action)}
+.feuilles a i{font:400 13px/18px var(--texte);font-style:normal;color:var(--second);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feuilles__retirer{min-height:44px;padding:0 8px;border:0;background:none;font:500 14px/1 var(--texte);color:var(--second);cursor:pointer}
+.depot input::file-selector-button{margin-right:12px;min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--action-fond);color:var(--action);font:600 15px/1 var(--texte)}
+.saisie--piece{margin-top:14px}
+.choix__options--sept{grid-template-columns:repeat(7,1fr);gap:6px}
+.choix__options--sept span{min-height:48px}

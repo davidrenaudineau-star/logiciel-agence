@@ -51,3 +51,19 @@ if (suites.length) montrerDate();
 document.querySelectorAll(".js-imprimer").forEach(function (bouton) {
   bouton.addEventListener("click", function () { window.print(); });
 });
+
+// 6. Dépôt d'une pièce : un bouton en français, et les noms des fichiers choisis.
+document.querySelectorAll(".depot").forEach(function (depot) {
+  var champ = depot.querySelector('input[type="file"]');
+  var bouton = depot.querySelector(".depot__bouton");
+  var noms = depot.querySelector(".depot__noms");
+  if (!champ || !bouton || !noms) return;
+  champ.classList.add("hors-vue");
+  bouton.hidden = false;
+  champ.addEventListener("change", function () {
+    var liste = Array.prototype.map.call(champ.files, function (fichier) { return fichier.name; });
+    noms.textContent = liste.length > 3 ? liste.length + " fichiers choisis" : liste.join(", ");
+    noms.hidden = !liste.length;
+    bouton.textContent = liste.length ? "Changer de fichiers" : "Choisir les fichiers";
+  });
+});

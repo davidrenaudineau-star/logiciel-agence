@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -329,6 +329,11 @@ def dossiers(request):
         "personnes": personnes})
 
 
+def _resume_pieces(maison):
+    from . import pieces
+    return pieces.resume(maison)
+
+
 def _resume_mandat(maison):
     from . import mandats
     return mandats.resume(maison)
@@ -353,6 +358,7 @@ def fiche_maison(request, pk):
         "taches": taches, "maintenant": maintenant, "statut": statut_parlant(maison),
         "estimation": estimer.resume(maison),
         "resume_mandat": _resume_mandat(maison),
+        "resume_pieces": _resume_pieces(maison),
         "echeance": echeance, "jours_restants": (echeance - timezone.localdate()).days if echeance else None,
         "a_valider": a_lui(CompteRendu.objects.filter(valide_par__isnull=True, mandat__maison=maison),
                            request.user, "mandat__responsable"),
@@ -885,3 +891,139 @@ def nouveau_proprietaire(request, pk):
     return render(request, "agence/proprietaire.html", {
         "onglet": "dossiers", "maison": maison, "erreur": erreur, "saisie": request.POST, "connues": connues,
         "titres": Proprietaire.Titre.choices})
+
+
+@reserve_a_l_agence
+def pieces(request, pk):
+    """Les pièces et diagnostics d'une maison : ce qui est là, ce qui manque, et pour quand."""
+    from . import pieces as dossier
+    _propre(request)
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    erreur = ""
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        try:
+            if action == "demander_au_vendeur":
+                faites = dossier.demander_au_vendeur(maison, request.user)
+                messages.success(request, f"{len(faites)} pièce{'s' if len(faites) > 1 else ''} notée"
+                                          f"{'s' if len(faites) > 1 else ''} « demandée ». Relance dans une semaine.")
+            elif action == "demander":
+                dossier.demander(maison, request.POST.get("cle", ""), request.user)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect("pieces", maison.pk)
+    toutes = dossier.lignes(maison)
+    premier = maison.proprietaires.select_related("personne").order_by("pk").first()
+    agent = request.user.get_full_name() or ""
+    return render(request, "agence/pieces.html", {
+        "onglet": "dossiers", "maison": maison, "erreur": erreur,
+        "diagnostics": [l for l in toutes if l["ligne"].groupe == "diagnostics"],
+        "papiers": [l for l in toutes if l["ligne"].groupe == "papiers"],
+        "avant_annonce": dossier.manques(maison, "annonce"), "avant_compromis": dossier.manques(maison, "compromis"),
+        "questions": dossier.questions_sans_reponse(maison), "refus_commande": dossier.peut_commander(maison),
+        "message": dossier.message_au_vendeur(maison, agent), "vendeur": premier.personne if premier else None,
+        "a_demander": any(l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "perimee") for l in toutes)})
+
+
+@reserve_a_l_agence
+def piece(request, pk, cle):
+    """Une pièce : la déposer, noter sa date et sa conclusion, la voir, la retirer."""
+    from . import pieces as dossier
+    _propre(request)
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    if cle not in dossier.PAR_CLE:
+        raise Http404
+    ligne = dossier.PAR_CLE[cle]
+    erreur = ""
+    if request.method == "POST":
+        action = request.POST.get("action", "recevoir")
+        try:
+            if action == "retirer":
+                dossier.retirer(maison, cle, request.user)
+                messages.success(request, f"{ligne.nom} : pièce retirée.")
+            elif action == "demander":
+                dossier.demander(maison, cle, request.user)
+            elif action == "retirer_feuille":
+                brut = request.POST.get("numero", "")
+                dossier.retirer_une_feuille(maison, cle, int(brut) if brut.isascii() and brut.isdigit() and len(brut) < 4 else 0,
+                                            request.user)
+                messages.success(request, "Fichier retiré.")
+                return redirect("piece", maison.pk, cle)
+            elif action in ("sans_objet", "avec_objet"):
+                dossier.noter_sans_objet(maison, cle, action == "sans_objet", request.POST.get("note", ""))
+            else:
+                fait_le = _jour(request.POST.get("fait_le"))
+                if request.POST.get("fait_le", "").strip() and not fait_le:
+                    raise ValidationError("La date n’est pas lisible : écrivez-la en chiffres, 14/03/2025.")
+                dossier.recevoir(maison, cle, request.user, request.FILES.getlist("fichier"), fait_le,
+                                 request.POST.get("resultat", ""), request.POST.get("note", ""),
+                                 request.POST.get("energie", ""), request.POST.get("climat", ""),
+                                 request.POST.get("depenses", ""))
+                messages.success(request, f"{ligne.nom} : pièce enregistrée.")
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect(reverse("pieces", args=[maison.pk]) + f"#l-{cle}")
+    etat = next(l for l in dossier.lignes(maison) if l["ligne"].cle == cle)
+    fiche = etat["piece"]
+    if erreur:
+        saisie = {cle_: request.POST.get(cle_, "") for cle_ in ("fait_le", "resultat", "note", "energie", "climat",
+                                                                 "depenses")}
+    else:
+        saisie = {"fait_le": fiche.date_document.strftime("%d/%m/%Y") if fiche and fiche.date_document else "",
+                  "resultat": fiche.resultat if fiche else "", "note": fiche.note if fiche else "",
+                  "energie": maison.classe_energie if cle == "dpe" else "",
+                  "climat": maison.classe_climat if cle == "dpe" else "",
+                  "depenses": maison.depenses_energie if cle == "dpe" else ""}
+    return render(request, "agence/piece.html", {
+        "onglet": "dossiers", "maison": maison, "ligne": ligne, "etat": etat, "piece": fiche, "erreur": erreur,
+        "feuilles": list(fiche.feuilles.all()) if fiche else [],
+        "saisie": saisie, "resultats": dossier.RESULTATS.get(cle, {}).items(), "lettres": dossier.LETTRES,
+        "diagnostic": ligne.groupe == "diagnostics", "refus_commande": dossier.peut_commander(maison),
+        "ecartable": ligne.groupe == "papiers" and cle not in ("titre", "taxe")})
+
+
+@reserve_a_l_agence
+def piece_fichier(request, pk, cle, numero=1):
+    """Un fichier d'une pièce : servi ici seulement, après le contrôle des droits."""
+    from django.http import FileResponse
+    from . import pieces as dossier
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    fiche = maison.pieces.filter(cle=cle).exclude(fichier="").first()
+    if fiche is None:
+        raise Http404
+    try:
+        contenu, extension, genre = dossier.ouvrir(fiche, numero)
+    except FileNotFoundError:
+        raise Http404
+    reponse = FileResponse(contenu, content_type=genre)
+    reponse["Content-Disposition"] = f'inline; filename="{cle}-maison-{maison.pk}-{numero}.{extension}"'
+    reponse["X-Content-Type-Options"] = "nosniff"
+    reponse["Cache-Control"] = "private, no-store"
+    return reponse
+
+
+@reserve_a_l_agence
+def questions_maison(request, pk):
+    """Quelques questions sur la maison : elles disent quels diagnostics sont dus."""
+    from . import pieces as dossier
+    _propre(request)
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    erreur = ""
+    if request.method == "POST":
+        brut = request.POST.get("annee", "").strip()
+        reponses = {champ: {"oui": True, "non": False}.get(request.POST.get(champ)) for champ, _ in dossier.QUESTIONS}
+        try:
+            if brut and not (len(brut) == 4 and brut.isascii() and brut.isdigit()):
+                raise ValidationError("L’année de construction s’écrit en quatre chiffres : 1987.")
+            dossier.repondre(maison, int(brut) if brut else None, reponses)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect("pieces", maison.pk)
+    return render(request, "agence/questions_maison.html", {
+        "onglet": "dossiers", "maison": maison, "erreur": erreur,
+        "annee": request.POST.get("annee", "") if erreur else (maison.annee_construction or ""),
+        "questions": [(champ, nom, {"oui": True, "non": False}.get(request.POST.get(champ)) if erreur
+                       else getattr(maison, champ)) for champ, nom in dossier.QUESTIONS]})

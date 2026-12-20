@@ -1,0 +1,41 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Pièces · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ maison.adresse }}</a>
+<header class="tete">
+<p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
+<h1>Pièces et diagnostics</h1>
+<p class="guide guide--petit">{% if avant_annonce %}Il manque {{ avant_annonce|length }} pièce{{ avant_annonce|pluralize }} pour publier l’annonce.{% elif avant_compromis %}Tout est là pour l’annonce. Il reste {{ avant_compromis|length }} pièce{{ avant_compromis|pluralize }} à réunir avant le compromis.{% else %}Le dossier est complet.{% endif %}</p>
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+
+{% if questions %}<a class="appel" href="{% url 'questions_maison' maison.pk %}">
+<span class="appel__texte"><b>{{ questions|length }} question{{ questions|pluralize }} sur la maison</b><span>Elles disent quels diagnostics sont dus. Deux minutes avec le vendeur.</span></span>
+<svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>{% endif %}
+
+<section aria-labelledby="t-diags"><h2 id="t-diags">Diagnostics</h2>
+{% if refus_commande %}<p class="note note--haut">{{ refus_commande }}</p>{% endif %}
+<div class="points points--liens points--pieces">
+{% for l in diagnostics %}{% include "agence/_ligne_piece.html" %}{% endfor %}
+</div>
+</section>
+
+<section aria-labelledby="t-papiers"><h2 id="t-papiers">Papiers de la maison</h2>
+<div class="points points--liens points--pieces">
+{% for l in papiers %}{% include "agence/_ligne_piece.html" %}{% endfor %}
+</div>
+</section>
+
+{% if message %}<section aria-labelledby="t-message"><h2 id="t-message">Message pour le vendeur</h2>
+<div class="lecture lecture--message"><p>{{ message|linebreaksbr }}</p></div>
+<div class="ligne-deux ligne-deux--haut">
+<a class="bouton bouton--doux bouton--second bouton--lien" href="sms:{{ vendeur.telephone|cut:' ' }}?&amp;body={{ message|urlencode }}">Par SMS</a>
+<a class="bouton bouton--doux bouton--second bouton--lien" href="mailto:{{ vendeur.courriel }}?subject={{ 'Documents pour la vente de votre maison'|urlencode }}&amp;body={{ message|urlencode }}">Par courriel</a>
+</div>
+{% if a_demander %}<form method="post">{% csrf_token %}
+<button type="submit" name="action" value="demander_au_vendeur" class="bouton bouton--doux bouton--large">C’est envoyé</button>
+<p class="note">Les pièces passent à « demandé », et une relance s’ajoute à votre liste dans une semaine.</p></form>{% endif %}
+</section>{% endif %}
+{% endblock %}

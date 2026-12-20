@@ -41,6 +41,25 @@ VENTES = [
 ]
 
 
+def _faux_pdf(cle):
+    """Une page blanche qui dit ce qu'elle est : la démonstration ne contient aucun vrai document."""
+    from django.core.files.base import ContentFile
+    texte = f"BT /F1 18 Tf 72 760 Td (Document de demonstration : {cle}) Tj ET".encode()
+    objets = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+              b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+              b"/Resources << /Font << /F1 5 0 R >> >> >>",
+              b"<< /Length %d >>\nstream\n%s\nendstream" % (len(texte), texte),
+              b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    corps, places = b"%PDF-1.4\n", []
+    for rang, objet in enumerate(objets, 1):
+        places.append(len(corps))
+        corps += b"%d 0 obj\n%s\nendobj\n" % (rang, objet)
+    table = len(corps)
+    corps += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objets) + 1)
+    corps += b"".join(b"%010d 00000 n \n" % place for place in places)
+    corps += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objets) + 1, table)
+    return ContentFile(corps, name=f"{cle}-demonstration.pdf")
+
 class Command(BaseCommand):
     help = "Crée de faux dossiers pour regarder les écrans (base d’essai seulement)."
 
@@ -127,6 +146,26 @@ class Command(BaseCommand):
             etat=Mandat.Etat.ESTIMEE, prix=695000, fiche_information_remise_le=vendredi, bareme_remis_le=vendredi)
         Tache.objects.create(titre="Rappeler Paul Vasseur après l’estimation", genre="appel", maison=maisons[3],
                              personne=paul, responsable=agent, pour_le=maintenant + timedelta(hours=4))
+
+        # Pièces et diagnostics : un dossier bien avancé, un autre qui commence.
+        from agence import pieces
+        jour = maintenant.date()
+        pieces.repondre(maisons[0], 1986, {"electricite_ancienne": True, "gaz_ancien": False,
+                                           "assainissement_individuel": False, "zone_termites": True,
+                                           "piscine": True, "lotissement": False})
+        recus = (("dpe", 30, "", {"energie": "C", "climat": "B", "depenses": "entre 1 850 et 2 550 € par an"}),
+                 ("erp", 150, "", {}), ("amiante", 30, "absence", {}), ("electricite", 30, "presence", {}),
+                 ("titre", None, "", {}), ("piscine", None, "", {}))
+        for cle, age, conclusion, plus in recus:
+            pieces.recevoir(maisons[0], cle, agent, fichier=_faux_pdf(cle), fait_le=jour - timedelta(days=age) if age else None,
+                            resultat=conclusion, note="Cabinet de démonstration" if age else "Copie remise par le vendeur",
+                            maintenant=maintenant, **plus)
+        pieces.demander(maisons[0], "termites", agent, maintenant - timedelta(days=4))
+        pieces.demander_au_vendeur(maisons[0], agent, maintenant - timedelta(days=4))
+        pieces.noter_sans_objet(maisons[0], "plans", True, "Le vendeur n’en a plus")
+        pieces.repondre(maisons[2], 1962, {"electricite_ancienne": True, "gaz_ancien": True,
+                                           "assainissement_individuel": None, "zone_termites": None,
+                                           "piscine": False, "lotissement": True})
 
         # Fausses ventes « publiques » pour l'écran d'estimation : voies inventées, prix plausibles.
         for commune, code, ventes in VENTES:

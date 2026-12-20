@@ -141,6 +141,14 @@ class Maison(AvecResponsable):
     audit_energetique_fourni = models.BooleanField(default=False)
     points_douteux = models.TextField(blank=True)
     photo = models.CharField(max_length=300, blank=True)  # emplacement de la photo principale
+    # Ce qui dit quels diagnostics sont dus. None = la question n'a pas encore été posée au vendeur.
+    annee_construction = models.PositiveSmallIntegerField(null=True, blank=True)
+    electricite_ancienne = models.BooleanField(null=True, blank=True)  # installation de plus de quinze ans
+    gaz_ancien = models.BooleanField(null=True, blank=True)  # installation de gaz de plus de quinze ans
+    assainissement_individuel = models.BooleanField(null=True, blank=True)  # fosse, pas de tout-à-l'égout
+    zone_termites = models.BooleanField(null=True, blank=True)  # commune visée par un arrêté préfectoral
+    piscine = models.BooleanField(null=True, blank=True)
+    lotissement = models.BooleanField(null=True, blank=True)  # lotissement ou copropriété : règlement, charges
     cle_recherche = models.CharField(max_length=300, blank=True, editable=False)
 
     def save(self, *args, **kwargs):
@@ -380,12 +388,39 @@ class Piece(models.Model):
         VENDEUR = "vendeur", "Agence et vendeur"
         ACHETEUR = "acheteur", "Agence, vendeur et acheteurs en visite"
 
+    class Etat(models.TextChoices):
+        A_DEMANDER = "a_demander", "À demander"
+        DEMANDEE = "demandee", "Demandée"
+        RECUE = "recue", "Reçue"
+        SANS_OBJET = "sans_objet", "Sans objet"
+
     maison = models.ForeignKey(Maison, on_delete=models.CASCADE, related_name="pieces")
     type = models.CharField(max_length=60)
+    cle = models.CharField(max_length=30, blank=True, db_index=True)  # la ligne de la liste (agence/pieces.py)
+    etat = models.CharField(max_length=20, choices=Etat.choices, default=Etat.RECUE)
     fichier = models.CharField(max_length=300, blank=True)  # emplacement dans le stockage
+    nom_fichier = models.CharField(max_length=120, blank=True)
+    demandee_le = models.DateField(null=True, blank=True)
+    recue_le = models.DateField(null=True, blank=True)
+    date_document = models.DateField(null=True, blank=True)  # le jour où le diagnostic a été fait
+    resultat = models.CharField(max_length=20, blank=True)  # absence, présence, anomalies…
+    note = models.CharField(max_length=200, blank=True)
+    ajoutee_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+")
     valable_jusqu_au = models.DateField(null=True, blank=True)
     visibilite = models.CharField(max_length=20, choices=Visibilite.choices, default=Visibilite.AGENCE)
     deposee_par = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.SET_NULL)
+
+
+class Feuille(models.Model):
+    """Un fichier d'une pièce : un PDF entier, ou la photo d'une page. Une pièce peut en avoir plusieurs."""
+    piece = models.ForeignKey(Piece, on_delete=models.CASCADE, related_name="feuilles")
+    fichier = models.CharField(max_length=300)  # emplacement dans le stockage
+    nom = models.CharField(max_length=120, blank=True)
+    ajoutee_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
 
 
 class Annonce(AvecResponsable):
