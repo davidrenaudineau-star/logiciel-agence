@@ -827,12 +827,13 @@ button.bouton--lien{width:100%}
 .lignes--simples li span{color:var(--second);font-size:14px}
 .lignes--simples a{color:var(--action);font-weight:600}
 .lignes--simples + .saisie{margin-top:24px}
-.jour__libre{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-height:48px;margin:0 0 12px;padding:0 6px 0 14px;border:1px dashed #DDD6C9;border-radius:14px;color:var(--second);font-size:14px;line-height:20px}
-.jour__libre b{font:500 16px/22px var(--titre);color:var(--second)}
-.jour__libre span{flex:1;min-width:0;white-space:nowrap}
-.jour__libre a{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-left:auto;color:var(--action);font:500 24px/1 var(--texte)}
+.jour__libre{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;margin:0 0 12px;padding:2px 6px 2px 14px;border:1px dashed #DDD6C9;border-radius:14px;color:var(--second);font-size:14px;line-height:22px}
+.jour__libre b{margin-right:6px;font:500 16px/22px var(--titre);color:var(--second);white-space:nowrap}
+.jour__quoi{flex:1;min-width:0}
+.jour__quoi i{display:inline-block;font-style:normal;white-space:nowrap}
+.jour__libre a{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:var(--action);font:500 24px/1 var(--texte)}
 .jour__libre a::after{content:"";position:absolute;inset:0}
-@media (max-width:359px){.jour__libre{padding:2px 6px 2px 14px}.jour__libre span{flex:1 1 auto}}
+@media (max-width:359px){.agenda__suite{gap:0 12px;font-size:13px}}
 .note--deja span{padding-left:12px;text-indent:-12px}
 .note--deja span + span{margin-top:4px}
 .choix .erreur{display:block;margin-top:8px}

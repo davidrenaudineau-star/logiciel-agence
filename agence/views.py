@@ -618,7 +618,7 @@ class NouvelleTache(forms.Form):
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
         attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"), input_formats=["%Y-%m-%dT%H:%M"])
     lieu = forms.CharField(label="Où", max_length=200, required=False, widget=forms.TextInput(
-        attrs={"placeholder": "Adresse du rendez-vous", "autocomplete": "off"}))
+        attrs={"placeholder": "Sinon, l’adresse du dossier", "autocomplete": "off"}))
 
     def clean_quand(self):
         quand = self.cleaned_data["quand"]
