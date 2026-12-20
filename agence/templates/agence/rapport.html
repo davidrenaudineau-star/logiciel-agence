@@ -1,0 +1,28 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Rapport des diagnostics · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'pieces' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Pièces</a>
+<header class="tete">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>Rapport des diagnostics</h1>
+<p class="guide guide--petit">Un seul dépôt pour tout ce que le cabinet a fait. Décochez ce qui n’est pas dans le rapport.</p>
+</header>
+{% if not lignes %}<p class="vide">Aucun diagnostic n’est attendu : tout est déjà rangé.</p>{% else %}
+<form method="post" enctype="multipart/form-data" class="saisie saisie--piece" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% include "agence/_depot.html" with titre_depot="Le rapport" %}
+<div class="groupe">
+<p class="champ"><label for="id_fait_le"><span>Fait le</span><i>la date en première page</i></label><input id="id_fait_le" name="fait_le" class="js-date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="{{ fait_le }}"></p>
+<p class="champ"><label for="id_cabinet"><span>Cabinet</span><i>facultatif</i></label><input id="id_cabinet" name="cabinet" maxlength="80" placeholder="Nom du diagnostiqueur" value="{{ cabinet }}"></p>
+</div>
+{% for l in lignes %}<fieldset class="diag"><legend class="hors-vue">{{ l.ligne.nom }}</legend>
+<label class="coche-simple coche-simple--carte"><input type="checkbox" name="dans_{{ l.ligne.cle }}" value="1"{% if l.coche %} checked{% endif %}><span><b>{{ l.ligne.nom }}</b></span></label>
+{% if l.resultats %}<div class="choix diag__conclusion"><div class="choix__options choix__options--deux">
+{% for valeur, nom in l.resultats %}<label><input type="radio" name="resultat_{{ l.ligne.cle }}" value="{{ valeur }}"{% if l.choisi == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div></div>{% endif %}
+{% if l.ligne.cle == "dpe" %}<div class="diag__dpe">{% include "agence/_dpe.html" %}</div>{% endif %}
+</fieldset>{% endfor %}
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ranger le rapport</button></div>
+</form>{% endif %}
+{% endblock %}

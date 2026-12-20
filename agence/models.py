@@ -74,6 +74,7 @@ class AvecResponsable(models.Model):
 class Personne(AvecResponsable):
     """Une personne n'a pas de rôle : elle peut vendre une maison et en acheter une autre."""
 
+    civilite = models.CharField(max_length=10, blank=True)  # « Monsieur », « Madame » : pour écrire au client
     prenom = models.CharField(max_length=80, blank=True)
     nom = models.CharField(max_length=120)
     courriel = models.EmailField(blank=True)
@@ -148,7 +149,19 @@ class Maison(AvecResponsable):
     assainissement_individuel = models.BooleanField(null=True, blank=True)  # fosse, pas de tout-à-l'égout
     zone_termites = models.BooleanField(null=True, blank=True)  # commune visée par un arrêté préfectoral
     piscine = models.BooleanField(null=True, blank=True)
-    lotissement = models.BooleanField(null=True, blank=True)  # lotissement ou copropriété : règlement, charges
+    lotissement = models.BooleanField(null=True, blank=True)  # règlement, cahier des charges, association
+    copropriete = models.BooleanField(null=True, blank=True)  # parties communes et charges : un autre dossier
+    travaux_recents = models.BooleanField(null=True, blank=True)  # gros travaux de moins de dix ans
+    panneaux_solaires = models.BooleanField(null=True, blank=True)
+    forage = models.BooleanField(null=True, blank=True)  # forage ou puits
+    cuve = models.BooleanField(null=True, blank=True)  # cuve à fioul ou citerne de gaz
+    # Ce que le DPE dit en chiffres : l'annonce et les sites d'annonces les demandent.
+    dpe_consommation = models.PositiveSmallIntegerField(null=True, blank=True)  # kWh par m² et par an
+    dpe_emissions = models.PositiveSmallIntegerField(null=True, blank=True)  # kg de CO2 par m² et par an
+    dpe_depense_min = models.PositiveIntegerField(null=True, blank=True)  # euros par an
+    dpe_depense_max = models.PositiveIntegerField(null=True, blank=True)
+    dpe_annee_prix = models.PositiveSmallIntegerField(null=True, blank=True)  # année des prix de l'énergie retenus
+    dpe_numero = models.CharField(max_length=20, blank=True)  # numéro du DPE à l'ADEME
     cle_recherche = models.CharField(max_length=300, blank=True, editable=False)
 
     def save(self, *args, **kwargs):
@@ -410,6 +423,13 @@ class Piece(models.Model):
     valable_jusqu_au = models.DateField(null=True, blank=True)
     visibilite = models.CharField(max_length=20, choices=Visibilite.choices, default=Visibilite.AGENCE)
     deposee_par = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.SET_NULL)
+    cabinet = models.CharField(max_length=80, blank=True)  # le diagnostiqueur à qui c'est commandé
+    visite_le = models.DateField(null=True, blank=True)  # le jour où il passe chez le vendeur
+    vendeur_prevenu_le = models.DateField(null=True, blank=True)  # accusé de réception, ou date de passage annoncée
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["maison", "cle"], condition=~models.Q(cle=""),
+                                               name="une_piece_par_ligne")]
 
 
 class Feuille(models.Model):
@@ -417,6 +437,7 @@ class Feuille(models.Model):
     piece = models.ForeignKey(Piece, on_delete=models.CASCADE, related_name="feuilles")
     fichier = models.CharField(max_length=300)  # emplacement dans le stockage
     nom = models.CharField(max_length=120, blank=True)
+    empreinte = models.CharField(max_length=64, blank=True)  # pour ne pas ranger deux fois le même fichier
     ajoutee_le = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -448,16 +469,14 @@ class Annonce(AvecResponsable):
             manques.append("prix")
         if not self.honoraires_a_la_charge_de:
             manques.append("qui paie les honoraires")
+        from . import pieces
+        manques += [f"pièce à jour : {nom}" for nom in pieces.manques(maison, "annonce")]
         if not maison.classe_energie or not maison.classe_climat:
             manques.append("étiquettes énergie et climat")
         if not maison.depenses_energie:
             manques.append("estimation des dépenses d'énergie")
-        if not maison.risques_renseignes:
-            manques.append("mention des risques")
         if maison.debroussaillement is None:
             manques.append("réponse sur l'obligation de débroussaillement")
-        if maison.audit_energetique_requis and not maison.audit_energetique_fourni:
-            manques.append("audit énergétique (classe E, F ou G)")
         if not self.validee_par_le_vendeur_le:
             manques.append("validation de l'annonce par le vendeur")
         return manques

@@ -1117,18 +1117,28 @@ class SignerLeMandat(Base):
         self.assertEqual(self.client.post(self.adresse, {"action": "remis", "document": "fiche"}).status_code, 404)
 
 
-@override_settings(MEDIA_ROOT="/tmp/depot-essais")
 class PiecesEtDiagnostics(Base):
     PDF = b"%PDF-1.4 essai"
+    JPEG = b"\xff\xd8\xff\xe0 page"
+    DPE = {"fait_le": "14/03/2025", "energie": "F", "climat": "e", "consommation": "352", "emissions": "71",
+           "depense_min": "3 100", "depense_max": "4200", "annee_prix": "2023", "action": "recevoir"}
 
     def setUp(self):
+        import shutil
+        import tempfile
         super().setUp()
+        self.depot = tempfile.mkdtemp(prefix="depot-essais-")
+        reglage = self.settings(MEDIA_ROOT=self.depot)
+        reglage.enable()
+        self.addCleanup(shutil.rmtree, self.depot, True)
+        self.addCleanup(reglage.disable)
         self.demande = recevoir_demande(nom="Durand", prenom="Anne", telephone="06 39 98 00 01", canal="site",
                                         objet="estimation", adresse="12 chemin des Oliviers", commune="Éguilles",
                                         responsable=self.titulaire)
         self.maison, self.personne = self.demande.maison, self.demande.personne
         self.client.force_login(self.titulaire)
         self.liste = reverse("pieces", args=[self.maison.pk])
+        self.rapport = reverse("rapport_diagnostics", args=[self.maison.pk])
 
     def _fichier(self, contenu=None, nom="dpe.pdf"):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -1137,6 +1147,15 @@ class PiecesEtDiagnostics(Base):
     def _piece(self, cle):
         return reverse("piece", args=[self.maison.pk, cle])
 
+    def _etats(self):
+        from agence import pieces
+        self.maison.refresh_from_db()
+        return {l["ligne"].cle: l["etat"] for l in pieces.lignes(self.maison)}
+
+    def _ranges(self):
+        import os
+        return sorted(nom for _, _, noms in os.walk(self.depot) for nom in noms)
+
     def _signer(self, jours=20):
         from agence.models import Mandat as M
         mandat = self.maison.mandats.get()
@@ -1144,6 +1163,15 @@ class PiecesEtDiagnostics(Base):
         mandat.signe_le = timezone.now() - timedelta(days=jours)
         mandat.save()
         return mandat
+
+    def _repondre(self, annee="1986", **reponses):
+        tout = {"electricite_ancienne": "oui", "gaz_ancien": "non", "assainissement_individuel": "non",
+                "zone_termites": "oui", "piscine": "non", "lotissement": "non", "copropriete": "non",
+                "travaux_recents": "non", "panneaux_solaires": "non", "forage": "non", "cuve": "non"}
+        tout.update(reponses)
+        reponse = self.client.post(reverse("questions_maison", args=[self.maison.pk]), dict(tout, annee=annee))
+        self.maison.refresh_from_db()
+        return reponse
 
     def test_les_durees_de_validite(self):
         from datetime import date
@@ -1157,123 +1185,297 @@ class PiecesEtDiagnostics(Base):
         self.assertEqual(pieces.fin_de_validite("plomb", fait, "presence"), date(2027, 3, 14))
         self.assertIsNone(pieces.fin_de_validite("plomb", fait, "absence"))
         self.assertEqual(pieces.fin_de_validite("erp", date(2026, 8, 31)), date(2027, 2, 28))
+        # Un repérage d'amiante d'avant avril 2013 est à refaire, même sans amiante.
+        self.assertEqual(pieces.fin_de_validite("amiante", date(2013, 3, 31), "absence"), date(2013, 3, 31))
+        self.assertIsNone(pieces.fin_de_validite("amiante", date(2013, 4, 1), "absence"))
 
     def test_la_liste_suit_la_maison(self):
+        etats = self._etats()
+        self.assertEqual((etats["amiante"], etats["audit"], etats["dpe"]), ("a_preciser", "a_preciser", "a_demander"))
+        reponse = self.client.get(self.liste)
+        self.assertContains(reponse, "12 questions sur la maison")
+        # Mandat pas signé : on ne propose pas de commander, on demande ce que le vendeur a déjà.
+        self.assertContains(reponse, "Le vendeur l’a-t-il déjà ?")
+        self.assertNotContains(reponse, "À commander")
+        self.assertContains(reponse, "Pour publier l’annonce, il manque : performance énergétique (dpe), état des risques.")
+        self.assertContains(self._repondre(annee="87"), "quatre chiffres")
+        self._repondre(annee="2004", zone_termites="")
+        vus = self._etats()
+        self.assertEqual((vus["amiante"], vus["plomb"], vus["electricite"], vus["gaz"], vus["termites"], vus["piscine"],
+                          vus["raccordement"], vus["assainissement"], vus["copropriete"], vus["forage"]),
+                         ("sans_objet", "sans_objet", "a_demander", "sans_objet", "a_preciser", "sans_objet",
+                          "a_demander", "sans_objet", "sans_objet", "sans_objet"))
+        self.assertContains(self.client.get(self.liste), "À vérifier par l’agence")
+        # Une fosse : le contrôle de la fosse remplace celui du raccordement. Des panneaux, un puits : leurs papiers.
+        self._repondre(annee="1940", assainissement_individuel="oui", panneaux_solaires="oui", forage="oui",
+                       travaux_recents="oui")
+        vus = self._etats()
+        self.assertEqual((vus["amiante"], vus["plomb"], vus["raccordement"], vus["assainissement"], vus["solaire"],
+                          vus["forage"], vus["dommages"]),
+                         ("a_demander", "a_demander", "sans_objet", "a_demander", "a_demander", "a_demander", "a_demander"))
+
+    def test_amiante_entre_1997_et_1999_et_copropriete(self):
         from agence import pieces
-        etats = lambda: {l["ligne"].cle: l["etat"] for l in pieces.lignes(self.maison)}
-        self.assertEqual((etats()["amiante"], etats()["audit"], etats()["dpe"]), ("a_preciser", "a_preciser", "a_demander"))
-        self.assertContains(self.client.get(self.liste), "7 questions sur la maison")
-        questions = reverse("questions_maison", args=[self.maison.pk])
-        self.assertContains(self.client.post(questions, {"annee": "87"}), "quatre chiffres")
-        self.client.post(questions, {"annee": "2004", "electricite_ancienne": "oui", "gaz_ancien": "non",
-                                     "assainissement_individuel": "non", "zone_termites": "", "piscine": "non",
-                                     "lotissement": "non"})
-        self.maison.refresh_from_db()
-        vus = etats()
-        self.assertEqual((vus["amiante"], vus["plomb"], vus["electricite"], vus["gaz"], vus["termites"], vus["piscine"]),
-                         ("sans_objet", "sans_objet", "a_demander", "sans_objet", "a_preciser", "sans_objet"))
-        self.maison.refresh_from_db()
-        self.maison.annee_construction = 1940
-        self.maison.save()
-        self.assertEqual((etats()["amiante"], etats()["plomb"]), ("a_demander", "a_demander"))
+        self._repondre(annee="1998", copropriete="oui")
+        vus = self._etats()
+        # Achevée en 1998 : le permis peut dater d'avant juillet 1997. Dû par prudence, écartable à la main.
+        self.assertEqual((vus["amiante"], vus["copropriete"], vus["audit"]), ("a_demander", "a_demander", "sans_objet"))
+        self.assertContains(self.client.get(self.liste), "permis peut-être d’avant juillet 1997")
+        self.client.post(self._piece("amiante"), {"action": "sans_objet", "note": "Permis de mars 1998"})
+        self.assertEqual(self._etats()["amiante"], "sans_objet")
+        self._repondre(annee="1990", copropriete="non")
+        self.assertContains(self.client.post(self._piece("amiante"), {"action": "sans_objet"}), "ne peut pas être écartée")
+        # Hors copropriété, une maison classée F doit l'audit.
+        self.client.post(self._piece("dpe"), dict(self.DPE, fichier=self._fichier()))
+        self.assertEqual(self._etats()["audit"], "a_demander")
+        self.assertEqual(pieces.manques(self.maison, "annonce"), ["Audit énergétique", "État des risques"])
 
     def test_recevoir_le_dpe_remplit_la_maison(self):
-        from agence import pieces
         from agence.models import Piece
         dpe = self._piece("dpe")
-        base = {"fait_le": "14/03/2025", "energie": "F", "climat": "e", "depenses": "entre 3 100 et 4 200 € par an"}
+        base = self.DPE
         self.assertContains(self.client.post(dpe, dict(base, fait_le="")), "date du diagnostic")
         self.assertContains(self.client.post(dpe, dict(base, fait_le="30/06/2021")), "plus valable")
         self.assertContains(self.client.post(dpe, dict(base, energie="H")), "deux lettres")
+        self.assertContains(self.client.post(dpe, dict(base, depense_max="")), "de tant à tant")
+        self.assertContains(self.client.post(dpe, dict(base, annee_prix="1999")), "2021 ou après")
+        self.assertContains(self.client.post(dpe, dict(base, consommation="beaucoup")), "nombre entier")
+        self.assertContains(self.client.post(dpe, dict(base, numero="26<13")), "chiffres et de lettres")
         self.assertContains(self.client.post(dpe, base), "Ajoutez le fichier")
+        self.assertContains(self.client.post(dpe, dict(base, action="n_importe_quoi")), "n’existe pas")
         self.assertContains(self.client.post(dpe, dict(base, fichier=self._fichier(b"MZ programme"))), "Seuls un PDF")
-        self.client.post(dpe, dict(base, fichier=self._fichier()))
+        # Un bon fichier et un mauvais dans le même envoi : rien n'est rangé, rien ne traîne dans le stockage.
+        self.client.post(dpe, dict(base, fichier=[self._fichier(), self._fichier(b"MZ programme", "x.pdf")]))
+        self.assertEqual((self._ranges(), Piece.objects.filter(cle="dpe").count()), ([], 0))
+        self.client.post(dpe, dict(base, fichier=self._fichier(), numero="2613e0123456a"))
         self.maison.refresh_from_db()
-        piece = Piece.objects.get(maison=self.maison, cle="dpe")
-        self.assertEqual((self.maison.classe_energie, self.maison.classe_climat, piece.valable_jusqu_au.isoformat()),
-                         ("F", "E", "2035-03-14"))
+        m, piece = self.maison, Piece.objects.get(maison=self.maison, cle="dpe")
+        self.assertEqual((m.classe_energie, m.classe_climat, m.dpe_consommation, m.dpe_emissions, m.dpe_numero,
+                          piece.valable_jusqu_au.isoformat()), ("F", "E", 352, 71, "2613E0123456A", "2035-03-14"))
+        self.assertEqual(m.depenses_energie, "entre 3\u202f100 et 4\u202f200 € par an (prix de l’énergie de 2023)")
         self.assertTrue(piece.fichier.startswith(f"pieces/{self.maison.pk}/dpe-"))
-        # Classée F : l'audit devient dû, et manque pour l'annonce avec l'état des risques.
-        self.assertEqual(pieces.manques(self.maison, "annonce"), ["Audit énergétique", "État des risques"])
         reponse = self.client.get(self.liste)
-        self.assertContains(reponse, "Il manque 2 pièces pour publier l’annonce")
+        self.assertContains(reponse, "Pour publier l’annonce, il manque : audit énergétique, état des risques.")
         self.assertContains(reponse, "Énergie F · climat E")
-        # Le fichier ne se lit qu'en passant par la vue, et pas par un collègue.
+        # Le fichier ne se lit qu'en passant par la vue, et pas par un collègue ni par un client.
         fichier = reverse("piece_fichier", args=[self.maison.pk, "dpe"])
         servi = self.client.get(fichier)
         self.assertEqual((servi.status_code, servi["Content-Type"], b"".join(servi.streaming_content)),
                          (200, "application/pdf", self.PDF))
         self.client.force_login(self.nego)
-        for adresse in (fichier, dpe, self.liste, reverse("questions_maison", args=[self.maison.pk])):
+        for adresse in (fichier, dpe, self.liste, self.rapport, reverse("questions_maison", args=[self.maison.pk])):
             self.assertEqual(self.client.get(adresse).status_code, 404)
         self.client.force_login(self.client_final)
-        self.assertEqual(self.client.get(fichier).status_code, 403)
-        # Plusieurs photos pour une même pièce : chacune se voit et se retire seule.
+        for adresse in (fichier, dpe, self.liste, self.rapport, reverse("questions_maison", args=[self.maison.pk])):
+            self.assertEqual(self.client.get(adresse).status_code, 403)
+        # Retirer : les fichiers disparaissent, les chiffres aussi, et c'est au journal.
         self.client.force_login(self.titulaire)
-        JPEG = b"\xff\xd8\xff\xe0 page"
-        self.client.post(dpe, dict(base, fichier=[self._fichier(JPEG, "p2.jpg"), self._fichier(JPEG + b"3", "p3.jpg")]))
-        piece.refresh_from_db()
-        self.assertEqual([f.nom for f in piece.feuilles.all()], ["dpe.pdf", "p2.jpg", "p3.jpg"])
-        page = lambda n: self.client.get(reverse("piece_feuille", args=[self.maison.pk, "dpe", n]))
-        self.assertEqual((page(3)["Content-Type"], page(4).status_code), ("image/jpeg", 404))
-        self.assertContains(self.client.get(dpe), "Fichier 3")
-        self.client.post(dpe, {"action": "retirer_feuille", "numero": "1"})
-        piece.refresh_from_db()
-        self.assertEqual(([f.nom for f in piece.feuilles.all()], piece.nom_fichier), (["p2.jpg", "p3.jpg"], "p2.jpg"))
-        self.assertEqual(self.client.post(dpe, {"action": "retirer_feuille", "numero": "9"}).status_code, 200)
-        self.client.force_login(self.nego)
-        self.assertEqual(self.client.post(dpe, {"action": "retirer_feuille", "numero": "1"}).status_code, 404)
-        # Retirer : le fichier disparaît, les lettres aussi, et c'est au journal.
-        self.client.force_login(self.titulaire)
-        self.client.post(dpe, {"action": "retirer"})
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(dpe, {"action": "retirer"})
         self.maison.refresh_from_db()
-        self.assertEqual((self.maison.classe_energie, Piece.objects.filter(cle="dpe").count()), ("", 0))
+        self.assertEqual((self.maison.classe_energie, self.maison.dpe_consommation, self.maison.depenses_energie,
+                          Piece.objects.filter(cle="dpe").count(), self._ranges()), ("", None, "", 0, []))
         self.assertEqual(self.client.get(fichier).status_code, 404)
         self.assertTrue(Journal.objects.filter(action="pièce retirée").exists())
 
-    def test_perime_et_bientot_perime(self):
+    def test_plusieurs_photos_pour_une_piece(self):
+        from agence.models import Piece
+        titre = self._piece("titre")
+        envoi = lambda *fichiers: self.client.post(titre, {"action": "recevoir", "fichier": list(fichiers)})
+        envoi(self._fichier(nom="p1.pdf"), self._fichier(self.JPEG, "p2.jpg"), self._fichier(self.JPEG + b"3", "p3.jpg"))
+        piece = Piece.objects.get(cle="titre")
+        self.assertEqual([f.nom for f in piece.feuilles.all()], ["p1.pdf", "p2.jpg", "p3.jpg"])
+        # Le double appui, ou la même photo renvoyée : pas de doublon, ni en base ni dans le stockage.
+        envoi(self._fichier(nom="p1.pdf"), self._fichier(self.JPEG, "encore.jpg"))
+        self.assertEqual((piece.feuilles.count(), len(self._ranges())), (3, 3))
+        page = lambda n: self.client.get(reverse("piece_feuille", args=[self.maison.pk, "titre", n]))
+        self.assertEqual((page(3)["Content-Type"], page(4).status_code), ("image/jpeg", 404))
+        self.assertContains(self.client.get(titre), "Fichier 3")
+        # Retirer vise un fichier précis : appuyer deux fois n'en enlève qu'un.
+        premiere = piece.feuilles.first().pk
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(titre, {"action": "retirer_feuille", "feuille": premiere})
+            self.assertContains(self.client.post(titre, {"action": "retirer_feuille", "feuille": premiere}), "déjà été retiré")
+        piece.refresh_from_db()
+        self.assertEqual(([f.nom for f in piece.feuilles.all()], piece.nom_fichier, len(self._ranges())),
+                         (["p2.jpg", "p3.jpg"], "p2.jpg", 2))
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.post(titre, {"action": "retirer_feuille", "feuille": piece.feuilles.first().pk}).status_code, 404)
+        # Le dernier fichier retiré : la pièce n'est plus « reçue », elle manque de nouveau pour le compromis.
+        self.client.force_login(self.titulaire)
+        with self.captureOnCommitCallbacks(execute=True):
+            for feuille in list(piece.feuilles.all()):
+                self.client.post(titre, {"action": "retirer_feuille", "feuille": feuille.pk})
+        self.assertEqual((self._etats()["titre"], Piece.objects.filter(cle="titre").count(), self._ranges()),
+                         ("a_demander", 0, []))
+
+    def test_perime_bientot_perime_et_document_refait(self):
         from agence import pieces
-        ancien = (timezone.localdate() - timedelta(days=200)).strftime("%d/%m/%Y")
-        recent = (timezone.localdate() - timedelta(days=150)).strftime("%d/%m/%Y")
-        self.client.post(self._piece("erp"), {"fait_le": ancien, "note": "Vu sur papier"})
+        from agence.models import Annonce, Piece
+        jour = lambda age: (timezone.localdate() - timedelta(days=age)).strftime("%d/%m/%Y")
+        erp = self._piece("erp")
+        self.client.post(erp, {"action": "recevoir", "fait_le": jour(200), "fichier": self._fichier(nom="ancien.pdf")})
         etat = lambda cle: next(l for l in pieces.lignes(self.maison) if l["ligne"].cle == cle)
         self.assertEqual((etat("erp")["etat"], etat("erp")["manque"]), ("perimee", True))
         self.assertContains(self.client.get(self.liste), "à refaire")
-        self.client.post(self._piece("erp"), {"fait_le": recent, "note": "Vu sur papier"})
+        # Périmé : l'annonce est bloquée, même si l'état des risques a été rangé un jour.
+        annonce = Annonce(mandat=self.maison.mandats.get())
+        self.assertIn("pièce à jour : État des risques", annonce.mentions_manquantes())
+        # Changer la date sans nouveau fichier ne « renouvelle » pas le document.
+        self.assertContains(self.client.post(erp, {"action": "recevoir", "fait_le": jour(150)}), "nouveau document")
+        self.assertEqual(etat("erp")["etat"], "perimee")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(erp, {"action": "recevoir", "fait_le": jour(150),
+                                   "fichier": self._fichier(self.PDF + b" refait", "nouveau.pdf")})
+        piece = Piece.objects.get(cle="erp")
+        self.assertEqual(([f.nom for f in piece.feuilles.all()], len(self._ranges()), piece.recue_le),
+                         (["nouveau.pdf"], 1, timezone.localdate()))
         self.assertEqual((etat("erp")["etat"], etat("erp")["manque"]), ("bientot", False))
-        self.assertContains(self.client.post(self._piece("amiante"), {"fait_le": recent, "note": "x"}), "conclusion")
+        self.assertContains(self.client.get(self.liste), "Expire le")
+        self.assertNotIn("pièce à jour : État des risques", annonce.mentions_manquantes())
+        self._repondre()
+        self.assertContains(self.client.post(self._piece("termites"), {"action": "recevoir", "fait_le": jour(10), "note": "x"}),
+                            "conclusion")
         demain = (timezone.localdate() + timedelta(days=1)).strftime("%d/%m/%Y")
-        self.assertContains(self.client.post(self._piece("erp"), {"fait_le": demain, "note": "x"}), "pas possible")
+        self.assertContains(self.client.post(erp, {"action": "recevoir", "fait_le": demain, "note": "x"}), "pas possible")
 
-    def test_rien_ne_se_commande_sans_mandat_ni_pendant_le_delai(self):
-        from agence.models import Piece
+    def test_commander_les_diagnostics_en_une_fois(self):
+        from agence import pieces
+        from agence.models import Piece, Proprietaire
+        Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre="seul")
+        self._repondre()
+        commander = lambda **plus: self.client.post(self.liste, dict({"action": "commander"}, **plus))
+        self.assertContains(commander(), "n’est pas signé")
         self.assertContains(self.client.post(self._piece("dpe"), {"action": "demander"}), "n’est pas signé")
         mandat = self._signer(jours=3)
-        self.assertContains(self.client.post(self._piece("dpe"), {"action": "demander"}), "Délai de rétractation")
+        self.assertContains(commander(), "Délai de rétractation")
+        self.assertIn("La loi me demande d’attendre la fin de votre délai de rétractation",
+                      pieces.message_au_vendeur(self.maison, self.titulaire))
         mandat.demande_expresse_le = timezone.now()
         mandat.save()
-        self.client.post(self._piece("dpe"), {"action": "demander"})
-        self.assertEqual(Piece.objects.get(cle="dpe").etat, Piece.Etat.DEMANDEE)
-        self.assertContains(self.client.get(self.liste), "Commandé le")
+        self.assertContains(self.client.get(self.liste), "Commander les 5 diagnostics")
+        self.assertContains(commander(visite_le="hier"), "pas lisible")
+        self.assertContains(commander(visite_le="01/01/2020"), "déjà passé")
+        commander(cabinet="Cabinet Mistral")
+        etats = self._etats()
+        self.assertEqual([etats[cle] for cle in ("dpe", "erp", "amiante", "electricite", "termites", "audit", "gaz")],
+                         ["demandee"] * 5 + ["a_preciser", "sans_objet"])
+        self.assertContains(self.client.get(self.liste), "Noter le jour de passage")
+        self.assertEqual(pieces.message_du_passage(self.maison), "")
+        # Le jour de passage arrive après : il s'ajoute, et le vendeur est prévenu par écrit, une seule fois.
+        passage = timezone.localdate() + timedelta(days=6)
+        commander(cabinet="Cabinet Mistral", visite_le=passage.strftime("%d%m%Y"))
+        self.assertEqual(Piece.objects.filter(visite_le=passage, cabinet="Cabinet Mistral").count(), 5)
+        message = pieces.message_du_passage(self.maison, self.titulaire)
+        self.assertIn("Cabinet Mistral passera le", message)
+        self.assertIn("tableau électrique", message)
+        self.assertContains(self.client.get(self.liste), "Passage du diagnostiqueur")
+        self.client.post(self.liste, {"action": "passage"})
+        self.assertNotContains(self.client.get(self.liste), "Passage du diagnostiqueur")
+        self.assertContains(commander(), "rien de nouveau")
+        # Une pièce qui n'est pas due ne se « commande » pas.
+        self.assertContains(self.client.post(self._piece("gaz"), {"action": "demander"}), "n’est pas due")
 
-    def test_message_au_vendeur_relance_et_pieces_ecartees(self):
+    def test_le_rapport_du_cabinet_se_range_en_une_fois(self):
+        from agence.models import Feuille, Piece
+        self._repondre()
+        self._signer()
+        self.client.post(self.liste, {"action": "commander"})
+        page = self.client.get(self.rapport)
+        for nom in ("Performance énergétique (DPE)", "État des risques", "Amiante", "Électricité", "Termites",
+                    "Audit énergétique"):
+            self.assertContains(page, nom)
+        self.assertNotContains(page, "Plomb")
+        envoi = {"fait_le": "02/12/2026", "cabinet": "Cabinet Mistral", "dans_dpe": "1", "dans_erp": "1",
+                 "dans_amiante": "1", "dans_electricite": "1", "dans_termites": "1", "resultat_amiante": "absence",
+                 "resultat_electricite": "presence", **{c: v for c, v in self.DPE.items() if c not in ("fait_le", "action")},
+                 "energie": "C", "climat": "B"}
+        self.assertContains(self.client.post(self.rapport, envoi), "Ajoutez le rapport")
+        self.assertContains(self.client.post(self.rapport, dict(envoi, fichier=self._fichier())), "Termites : indiquez la conclusion")
+        self.assertEqual((self._ranges(), Piece.objects.filter(etat="recue").count()), ([], 0))
+        self.assertContains(self.client.post(self.rapport, {"fait_le": "02/12/2026", "fichier": self._fichier()}),
+                            "Cochez au moins un diagnostic")
+        self.assertContains(self.client.post(self.rapport, dict(envoi, fait_le="", fichier=self._fichier())), "date du rapport")
+        self.client.post(self.rapport, dict(envoi, resultat_termites="absence", fichier=self._fichier(nom="rapport.pdf")))
+        etats = self._etats()
+        self.assertEqual([etats[c] for c in ("dpe", "erp", "amiante", "electricite", "termites", "audit")],
+                         ["recue"] * 5 + ["sans_objet"])
+        # Un seul fichier dans le stockage, montré par les cinq lignes.
+        self.assertEqual((len(self._ranges()), Feuille.objects.count(), self.maison.classe_energie), (1, 5, "C"))
+        self.assertContains(self.client.get(self.liste), "Tout est là pour l’annonce.")
+        # Retirer une ligne ne casse pas les autres : le fichier reste tant qu'une pièce le montre.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self._piece("termites"), {"action": "retirer"})
+        self.assertEqual((len(self._ranges()), self.client.get(reverse("piece_fichier", args=[self.maison.pk, "dpe"])).status_code),
+                         (1, 200))
+        with self.captureOnCommitCallbacks(execute=True):
+            for cle in ("dpe", "erp", "amiante", "electricite"):
+                self.client.post(self._piece(cle), {"action": "retirer"})
+        self.assertEqual(self._ranges(), [])
+        # Un diagnostic qui n'est pas attendu ne s'ajoute pas par un envoi fabriqué.
+        self.assertContains(self.client.post(self.rapport, {"fait_le": "02/12/2026", "dans_gaz": "1", "resultat_gaz": "absence",
+                                                           "fichier": self._fichier()}), "Cochez au moins un diagnostic")
+
+    def test_ce_que_le_vendeur_recoit(self):
+        """Le client de l'agence : ce qu'on lui écrit, dans ses mots, sans lui redemander ce qu'il a donné."""
         from agence import pieces
-        from agence.models import Proprietaire
+        from agence.models import Proprietaire, Reglage
         Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre="seul")
+        Reglage.objects.create(cle="agence_nom", valeur="Agence d’essai")
+        self.titulaire.telephone = "04 42 00 00 00"
+        self.titulaire.save()
+        self._repondre(travaux_recents="oui")
+        message = pieces.message_au_vendeur(self.maison, self.titulaire)
+        self.assertTrue(message.startswith("Bonjour Anne,"))
+        self.personne.civilite = "Madame"
+        self.personne.save()
+        message = pieces.message_au_vendeur(self.maison, self.titulaire)
+        self.assertTrue(message.startswith("Bonjour Madame Durand,"))
+        # Pourquoi, où trouver chaque papier, pour quand, comment, et que faire s'il manque.
+        for attendu in ("le notaire et les acheteurs auront besoin", "impots.gouv.fr", "je le demande à votre notaire",
+                        "Si vous les avez, ils rassurent les acheteurs", "en réponse à ce message", "si possible avant le ",
+                        "Si un document vous manque", "Je vous confirme chaque réception",
+                        "Vos documents ne sont vus que par l’agence", "Agence d’essai · 04 42 00 00 00"):
+            self.assertIn(attendu, message)
+        # Ses mots à lui : aucun sigle du métier, et rien de ce que l'agence fait elle-même.
+        for jargon in ("DPE", "ERP", "SPANC", "assainissement", "raccordement", "termites", "Carrez", "diagnostic technique"):
+            self.assertNotIn(jargon, message)
+        # L'indispensable avant l'utile ; chaque papier une seule fois.
+        self.assertLess(message.index("titre de propriété"), message.index("Les plans de la maison"))
+        self.assertEqual(message.count("taxe foncière"), 1)
+        # Mandat non signé : on ne parle pas de commander, on demande ce qu'il a déjà.
+        self.assertIn("Si vous avez déjà des diagnostics", message)
+        self.assertNotIn("je les commande", message)
         reponse = self.client.get(self.liste)
-        self.assertContains(reponse, "pourriez-vous retrouver ces documents")
-        self.assertContains(reponse, "- Titre de propriété")
+        self.assertContains(reponse, "Message pour le vendeur")
         self.assertContains(self.client.post(self._piece("titre"), {"action": "sans_objet"}), "ne peut pas être écartée")
         self.client.post(self._piece("travaux"), {"action": "sans_objet", "note": "Aucuns travaux"})
-        self.assertNotIn("travaux", pieces.message_au_vendeur(self.maison))
+        self.assertNotIn("autorisations de la mairie", pieces.message_au_vendeur(self.maison))
         self.client.post(self.liste, {"action": "demander_au_vendeur"})
         relance = Tache.objects.get(maison=self.maison, titre="Relancer Anne Durand pour les pièces")
         self.assertEqual((relance.pour_le.date() - timezone.localdate()).days, 7)
         self.assertContains(self.client.post(self.liste, {"action": "demander_au_vendeur"}), "rien de nouveau")
-        # Tout ce que le vendeur devait donner est arrivé : la relance disparaît.
+        self.assertContains(self.client.get(self.liste), "Rappel pour le vendeur")
+        # Il envoie deux papiers : on lui confirme ce qui est arrivé, on ne lui redemande que le reste.
+        self.assertEqual(pieces.accuse_de_reception(self.maison), "")
+        for cle in ("titre", "taxe"):
+            self.client.post(self._piece(cle), {"action": "recevoir", "fichier": self._fichier(self.PDF + cle.encode())})
+        accuse = pieces.accuse_de_reception(self.maison, self.titulaire)
+        self.assertIn("J’ai bien reçu : titre de propriété, dernier avis de taxe foncière. Merci.", accuse)
+        self.assertIn("Il me manque encore : livret de famille, contrat de mariage, assurances des travaux récents", accuse)
+        rappel = pieces.message_au_vendeur(self.maison, self.titulaire)
+        self.assertNotIn("titre de propriété", rappel)
+        self.assertNotIn("taxe foncière", rappel)
+        self.assertContains(self.client.get(self.liste), "Accusé de réception")
+        self.client.post(self.liste, {"action": "accuse"})
+        self.assertEqual(pieces.accuse_de_reception(self.maison), "")
+        self.assertContains(self.client.post(self.liste, {"action": "accuse"}), "rien de nouveau")
+        # La relance ne recule pas à chaque papier reçu ; elle disparaît quand il a tout donné.
+        self.assertEqual(Tache.objects.get(titre__endswith="pour les pièces").pk, relance.pk)
         for l in pieces.lignes(self.maison):
             if l["ligne"].par == "vendeur" and l["etat"] == "demandee":
-                self.client.post(self._piece(l["ligne"].cle), {"note": "Vue sur papier", "fait_le": "01/12/2026",
-                                                               "resultat": "absence"})
+                self.client.post(self._piece(l["ligne"].cle), {"action": "recevoir", "note": "Vue sur papier"})
         self.assertFalse(Tache.objects.filter(maison=self.maison, titre__endswith="pour les pièces").exists())
+        self.assertIn("vous n’avez plus rien à chercher", pieces.accuse_de_reception(self.maison))
+        self.assertEqual(pieces.message_au_vendeur(self.maison), "")
         self.assertEqual(self.client.get(self._piece("inconnue")).status_code, 404)

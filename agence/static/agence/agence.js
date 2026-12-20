@@ -67,3 +67,13 @@ document.querySelectorAll(".depot").forEach(function (depot) {
     bouton.textContent = liste.length ? "Changer de fichiers" : "Choisir les fichiers";
   });
 });
+
+// 7. Une date se tape au pavé numérique : les barres se placent seules.
+document.querySelectorAll(".js-date").forEach(function (champ) {
+  champ.addEventListener("input", function (evenement) {
+    if (evenement.inputType && evenement.inputType.indexOf("delete") === 0) return;
+    var chiffres = champ.value.replace(/\D/g, "").slice(0, 8);
+    champ.value = chiffres.length > 4 ? chiffres.slice(0, 2) + "/" + chiffres.slice(2, 4) + "/" + chiffres.slice(4)
+      : chiffres.length > 2 ? chiffres.slice(0, 2) + "/" + chiffres.slice(2) : chiffres;
+  });
+});

@@ -88,6 +88,7 @@ class Command(BaseCommand):
                     ("Nadine", "Rostaing", "06 39 98 01 52", 2, 1150000, 21)]
         for prenom, nom, telephone, rang, prix, jours in vendeurs:
             vendeur = Personne.objects.create(prenom=prenom, nom=nom, telephone=telephone, origine="site",
+                                              civilite="Monsieur" if prenom == "Bernard" else "Madame",
                                               responsable=agent)
             quand = maintenant - timedelta(days=jours)
             lien = Proprietaire.objects.create(maison=maisons[rang], personne=vendeur, titre=Proprietaire.Titre.SEUL,
@@ -152,20 +153,28 @@ class Command(BaseCommand):
         jour = maintenant.date()
         pieces.repondre(maisons[0], 1986, {"electricite_ancienne": True, "gaz_ancien": False,
                                            "assainissement_individuel": False, "zone_termites": True,
-                                           "piscine": True, "lotissement": False})
-        recus = (("dpe", 30, "", {"energie": "C", "climat": "B", "depenses": "entre 1 850 et 2 550 € par an"}),
-                 ("erp", 150, "", {}), ("amiante", 30, "absence", {}), ("electricite", 30, "presence", {}),
-                 ("titre", None, "", {}), ("piscine", None, "", {}))
-        for cle, age, conclusion, plus in recus:
-            pieces.recevoir(maisons[0], cle, agent, fichier=_faux_pdf(cle), fait_le=jour - timedelta(days=age) if age else None,
-                            resultat=conclusion, note="Cabinet de démonstration" if age else "Copie remise par le vendeur",
-                            maintenant=maintenant, **plus)
-        pieces.demander(maisons[0], "termites", agent, maintenant - timedelta(days=4))
+                                           "piscine": True, "lotissement": False, "copropriete": False,
+                                           "travaux_recents": True, "panneaux_solaires": False, "forage": True,
+                                           "cuve": False})
+        chiffres = {"energie": "C", "climat": "B", "consommation": "148", "emissions": "9", "depense_min": "1850",
+                    "depense_max": "2550", "annee_prix": "2023", "numero": "2613E0123456A"}
+        pieces.recevoir_le_rapport(maisons[0], agent, [_faux_pdf("rapport")], jour - timedelta(days=30),
+                                   {"dpe": "", "amiante": "absence", "electricite": "presence"}, chiffres,
+                                   "Cabinet de démonstration", maintenant=maintenant)
+        pieces.recevoir(maisons[0], "erp", agent, fichier=_faux_pdf("erp"), fait_le=jour - timedelta(days=150),
+                        note="Cabinet de démonstration", maintenant=maintenant)
         pieces.demander_au_vendeur(maisons[0], agent, maintenant - timedelta(days=4))
+        for cle in ("titre", "etat_civil"):
+            pieces.recevoir(maisons[0], cle, agent, fichier=_faux_pdf(cle), note="Copie remise par le vendeur",
+                            maintenant=maintenant - timedelta(days=1))
+        pieces.commander(maisons[0], agent, "Cabinet de démonstration", jour + timedelta(days=8),
+                         maintenant - timedelta(days=4))
         pieces.noter_sans_objet(maisons[0], "plans", True, "Le vendeur n’en a plus")
+        pieces.noter_sans_objet(maisons[0], "raccordement", True, "La commune ne le demande pas")
         pieces.repondre(maisons[2], 1962, {"electricite_ancienne": True, "gaz_ancien": True,
                                            "assainissement_individuel": None, "zone_termites": None,
-                                           "piscine": False, "lotissement": True})
+                                           "piscine": False, "lotissement": True, "copropriete": False,
+                                           "travaux_recents": None, "panneaux_solaires": True})
 
         # Fausses ventes « publiques » pour l'écran d'estimation : voies inventées, prix plausibles.
         for commune, code, ventes in VENTES:

@@ -7,20 +7,17 @@
 <header class="tete">
 <p class="etiquette">{{ maison.adresse }}</p>
 <h1>La maison</h1>
-<p class="guide guide--petit">Les réponses disent quels diagnostics sont dus. Sans réponse, la ligne reste « à préciser ».</p>
+<p class="guide guide--petit">Les réponses disent quels diagnostics et quels papiers sont dus. Sans réponse, la ligne reste « à préciser ».</p>
 </header>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 <div class="groupe">
 <p class="champ"><label for="id_annee"><span>Année de construction</span><i>celle du permis, à peu près</i></label><input id="id_annee" name="annee" inputmode="numeric" maxlength="4" placeholder="1987" value="{{ annee }}"></p>
 </div>
-{% for champ, nom, reponse in questions %}<fieldset class="choix"><legend>{{ nom }}</legend>
-<div class="choix__options">
-<label><input type="radio" name="{{ champ }}" value="oui"{% if reponse is True %} checked{% endif %}><span>Oui</span></label>
-<label><input type="radio" name="{{ champ }}" value="non"{% if reponse is False %} checked{% endif %}><span>Non</span></label>
-<label><input type="radio" name="{{ champ }}" value=""{% if reponse is None %} checked{% endif %}><span>À voir</span></label>
-</div></fieldset>{% endfor %}
-<p class="note">Zone à termites : la liste des communes se lit sur le site de la préfecture. En cas de doute, laissez « à voir » et demandez au diagnostiqueur.</p>
+{% for champ, nom, reponse, qui in au_vendeur %}{% include "agence/_question.html" %}{% endfor %}
+<h2 class="titre-groupe">À vérifier par l’agence</h2>
+{% for champ, nom, reponse, qui in a_l_agence %}{% include "agence/_question.html" %}{% endfor %}
+<p class="note note--avant">Zone à termites : ne la demandez pas au vendeur. La carte des arrêtés est sur le site de la préfecture, et le diagnostiqueur le sait.</p>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>
 {% endblock %}

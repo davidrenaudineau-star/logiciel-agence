@@ -50,6 +50,10 @@ class Base(TestCase):
         m.classe_energie, m.classe_climat, m.depenses_energie = "C", "B", "1 200 à 1 700 € par an"
         m.risques_renseignes, m.debroussaillement = True, True
         m.save()
+        from agence.models import Piece
+        for cle in ("dpe", "erp"):
+            Piece.objects.create(maison=m, cle=cle, type=cle, etat=Piece.Etat.RECUE, recue_le=timezone.localdate(),
+                                 valable_jusqu_au=timezone.localdate() + timedelta(days=150))
         return Annonce.objects.create(
             mandat=mandat, texte="Maison familiale.", prix_affiche=mandat.prix,
             honoraires_a_la_charge_de="vendeur", validee_par_le_vendeur_le=timezone.now(),
@@ -178,9 +182,10 @@ class VerrouAnnonce(Base):
         maison.save()
         with self.assertRaises(Verrou) as c:
             verrous.verifier_mise_en_ligne(annonce, maintenant=self.apres)
-        self.assertEqual(c.exception.raisons, ["il manque : audit énergétique (classe E, F ou G)"])
-        maison.audit_energetique_fourni = True
-        maison.save()
+        self.assertEqual(c.exception.raisons, ["il manque : pièce à jour : Audit énergétique"])
+        from agence.models import Piece
+        Piece.objects.create(maison=maison, cle="audit", type="audit", etat=Piece.Etat.RECUE,
+                             recue_le=timezone.localdate())
         verrous.verifier_mise_en_ligne(annonce, maintenant=self.apres)
 
     def test_prix_bloque_sans_avenant_signe_et_inscrit(self):

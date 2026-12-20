@@ -1,0 +1,6 @@
+<fieldset class="choix"><legend>{{ nom }}</legend>
+<div class="choix__options">
+<label><input type="radio" name="{{ champ }}" value="oui"{% if reponse is True %} checked{% endif %}><span>Oui</span></label>
+<label><input type="radio" name="{{ champ }}" value="non"{% if reponse is False %} checked{% endif %}><span>Non</span></label>
+<label class="choix__vague"><input type="radio" name="{{ champ }}" value=""{% if reponse is None %} checked{% endif %}><span>À voir</span></label>
+</div></fieldset>

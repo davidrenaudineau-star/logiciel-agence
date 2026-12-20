@@ -484,14 +484,38 @@ a.bouton{text-decoration:none}
 .point--alerte .point__texte span{color:var(--retard)}
 .point--sans .point__texte b{font-weight:500;color:var(--second)}
 .point__coche--sans{border-style:dashed}
-.point__marque{flex:none;margin:0}
-.appel{display:flex;align-items:center;gap:12px;margin:0 0 28px;padding:14px;background:var(--action-fond);border-radius:16px;color:inherit;text-decoration:none}
+.point__marque{justify-self:start;margin:5px 0 0 -2px}
+.point--cours .point__coche{border:2px solid var(--action);background:var(--action-fond)}
+.point--cours .point__texte b{font-weight:500}
+.point--sans .point__suite{color:#B8BDC9}
+.section__compte{font:500 14px/20px var(--texte);color:var(--second)}
+.points--pieces + .replie--bouton,.points--pieces + .apres-liste{margin-top:12px}
+.replie--bouton{margin:12px 0 0}
+.replie--bouton summary.bouton{display:flex;justify-content:center;width:100%;min-height:48px;font-size:16px}
+.replie--bouton summary.bouton::after{display:none}
+.replie--bouton[open] summary.bouton{background:transparent;box-shadow:inset 0 0 0 1px var(--champ);color:var(--second)}
+.replie--bouton form{margin-top:12px}
+.apres-liste{margin-top:10px}
+.saisie--courte{gap:12px}
+.tete--piece{margin-bottom:18px}
+.etat--piece{margin:12px 0 0;font-weight:500;color:var(--encre)}
+.titre-groupe{margin:10px 0 -6px;font:500 18px/24px var(--titre)}
+.choix__vague input:checked + span{background:var(--papier);border:1.5px solid var(--encre);color:var(--encre)}
+.diag{margin:0;padding:0;border:0;min-width:0}
+.diag .coche-simple--carte{margin:0;align-items:center}
+.diag__conclusion{margin-top:8px}
+.diag__conclusion span{min-height:48px;padding:6px 8px;font-size:15px;font-weight:500;text-align:center;line-height:19px}
+.diag:has(.coche-simple input:not(:checked)) .diag__conclusion,.diag:has(.coche-simple input:not(:checked)) .diag__dpe{display:none}
+.diag__dpe{display:grid;gap:18px;margin-top:14px}
+.champ input::placeholder{color:#9AA1B2}
+.appel{display:flex;align-items:center;gap:12px;margin:0 0 32px;padding:14px;background:var(--action-fond);border-radius:16px;color:inherit;text-decoration:none}
 .appel__texte{flex:1;display:grid;gap:2px}
 .appel__texte b{font:600 16px/22px var(--texte);color:var(--action)}
 .appel__texte span{font:400 14px/20px var(--texte);color:var(--second)}
 .etat--alerte{color:var(--retard)}
 .lecture--message p{white-space:normal;font-size:15px;line-height:22px}
-.ligne-deux--haut{margin:10px 0 12px}
+.ligne-deux--haut{margin:10px 0 8px}
+.ligne-deux--haut .bouton{font-size:16px}
 .depot{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;background:var(--carte);border:1px dashed var(--champ);border-radius:16px}
 .depot label{display:grid;gap:2px}
 .depot label b{font:600 16px/22px var(--texte)}
@@ -512,6 +536,16 @@ a.bouton{text-decoration:none}
 .feuilles a i{font:400 13px/18px var(--texte);font-style:normal;color:var(--second);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .feuilles__retirer{min-height:44px;padding:0 8px;border:0;background:none;font:500 14px/1 var(--texte);color:var(--second);cursor:pointer}
 .depot input::file-selector-button{margin-right:12px;min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--action-fond);color:var(--action);font:600 15px/1 var(--texte)}
+.courrier{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:0 14px;margin-bottom:10px}
+.courrier summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;cursor:pointer;list-style:none}
+.courrier summary::-webkit-details-marker{display:none}
+.courrier summary b{font:600 16px/22px var(--texte)}
+.courrier summary .icone{flex:none;width:20px;height:20px;color:var(--action);transition:transform .15s}
+.courrier[open] summary .icone{transform:rotate(180deg)}
+.courrier[open]{padding-bottom:14px}
+.courrier .lecture{border:0;padding:0;background:none;border-top:1px solid var(--filet);border-radius:0;padding-top:12px}
+.courrier .note{margin-top:10px}
 .saisie--piece{margin-top:14px}
 .choix__options--sept{grid-template-columns:repeat(7,1fr);gap:6px}
 .choix__options--sept span{min-height:48px}
+@media (max-width:359px){.choix__options--sept{grid-template-columns:repeat(4,1fr);gap:8px}}

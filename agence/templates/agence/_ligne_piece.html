@@ -1,5 +1,4 @@
-<a class="point{% if l.fait %} point--fait{% endif %}{% if l.alerte %} point--alerte{% endif %}{% if l.etat == 'sans_objet' %} point--sans{% endif %}" id="l-{{ l.ligne.cle }}" href="{% url 'piece' maison.pk l.ligne.cle %}">
+<a class="point{% if l.fait %} point--fait{% endif %}{% if l.alerte %} point--alerte{% endif %}{% if l.cours %} point--cours{% endif %}{% if l.etat == 'sans_objet' %} point--sans{% endif %}" id="l-{{ l.ligne.cle }}" href="{% url 'piece' maison.pk l.ligne.cle %}">
 {% if l.etat == "sans_objet" %}<span class="point__coche point__coche--sans" aria-hidden="true"></span>{% else %}{% include "agence/_coche.html" with fait=l.fait %}{% endif %}
-<span class="point__texte"><b>{{ l.ligne.nom }}</b><span>{{ l.detail }}</span></span>
-{% if l.manque and l.ligne.quand == "annonce" %}<span class="pastille pastille--retard point__marque">Annonce</span>{% endif %}
+<span class="point__texte"><b>{{ l.ligne.nom }}</b><span>{{ l.detail }}</span>{% if l.manque and l.ligne.quand == "annonce" %}<span class="pastille pastille--retard point__marque">Avant l’annonce</span>{% endif %}</span>
 <svg class="icone point__suite" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>

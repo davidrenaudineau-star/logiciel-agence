@@ -3,41 +3,34 @@
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<a class="retour" href="{% url 'pieces' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Pièces</a>
-<header class="tete">
+<a class="retour" href="{% url 'pieces' maison.pk %}#l-{{ ligne.cle }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Pièces</a>
+<header class="tete tete--piece">
 <p class="etiquette">{{ maison.adresse }}</p>
 <h1>{{ ligne.nom }}</h1>
 <p class="guide guide--petit">{{ ligne.aide }}</p>
+{% if etat.etat != "sans_objet" or ecartable %}<p class="etat etat--piece{% if etat.alerte %} etat--alerte{% endif %}">{{ etat.detail }}</p>{% endif %}
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
-<p class="etat{% if etat.alerte %} etat--alerte{% endif %}">{{ etat.detail }}</p>
 
-{% if etat.etat == "sans_objet" and not ecartable %}
-<p class="note">Cette pièce n’est pas due pour cette maison, d’après les réponses du vendeur.</p>
+{% if etat.etat == "sans_objet" and not piece %}
+<p class="note note--avant">Cette pièce n’est pas due pour cette maison, d’après les réponses sur la maison{% if etat.detail != "Sans objet" %} : {{ etat.detail|cut:"Sans objet · " }}{% endif %}.</p>
 <a class="bouton bouton--doux bouton--large bouton--lien apres-vide" href="{% url 'questions_maison' maison.pk %}">Revoir les réponses</a>
-{% elif etat.etat == "a_preciser" %}
+{% elif etat.etat == "a_preciser" and ligne.cle != "audit" %}
 <a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'questions_maison' maison.pk %}">Répondre aux questions sur la maison</a>
+{% elif etat.etat == "a_preciser" %}
+<p class="note note--avant">L’audit n’est dû que si le DPE classe la maison E, F ou G. Rangez d’abord le DPE.</p>
 {% elif etat.etat == "sans_objet" %}
-<form method="post">{% csrf_token %}<button type="submit" name="action" value="avec_objet" class="bouton bouton--doux bouton--large">Finalement, il y en a</button></form>
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="avec_objet" class="bouton bouton--doux bouton--large">Finalement, il en faut une</button></form>
 {% else %}
 {% if feuilles %}<ul class="feuilles">{% for feuille in feuilles %}
 <li><a href="{% url 'piece_feuille' maison.pk ligne.cle forloop.counter %}" target="_blank" rel="noopener"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4"/></svg><span><b>{% if feuilles|length > 1 %}Fichier {{ forloop.counter }}{% else %}Voir le document{% endif %}</b><i>{{ feuille.nom|default:"sans nom" }}</i></span></a>
-<form method="post">{% csrf_token %}<input type="hidden" name="numero" value="{{ forloop.counter }}"><button type="submit" name="action" value="retirer_feuille" class="feuilles__retirer" aria-label="Retirer le fichier {{ forloop.counter }}">Retirer</button></form></li>{% endfor %}</ul>{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="feuille" value="{{ feuille.pk }}"><button type="submit" name="action" value="retirer_feuille" class="feuilles__retirer" aria-label="Retirer le fichier {{ forloop.counter }}">Retirer</button></form></li>{% endfor %}</ul>{% endif %}
 <form method="post" enctype="multipart/form-data" class="saisie saisie--piece" novalidate>{% csrf_token %}
-<div class="depot"><label for="id_fichier"><b>{% if feuilles %}Ajouter des pages{% else %}Le document{% endif %}</b><span>Un PDF, ou une photo par page : vous pouvez en choisir plusieurs. 15 Mo au plus par fichier.</span></label>
-<input id="id_fichier" name="fichier" type="file" multiple accept="application/pdf,image/jpeg,image/png">
-<label for="id_fichier" class="depot__bouton" hidden>Choisir les fichiers</label><p class="depot__noms" hidden aria-live="polite"></p></div>
+{% if feuilles %}{% include "agence/_depot.html" with titre_depot="Ajouter des pages" %}{% else %}{% include "agence/_depot.html" with titre_depot="Le document" %}{% endif %}
 {% if diagnostic %}<div class="groupe">
-<p class="champ"><label for="id_fait_le"><span>Fait le</span><i>la date en première page</i></label><input id="id_fait_le" name="fait_le" inputmode="numeric" maxlength="10" placeholder="14/03/2025" value="{{ saisie.fait_le }}"></p>
+<p class="champ"><label for="id_fait_le"><span>Fait le</span><i>la date en première page</i></label><input id="id_fait_le" name="fait_le" class="js-date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="{{ saisie.fait_le }}"></p>
 </div>{% endif %}
-{% if ligne.cle == "dpe" %}
-<fieldset class="choix"><legend>Lettre énergie</legend><div class="choix__options choix__options--sept">
-{% for lettre in lettres %}<label><input type="radio" name="energie" value="{{ lettre }}"{% if saisie.energie == lettre %} checked{% endif %}><span>{{ lettre }}</span></label>{% endfor %}</div></fieldset>
-<fieldset class="choix"><legend>Lettre climat</legend><div class="choix__options choix__options--sept">
-{% for lettre in lettres %}<label><input type="radio" name="climat" value="{{ lettre }}"{% if saisie.climat == lettre %} checked{% endif %}><span>{{ lettre }}</span></label>{% endfor %}</div></fieldset>
-<div class="groupe">
-<p class="champ"><label for="id_depenses"><span>Dépense d’énergie estimée</span><i>telle qu’écrite sur le DPE</i></label><input id="id_depenses" name="depenses" maxlength="80" placeholder="entre 1 850 et 2 550 € par an" value="{{ saisie.depenses }}"></p>
-</div>{% endif %}
+{% if ligne.cle == "dpe" %}{% include "agence/_dpe.html" %}{% endif %}
 {% if resultats %}<fieldset class="choix"><legend>Conclusion</legend><div class="choix__options choix__options--pile">
 {% for valeur, nom in resultats %}<label><input type="radio" name="resultat" value="{{ valeur }}"{% if saisie.resultat == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div></fieldset>{% endif %}
 <div class="groupe">
@@ -45,16 +38,16 @@
 </div>
 <div class="actions actions--collees"><button type="submit" name="action" value="recevoir" class="bouton bouton--plein">Enregistrer la pièce</button></div>
 </form>
-{% if not piece or piece.etat != "recue" %}{% if ligne.par == "diagnostiqueur" and refus_commande %}<p class="note">{{ refus_commande }}</p>
-{% elif etat.etat != "demandee" %}<form method="post" class="apres-vide">{% csrf_token %}
-<button type="submit" name="action" value="demander" class="bouton bouton--doux bouton--large bouton--second">{% if ligne.par == "diagnostiqueur" %}Noter : commandé aujourd’hui{% else %}Noter : demandé au vendeur aujourd’hui{% endif %}</button></form>{% endif %}{% endif %}
-{% if ecartable and not piece.fichier %}<details class="replie"><summary>Il n’y en a pas</summary>
+{% if peut_demander %}<form method="post" class="apres-vide">{% csrf_token %}
+<button type="submit" name="action" value="demander" class="bouton bouton--doux bouton--attente bouton--large">{% if ligne.par == "diagnostiqueur" %}Noter : commandé aujourd’hui{% elif ligne.par == "agence" %}Noter : demandé aujourd’hui{% else %}Noter : demandé au vendeur aujourd’hui{% endif %}</button></form>
+{% elif ligne.par == "diagnostiqueur" and refus_commande and not etat.fait %}<p class="note">{{ refus_commande }}</p>{% endif %}
+{% if ecartable and not feuilles %}<details class="replie"><summary>{% if ligne.groupe == "papiers" %}Il n’y en a pas{% else %}Elle n’est pas due ici{% endif %}</summary>
 <form method="post">{% csrf_token %}
-<div class="groupe"><p class="champ"><label for="id_motif"><span>Pourquoi</span><i>facultatif</i></label><input id="id_motif" name="note" maxlength="200" placeholder="Aucuns travaux depuis l’achat"></p></div>
-<button type="submit" name="action" value="sans_objet" class="bouton bouton--doux bouton--large bouton--second">Écarter cette pièce</button></form></details>{% endif %}
+<div class="groupe"><p class="champ"><label for="id_motif"><span>Pourquoi</span><i>facultatif</i></label><input id="id_motif" name="note" maxlength="200" placeholder="{% if ligne.cle == "raccordement" %}La commune ne le demande pas{% elif ligne.cle == "amiante" %}Permis déposé après juillet 1997{% else %}Le vendeur n’en a pas{% endif %}"></p></div>
+<button type="submit" name="action" value="sans_objet" class="bouton bouton--doux bouton--attente bouton--large">Écarter cette pièce</button></form></details>{% endif %}
 {% if piece and piece.etat == "recue" %}<details class="replie"><summary>Retirer cette pièce</summary>
 <form method="post">{% csrf_token %}
-<p class="note">Le document est effacé et la ligne repart de zéro. Le retrait reste noté au journal.</p>
-<button type="submit" name="action" value="retirer" class="bouton bouton--second bouton--large bouton--grave">Retirer</button></form></details>{% endif %}
+<p class="note">Les fichiers sont effacés et la ligne repart de zéro. Le retrait reste noté au journal.</p>
+<button type="submit" name="action" value="retirer" class="bouton bouton--doux bouton--attente bouton--large bouton--grave">Retirer</button></form></details>{% endif %}
 {% endif %}
 {% endblock %}

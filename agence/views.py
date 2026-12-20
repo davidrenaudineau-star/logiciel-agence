@@ -502,6 +502,8 @@ def nouvelle_tache(request):
 class FichePersonne(forms.Form):
     FINANCEMENTS = [("", "Pas encore dit")] + list(Financement.Type.choices)
 
+    civilite = forms.ChoiceField(label="Civilité", required=False,
+                                 choices=[("", "Non précisée"), ("Madame", "Madame"), ("Monsieur", "Monsieur")])
     prenom = forms.CharField(label="Prénom", max_length=80, required=False)
     nom = forms.CharField(label="Nom", max_length=120)
     telephone = forms.CharField(label="Téléphone", max_length=30, required=False,
@@ -561,7 +563,7 @@ def projet_d_achat(personne):
 def modifier_personne(request, pk):
     personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
     projet = projet_d_achat(personne)
-    simples = ("prenom", "nom", "telephone", "telephone_2", "courriel", "conjoint", "adresse", "situation")
+    simples = ("civilite", "prenom", "nom", "telephone", "telephone_2", "courriel", "conjoint", "adresse", "situation")
     initial = {champ: getattr(personne, champ) for champ in simples}
     initial.update(budget=estimer._milliers(projet["budget"]) if projet["budget"] else "",
                    financement=projet["type"], communes=projet["communes"], justificatif=projet["piece"],
@@ -907,23 +909,108 @@ def pieces(request, pk):
                 faites = dossier.demander_au_vendeur(maison, request.user)
                 messages.success(request, f"{len(faites)} pièce{'s' if len(faites) > 1 else ''} notée"
                                           f"{'s' if len(faites) > 1 else ''} « demandée ». Relance dans une semaine.")
-            elif action == "demander":
-                dossier.demander(maison, request.POST.get("cle", ""), request.user)
+            elif action == "commander":
+                brut = request.POST.get("visite_le", "").strip()
+                visite = _jour(brut)
+                if brut and not visite:
+                    raise ValidationError("Le jour de passage n’est pas lisible : écrivez-le en chiffres, 05/01/2027.")
+                faits = dossier.commander(maison, request.user, request.POST.get("cabinet", ""), visite)
+                messages.success(request, f"{len(faits)} diagnostic{'s' if len(faits) > 1 else ''} noté"
+                                          f"{'s' if len(faits) > 1 else ''} « commandé{'s' if len(faits) > 1 else ''} ».")
+            elif action in ("accuse", "passage"):
+                dossier.noter_le_vendeur_prevenu(maison, action)
+            else:
+                raise ValidationError("Ce geste n’existe pas.")
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
             return redirect("pieces", maison.pk)
     toutes = dossier.lignes(maison)
-    premier = maison.proprietaires.select_related("personne").order_by("pk").first()
-    agent = request.user.get_full_name() or ""
+    vendeurs = [p.personne for p in maison.proprietaires.select_related("personne").order_by("pk")]
+    diagnostics = [l for l in toutes if l["ligne"].groupe == "diagnostics"]
+    papiers = [l for l in toutes if l["ligne"].groupe == "papiers"]
+    attente = lambda groupe: len([l for l in groupe if l["etat"] in ("a_demander", "demandee", "perimee", "a_preciser")
+                                  and not (l["ligne"].cle == "audit" and l["etat"] == "a_preciser")])
+    courriers = []
+    accuse = dossier.accuse_de_reception(maison, request.user)
+    if accuse:
+        courriers.append({"cle": "accuse", "titre": "Accusé de réception", "texte": accuse, "geste": "accuse",
+                          "objet": "Vos documents sont bien arrivés", "note": ""})
+    passage = dossier.message_du_passage(maison, request.user)
+    if passage:
+        courriers.append({"cle": "passage", "titre": "Passage du diagnostiqueur", "texte": passage, "geste": "passage",
+                          "objet": "Passage du diagnostiqueur", "note": ""})
+    demande = dossier.message_au_vendeur(maison, request.user)
+    a_demander = any(l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "perimee") for l in toutes)
+    if demande:
+        courriers.append({"cle": "demande", "titre": "Message pour le vendeur" if a_demander else "Rappel pour le vendeur",
+                          "texte": demande, "geste": "demander_au_vendeur" if a_demander else "",
+                          "objet": "Documents pour la vente de votre maison",
+                          "note": "Les pièces passent à « demandé », et une relance s’ajoute à votre liste dans une "
+                                  "semaine." if a_demander else ""})
+    refus = dossier.peut_commander(maison)
+    commandes = [l["piece"] for l in diagnostics if l["etat"] == "demandee" and l["ligne"].par == "diagnostiqueur"]
     return render(request, "agence/pieces.html", {
-        "onglet": "dossiers", "maison": maison, "erreur": erreur,
-        "diagnostics": [l for l in toutes if l["ligne"].groupe == "diagnostics"],
-        "papiers": [l for l in toutes if l["ligne"].groupe == "papiers"],
+        "onglet": "dossiers", "maison": maison, "erreur": erreur, "diagnostics": diagnostics, "papiers": papiers,
+        "attente_diagnostics": attente(diagnostics), "attente_papiers": attente(papiers),
         "avant_annonce": dossier.manques(maison, "annonce"), "avant_compromis": dossier.manques(maison, "compromis"),
-        "questions": dossier.questions_sans_reponse(maison), "refus_commande": dossier.peut_commander(maison),
-        "message": dossier.message_au_vendeur(maison, agent), "vendeur": premier.personne if premier else None,
-        "a_demander": any(l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "perimee") for l in toutes)})
+        "questions": dossier.questions_sans_reponse(maison), "refus_commande": refus,
+        "a_commander": [] if refus else dossier.a_commander(maison), "commandes": commandes,
+        "sans_passage": bool(commandes) and not any(p.visite_le for p in commandes),
+        "cabinet": next((p.cabinet for p in commandes if p.cabinet), ""),
+        "rapport_possible": bool(dossier.attendus_du_cabinet(maison)), "saisie": request.POST if erreur else {},
+        "courriers": courriers, "telephone": next((v.telephone for v in vendeurs if v.telephone), ""),
+        "courriels": ",".join(v.courriel for v in vendeurs if v.courriel)})
+
+
+def _saisie_dpe(request):
+    return {champ: request.POST.get(champ, "") for champ in (
+        "energie", "climat", "consommation", "emissions", "depense_min", "depense_max", "annee_prix", "numero")}
+
+
+def _dpe_de_la_maison(maison):
+    vide = lambda valeur: "" if valeur is None else str(valeur)
+    return {"energie": maison.classe_energie, "climat": maison.classe_climat,
+            "consommation": vide(maison.dpe_consommation), "emissions": vide(maison.dpe_emissions),
+            "depense_min": vide(maison.dpe_depense_min), "depense_max": vide(maison.dpe_depense_max),
+            "annee_prix": vide(maison.dpe_annee_prix), "numero": maison.dpe_numero}
+
+
+@reserve_a_l_agence
+def rapport_diagnostics(request, pk):
+    """Le rapport du cabinet : un dépôt, une date, puis les lettres et les conclusions sur un seul écran."""
+    from . import pieces as dossier
+    _propre(request)
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    attendus = dossier.attendus_du_cabinet(maison)
+    erreur = ""
+    if request.method == "POST":
+        try:
+            fait_le = _jour(request.POST.get("fait_le"))
+            if not fait_le:
+                raise ValidationError("Indiquez la date du rapport, en chiffres : 14/03/2025.")
+            contenus = {l["ligne"].cle: request.POST.get(f"resultat_{l['ligne'].cle}", "") for l in attendus
+                        if request.POST.get(f"dans_{l['ligne'].cle}")}
+            noms = dossier.recevoir_le_rapport(maison, request.user, request.FILES.getlist("fichier"), fait_le, contenus,
+                                               _saisie_dpe(request), request.POST.get("cabinet", ""))
+            messages.success(request, f"Rapport rangé : {len(noms)} diagnostic{'s' if len(noms) > 1 else ''} "
+                                      f"reçu{'s' if len(noms) > 1 else ''}.")
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect("pieces", maison.pk)
+    coches = {l["ligne"].cle for l in attendus if request.POST.get(f"dans_{l['ligne'].cle}")} if erreur else \
+        {l["ligne"].cle for l in attendus if l["etat"] != "a_preciser"}
+    return render(request, "agence/rapport.html", {
+        "onglet": "dossiers", "maison": maison, "erreur": erreur,
+        "lignes": [{"ligne": l["ligne"], "coche": l["ligne"].cle in coches,
+                    "resultats": list(dossier.RESULTATS.get(l["ligne"].cle, {}).items()),
+                    "choisi": request.POST.get(f"resultat_{l['ligne'].cle}", "") if erreur else ""} for l in attendus],
+        "avec_dpe": any(l["ligne"].cle == "dpe" for l in attendus), "lettres": dossier.LETTRES,
+        "dpe": _saisie_dpe(request) if erreur else _dpe_de_la_maison(maison),
+        "fait_le": request.POST.get("fait_le", "") if erreur else "",
+        "cabinet": request.POST.get("cabinet", "") if erreur else next(
+            (l["piece"].cabinet for l in attendus if l["piece"] and l["piece"].cabinet), "")})
 
 
 @reserve_a_l_agence
@@ -937,7 +1024,7 @@ def piece(request, pk, cle):
     ligne = dossier.PAR_CLE[cle]
     erreur = ""
     if request.method == "POST":
-        action = request.POST.get("action", "recevoir")
+        action = request.POST.get("action", "")
         try:
             if action == "retirer":
                 dossier.retirer(maison, cle, request.user)
@@ -945,22 +1032,22 @@ def piece(request, pk, cle):
             elif action == "demander":
                 dossier.demander(maison, cle, request.user)
             elif action == "retirer_feuille":
-                brut = request.POST.get("numero", "")
-                dossier.retirer_une_feuille(maison, cle, int(brut) if brut.isascii() and brut.isdigit() and len(brut) < 4 else 0,
-                                            request.user)
+                brut = request.POST.get("feuille", "")
+                dossier.retirer_une_feuille(maison, cle, int(brut) if brut.isascii() and brut.isdigit() and len(brut) < 12
+                                            else 0, request.user)
                 messages.success(request, "Fichier retiré.")
                 return redirect("piece", maison.pk, cle)
             elif action in ("sans_objet", "avec_objet"):
                 dossier.noter_sans_objet(maison, cle, action == "sans_objet", request.POST.get("note", ""))
-            else:
+            elif action == "recevoir":
                 fait_le = _jour(request.POST.get("fait_le"))
                 if request.POST.get("fait_le", "").strip() and not fait_le:
                     raise ValidationError("La date n’est pas lisible : écrivez-la en chiffres, 14/03/2025.")
                 dossier.recevoir(maison, cle, request.user, request.FILES.getlist("fichier"), fait_le,
-                                 request.POST.get("resultat", ""), request.POST.get("note", ""),
-                                 request.POST.get("energie", ""), request.POST.get("climat", ""),
-                                 request.POST.get("depenses", ""))
+                                 request.POST.get("resultat", ""), request.POST.get("note", ""), _saisie_dpe(request))
                 messages.success(request, f"{ligne.nom} : pièce enregistrée.")
+            else:
+                raise ValidationError("Ce geste n’existe pas.")
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
@@ -968,20 +1055,22 @@ def piece(request, pk, cle):
     etat = next(l for l in dossier.lignes(maison) if l["ligne"].cle == cle)
     fiche = etat["piece"]
     if erreur:
-        saisie = {cle_: request.POST.get(cle_, "") for cle_ in ("fait_le", "resultat", "note", "energie", "climat",
-                                                                 "depenses")}
+        saisie = {champ: request.POST.get(champ, "") for champ in ("fait_le", "resultat", "note")}
+        dpe = _saisie_dpe(request)
     else:
         saisie = {"fait_le": fiche.date_document.strftime("%d/%m/%Y") if fiche and fiche.date_document else "",
-                  "resultat": fiche.resultat if fiche else "", "note": fiche.note if fiche else "",
-                  "energie": maison.classe_energie if cle == "dpe" else "",
-                  "climat": maison.classe_climat if cle == "dpe" else "",
-                  "depenses": maison.depenses_energie if cle == "dpe" else ""}
+                  "resultat": fiche.resultat if fiche else "",
+                  "note": fiche.note if fiche and fiche.etat == fiche.Etat.RECUE else ""}
+        dpe = _dpe_de_la_maison(maison)
+    refus_commande = dossier.peut_commander(maison)
     return render(request, "agence/piece.html", {
         "onglet": "dossiers", "maison": maison, "ligne": ligne, "etat": etat, "piece": fiche, "erreur": erreur,
-        "feuilles": list(fiche.feuilles.all()) if fiche else [],
-        "saisie": saisie, "resultats": dossier.RESULTATS.get(cle, {}).items(), "lettres": dossier.LETTRES,
-        "diagnostic": ligne.groupe == "diagnostics", "refus_commande": dossier.peut_commander(maison),
-        "ecartable": ligne.groupe == "papiers" and cle not in ("titre", "taxe")})
+        "feuilles": list(fiche.feuilles.all()) if fiche and fiche.pk else [],
+        "saisie": saisie, "dpe": dpe, "resultats": dossier.RESULTATS.get(cle, {}).items(), "lettres": dossier.LETTRES,
+        "diagnostic": ligne.groupe == "diagnostics", "refus_commande": refus_commande,
+        "peut_demander": etat["etat"] in ("a_demander", "perimee") and not (
+            ligne.par == "diagnostiqueur" and refus_commande),
+        "ecartable": etat["ecartable"]})
 
 
 @reserve_a_l_agence
@@ -1006,24 +1095,25 @@ def piece_fichier(request, pk, cle, numero=1):
 
 @reserve_a_l_agence
 def questions_maison(request, pk):
-    """Quelques questions sur la maison : elles disent quels diagnostics sont dus."""
+    """Quelques questions sur la maison : elles disent quels diagnostics et quels papiers sont dus."""
     from . import pieces as dossier
     _propre(request)
     maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
     erreur = ""
+    lue = lambda champ: {"oui": True, "non": False}.get(request.POST.get(champ))
     if request.method == "POST":
         brut = request.POST.get("annee", "").strip()
-        reponses = {champ: {"oui": True, "non": False}.get(request.POST.get(champ)) for champ, _ in dossier.QUESTIONS}
         try:
             if brut and not (len(brut) == 4 and brut.isascii() and brut.isdigit()):
                 raise ValidationError("L’année de construction s’écrit en quatre chiffres : 1987.")
-            dossier.repondre(maison, int(brut) if brut else None, reponses)
+            dossier.repondre(maison, int(brut) if brut else None, {champ: lue(champ) for champ, _, _ in dossier.QUESTIONS})
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
             return redirect("pieces", maison.pk)
+    questions = [(champ, nom, lue(champ) if erreur else getattr(maison, champ), qui)
+                 for champ, nom, qui in dossier.QUESTIONS]
     return render(request, "agence/questions_maison.html", {
         "onglet": "dossiers", "maison": maison, "erreur": erreur,
         "annee": request.POST.get("annee", "") if erreur else (maison.annee_construction or ""),
-        "questions": [(champ, nom, {"oui": True, "non": False}.get(request.POST.get(champ)) if erreur
-                       else getattr(maison, champ)) for champ, nom in dossier.QUESTIONS]})
+        "au_vendeur": [q for q in questions if q[3] == "vendeur"], "a_l_agence": [q for q in questions if q[3] == "agence"]})

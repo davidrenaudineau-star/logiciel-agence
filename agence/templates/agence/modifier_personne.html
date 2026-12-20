@@ -10,6 +10,7 @@
 </header>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <div class="groupe">
+{% include "agence/_champ.html" with champ=formulaire.civilite sans_mention=True %}
 {% include "agence/_champ.html" with champ=formulaire.prenom sans_mention=True %}
 {% include "agence/_champ.html" with champ=formulaire.nom %}
 </div>
