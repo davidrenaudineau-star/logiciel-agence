@@ -284,9 +284,7 @@ def retour_de_visite(request, pk):
     visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user), pk=pk)
     erreur = ""
     if request.method == "POST":
-        if visite.vendeur_informe_le:
-            erreur = "Le vendeur a déjà reçu ce retour : il ne se réécrit plus."
-        elif not request.POST.get("retour", "").strip():
+        if not request.POST.get("retour", "").strip():
             erreur = "Notez au moins une phrase : c’est ce que lira le vendeur."
         elif visite.annulee_le or visite.creneau > timezone.now():
             erreur = "Le retour se saisit une fois la visite faite."
@@ -295,15 +293,24 @@ def retour_de_visite(request, pk):
         elif request.POST.get("suite") in ("seconde_visite", "relance", "offre") and not _quand(request):
             erreur = "Indiquez la date du rappel, ou choisissez « Pas de suite »."
         else:
-            saisir_retour_de_visite(visite, request.user, request.POST["retour"], request.POST.get("interet", ""),
-                                    note_interne=request.POST.get("note_interne", ""),
-                                    suite=request.POST.get("suite", ""), quand=_quand(request),
-                                    avis_prix=request.POST.get("avis_prix", ""))
-            messages.success(request, "Retour enregistré. Il reste à l’envoyer au vendeur : le message est prêt.")
-            return redirect("visite", visite.pk)
+            try:
+                saisir_retour_de_visite(visite, request.user, request.POST["retour"], request.POST.get("interet", ""),
+                                        note_interne=request.POST.get("note_interne", ""),
+                                        suite=request.POST.get("suite", ""), quand=_quand(request),
+                                        avis_prix=request.POST.get("avis_prix", ""),
+                                        freins=request.POST.getlist("freins"))
+            except ValidationError as refus:
+                erreur = " ".join(refus.messages)
+            else:
+                messages.success(request, "Retour enregistré. Il reste à l’envoyer au vendeur : le message est prêt.")
+                return redirect("visite", visite.pk)
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    coches = request.POST.getlist("freins") if request.method == "POST" else (visite.freins or "").split(",")
     return render(request, "agence/retour_visite.html", {
-        "visite": visite, "erreur": erreur, "onglet": "aujourd_hui", "propose": demain.strftime("%Y-%m-%dT%H:%M")})
+        "visite": visite, "erreur": erreur, "onglet": "aujourd_hui", "propose": demain.strftime("%Y-%m-%dT%H:%M"),
+        "freins": [(cle, nom[nom.index(" ") + 1:].capitalize() if cle != "prix" else "Prix", cle in coches)
+                   for cle, nom in _visites().FREINS.items()],
+        "saisie": request.POST if request.method == "POST" else None})
 
 
 @reserve_a_l_agence
@@ -464,18 +471,24 @@ def fiche_personne(request, pk):
     for tache in taches:
         tache.en_retard = tache.pour_le < maintenant
     maisons = {}
+    # Une fiche sans responsable est ouverte à tous : on n'y montre que les maisons et les faits de ses propres dossiers.
+    les_siennes = set(a_lui(Maison.objects.all(), request.user).values_list("pk", flat=True))
     for proprietaire in personne.proprietes.select_related("maison"):
-        maisons[proprietaire.maison_id] = (proprietaire.maison, proprietaire.get_titre_display())
+        if proprietaire.maison_id in les_siennes:
+            maisons[proprietaire.maison_id] = (proprietaire.maison, proprietaire.get_titre_display())
     for demande in personne.demandes.select_related("maison"):
-        if demande.maison_id:
+        if demande.maison_id in les_siennes:
             maisons.setdefault(demande.maison_id, (demande.maison, f"Demande : {demande.objet}"))
     for visite in personne.visites.select_related("maison"):
-        maisons.setdefault(visite.maison_id, (visite.maison, "Visitée"))
+        if visite.maison_id in les_siennes:
+            maisons.setdefault(visite.maison_id, (visite.maison, "Visitée"))
     return render(request, "agence/personne.html", {
         "onglet": "dossiers", "personne": personne, "taches": taches, "maisons": list(maisons.values()),
-        "maintenant": maintenant, "historique": historique(personne=personne), "projet": projet_d_achat(personne),
+        "maintenant": maintenant, "historique": historique(personne=personne, utilisateur=request.user), "projet": projet_d_achat(personne),
         "a_proposer": _visites().maisons_pour(personne, request.user),
         "messages_ok": bool(_visites().accepte_les_messages(personne)),
+        "lapins": a_lui(personne.visites.filter(annulee_par="visiteur", motif_annulation="N’est pas venu"),
+                        request.user).select_related("maison").order_by("-creneau")[:3],
         "visites_a_venir": a_lui(personne.visites.filter(creneau__gte=maintenant, annulee_le__isnull=True),
                                  request.user).select_related("maison").order_by("creneau"),
         "demande_de_visite": a_lui(personne.demandes.filter(objet="visite", traitee_le__isnull=True),
@@ -574,10 +587,10 @@ class FichePersonne(forms.Form):
             raise forms.ValidationError(refus.messages[0])
 
     def clean_apport(self):
-        valeur = self.cleaned_data["apport"].strip()
-        if valeur and estimer.entier(valeur) is None:
-            raise forms.ValidationError("L’apport s’écrit en euros, en chiffres : 300 000.")
-        return estimer.entier(valeur)
+        try:
+            return estimer.montant(self.cleaned_data["apport"], "L’apport")
+        except ValidationError as refus:
+            raise forms.ValidationError(refus.messages[0])
 
     def clean(self):
         donnees = super().clean()
@@ -702,6 +715,7 @@ def dossier_estimation(request, pk):
 def noter(request, pk):
     """Une note libre sur une personne : un appel passé depuis la fiche, une information apprise ailleurs."""
     from .models import Personne
+    _propre(request)
     personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
     erreur = ""
     if request.method == "POST":

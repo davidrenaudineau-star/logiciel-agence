@@ -7,7 +7,7 @@
 <header class="tete">
 <p class="etiquette">{{ visite.creneau|jour_long }}, {{ visite.creneau|heure }}</p>
 <h1>{% if passee %}Visite non tenue{% else %}Déplacer ou annuler{% endif %}</h1>
-<p class="guide">{{ visite.maison.adresse }} · {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</p>
+<p class="guide">{{ visite.maison.adresse }}&nbsp;· {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if not passee %}<form method="post" class="bloc-action" novalidate>{% csrf_token %}
@@ -27,7 +27,7 @@
 </div></fieldset>
 <fieldset class="choix"><legend>Pourquoi</legend>
 <div class="choix__options choix__options--pile">
-{% for motif in motifs %}<label><input type="radio" name="motif" value="{{ motif }}"{% if passee and motif == "N’est pas venu" %} checked{% endif %}><span>{{ motif }}</span></label>{% endfor %}
+{% for motif in motifs %}<label{% if motif == "N’est pas venu" %} class="motif-visiteur"{% endif %}><input type="radio" name="motif" value="{{ motif }}"{% if passee and motif == "N’est pas venu" %} checked{% endif %}><span>{{ motif }}</span></label>{% endfor %}
 <label><input type="radio" name="motif" value=""{% if not passee %} checked{% endif %}><span>Sans précision</span></label>
 </div></fieldset>
 <button type="submit" name="action" value="annuler" class="bouton bouton--doux bouton--large bouton--second bouton--grave">{% if passee %}Noter que la visite n’a pas eu lieu{% else %}Annuler la visite{% endif %}</button>

@@ -1,10 +1,11 @@
 <details class="courrier"{% if ouvert %} open{% endif %}><summary><b>{{ titre }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-{% if not tel and not mel %}<p class="note note--alerte">Ni téléphone ni courriel sur la fiche : dites-le de vive voix, puis notez-le ici.</p>{% else %}<div class="ligne-deux ligne-deux--haut{% if not tel or not mel %} ligne-deux--seule{% endif %}">
+<div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>
+{% if not tel and not mel %}<p class="note note--alerte">Ni téléphone ni courriel sur la fiche : dites-le de vive voix, puis notez-le ici.</p>{% else %}<p class="courrier__envoi">Envoyer ce message</p>
+<div class="ligne-deux ligne-deux--haut{% if not tel or not mel %} ligne-deux--seule{% endif %}">
 {% if tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={{ texte|urlencode:'' }}">Par SMS</a>{% endif %}
 {% if mel %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}
 </div>{% endif %}
-{% if joindre %}<p class="note note--sms">{{ joindre }}</p>{% endif %}
-<div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>
+{% if joindre %}<p class="note note--sms">{{ joindre }}{% if lien %} <a href="{{ lien }}">{{ lien_nom }}</a>.{% endif %}</p>{% endif %}
 {% if geste %}<form method="post">{% csrf_token %}{% if cache %}<input type="hidden" name="{{ cache }}" value="{{ cache_valeur }}">{% endif %}
 <button type="submit" name="action" value="{{ geste }}" class="bouton {% if plein %}bouton--plein{% else %}bouton--doux bouton--attente{% endif %} bouton--large">{{ libelle }}</button></form>{% endif %}
 </details>

@@ -258,6 +258,9 @@ class Command(BaseCommand):
         )
         visite.vendeur_prevenu_le = visite.vendeur_d_accord_le = maintenant - timedelta(days=2)
         visite.visiteur_prevenu_le = visite.confirmee_le = maintenant - timedelta(days=2) + timedelta(hours=3)
+        visite.connu_vendeur = visite.connu_visiteur = visite.creneau
+        visite.vendeur_confirme_le = visite.confirmee_le
+        visite.bon_envoye_le = visite.visiteur_prevenu_le
         visite.accompagne = "Claire Bellon"
         visite.save()
         visite.visiteurs.set(visiteurs[:1])
@@ -289,12 +292,16 @@ class Command(BaseCommand):
                                            suite="seconde_visite" if interet == "fort" else "relance",
                                            vendeur_prevenu_le=lundi_passe, visiteur_prevenu_le=lundi_passe,
                                            vendeur_d_accord_le=lundi_passe, confirmee_le=lundi_passe,
-                                           bon_envoye_le=lundi_passe,
+                                           bon_envoye_le=lundi_passe, vendeur_confirme_le=lundi_passe,
+                                           freins="" if interet == "fort" else "travaux,prix",
                                            vendeur_informe_le=lundi_passe + timedelta(days=jour, hours=heure_ - 6),
                                            visiteur_remercie_le=lundi_passe + timedelta(days=jour, hours=heure_ - 6),
                                            bon_de_visite_signe_le=lundi_passe + timedelta(hours=2),
                                            bon_comment="par SMS", bon_reponse="Lu et approuvé")
             passee.visiteurs.set([qui])
+            passee.connu_vendeur = passee.connu_visiteur = passee.creneau
+            passee.rappel_le = passee.creneau + timedelta(days=2)
+            passee.save()
         en_attente = Visite.objects.create(maison=maisons[0], responsable=agent,
                                            creneau=min(maintenant - timedelta(hours=1),
                                                        matin - timedelta(days=2) + timedelta(hours=8, minutes=30)))
@@ -304,6 +311,8 @@ class Command(BaseCommand):
         en_attente.visiteur_prevenu_le = en_attente.confirmee_le = en_attente.bon_envoye_le = avant
         en_attente.bon_de_visite_signe_le, en_attente.bon_comment = avant + timedelta(hours=1), "par SMS"
         en_attente.bon_reponse = "Lu et approuvé"
+        en_attente.connu_vendeur = en_attente.connu_visiteur = en_attente.creneau
+        en_attente.vendeur_confirme_le, en_attente.duree = avant, 90
         en_attente.save()
         Recherche.objects.create(personne=famille, responsable=agent, etat=Recherche.Etat.EN_VISITES, budget_max=920000,
                                  communes="Éguilles", criteres={"chambres": 4})
@@ -350,4 +359,8 @@ class Command(BaseCommand):
         annonces.noter_une_parution(fiche, agent, "Portail d’annonces", "", maintenant - timedelta(days=16))
         # La troisième maison commence : quatre photos, le reste à faire.
         annonces.ajouter_des_photos(maisons[2], agent, [photo(rang) for rang in (3, 2, 5, 4)])
+        # Les reconnaissances approuvées gardent leur texte, tel qu'il a été lu.
+        for approuvee in Visite.objects.filter(bon_de_visite_signe_le__isnull=False, bon_texte=""):
+            approuvee.bon_texte = les_visites.texte_du_bon(approuvee)
+            approuvee.save(update_fields=["bon_texte"])
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

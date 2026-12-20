@@ -30,7 +30,7 @@ def _entier(texte):
     return int(texte) if texte.isascii() and texte.isdigit() and len(texte) <= 9 else 0
 
 
-def _etape(visite, passee, visiteur):
+def _etape(visite, passee, visiteur, maintenant):
     """Le prochain geste avant la visite : un seul à la fois, dans l'ordre."""
     if visite.annulee_le or visite.retour_saisi_le or passee:
         return ""
@@ -40,18 +40,23 @@ def _etape(visite, passee, visiteur):
         return "accord"
     if visiteur is None:
         return ""
-    if not visite.visiteur_prevenu_le:
+    if not visite.visiteur_prevenu_le or visites.bon_a_renvoyer(visite):
         return "visiteur"
     if not visite.confirmee_le:
-        return "confirmer"
-    if not visite.bon_envoye_le:
-        return "bon_envoye"
-    return "" if visite.bon_de_visite_signe_le else "bon"
+        return "reponse"
+    if not visite.bon_de_visite_signe_le:
+        return "bon"
+    if not visite.vendeur_confirme_le:
+        return "vendeur_confirme"
+    return "rappel" if visites.rappel_a_faire(visite, maintenant) else ""
 
 
-ETATS = {"vendeur": ("Accord du vendeur à demander", True), "accord": ("Accord du vendeur attendu", True),
-         "visiteur": ("Visiteur à prévenir", True), "confirmer": ("Confirmation attendue", True),
-         "bon_envoye": ("Confirmée", False), "bon": ("Confirmée", False), "": ("Prête", False)}
+# Le libellé de la pastille, et s'il presse (ambre) : il ne presse que la veille ou le jour même.
+ETATS = {"vendeur": "Accord du vendeur à demander", "accord": "Accord du vendeur attendu",
+         "visiteur": "Visiteur à prévenir", "reponse": "Réponse du visiteur attendue",
+         "bon": "Confirmée · reconnaissance à approuver", "vendeur_confirme": "Confirmée",
+         "rappel": "Confirmée · rappel à envoyer", "": "Prête"}
+POINT = {"accord": "vendeur", "reponse": "visiteur", "vendeur_confirme": "", "rappel": ""}
 
 
 def _dit(refus):
@@ -71,6 +76,14 @@ def visite(request, pk):
                 la_visite.maison.save(update_fields=["consignes_visite"])
                 messages.success(request, "Consignes enregistrées : elles serviront à chaque visite de cette maison.")
                 return redirect("visite", la_visite.pk)
+            if request.POST.get("action") == "financement":
+                visiteur = la_visite.visiteurs.order_by("pk").first()
+                if visiteur is None:
+                    raise ValidationError("Cette visite n’a pas de visiteur.")
+                visites.noter_le_financement(visiteur, request.user, request.POST.get("type", ""),
+                                             request.POST.get("apport", ""), request.POST.get("justificatif", ""))
+                messages.success(request, "Financement noté.")
+                return redirect("visite", la_visite.pk)
             fait = visites.noter(la_visite, request.user, request.POST.get("action", ""),
                                  comment=request.POST.get("comment", ""), reponse=request.POST.get("reponse", ""))
         except ValidationError as refus:
@@ -80,10 +93,13 @@ def visite(request, pk):
                 messages.success(request, {
                     "vendeur": "Noté : le moment est proposé au vendeur. Reste son accord.",
                     "accord": "Noté : le vendeur est d’accord. Vous pouvez confirmer au visiteur.",
-                    "visiteur": "Noté : le visiteur a reçu le rendez-vous. Reste sa confirmation.",
-                    "confirmer": "Visite confirmée.", "annulation": "Noté : l’annulation est dite.",
+                    "visiteur": "Noté : le visiteur a reçu le rendez-vous et la reconnaissance de visite. Reste sa réponse.",
+                    "confirmer": "Visite confirmée. Reste la reconnaissance de visite.",
+                    "annulation": "Noté : l’annulation est dite.",
                     "bon_envoye": "Noté : la reconnaissance de visite est partie.",
                     "bon": "Reconnaissance de visite approuvée : elle est gardée avec sa date.",
+                    "vendeur_confirme": "Noté : le vendeur sait que la visite est confirmée.",
+                    "rappel": "Noté : le rappel est parti.",
                     "retour": "Noté : le vendeur a reçu le retour de la visite.",
                     "merci": "Noté : le visiteur a reçu la suite."}[request.POST["action"]])
             return redirect("visite", la_visite.pk)
@@ -91,10 +107,19 @@ def visite(request, pk):
     maison, visiteur = la_visite.maison, la_visite.visiteurs.order_by("pk").first()
     passee = la_visite.creneau <= maintenant
     annonce = annonces.annonce_de(maison, creer=False)
-    etape = _etape(la_visite, passee, visiteur)
+    plus_visitable = "" if passee or la_visite.annulee_le else visites.annonce_visitable(maison)[1]
+    etape = "" if plus_visitable else _etape(la_visite, passee, visiteur, maintenant)
+    presse = bool(etape) and etape != "vendeur_confirme" and la_visite.creneau - maintenant <= timedelta(days=1)
+    rappel_vendeur, rappel_visiteur = visites.messages_de_rappel(la_visite, request.user, maintenant)
+    from .models import Financement
     return render(request, "agence/visite.html", {
-        "etape": etape, "etat": ETATS[etape],
-        "etape_point": {"accord": "vendeur", "confirmer": "visiteur", "bon_envoye": "bon"}.get(etape, etape),
+        "etape": etape, "etat": (ETATS[etape], presse), "etape_point": POINT.get(etape, etape),
+        "a_renvoyer": visites.bon_a_renvoyer(la_visite), "confirmation": visites.message_de_confirmation(
+            la_visite, request.user, maintenant), "rappel_vendeur": rappel_vendeur, "rappel_visiteur": rappel_visiteur,
+        "diagnostics": visites.diagnostics_prets(maison),
+        "titre_annulation": "Au vendeur : c’est noté" if la_visite.annulee_par == "vendeur" else "Au vendeur : la visite n’a pas lieu",
+        "freins": pieces._liste(visites.freins_dits(la_visite)) if la_visite.freins else "", "types": Financement.Type.choices,
+        "financement": visites.financement_de(visiteur) if visiteur else None, "duree": visites.DUREES.get(la_visite.duree),
         "onglet": "dossiers", "visite": la_visite, "maison": maison, "visiteur": visiteur, "erreur": erreur,
         "vendeur": (pieces.vendeurs(maison) or [None])[0], "passee": passee, "rang": visites.rang(la_visite),
         "points": visites.points(la_visite, maintenant), "projet": projet_d_achat(visiteur) if visiteur else None,
@@ -102,7 +127,7 @@ def visite(request, pk):
         "au_visiteur": visites.message_au_visiteur(la_visite, request.user, maintenant),
         "a_dire": visites.annulation_a_dire(la_visite),
         "bon": visites.message_du_bon(la_visite, request.user) if visiteur else "",
-        "plus_visitable": "" if passee or la_visite.annulee_le else visites.annonce_visitable(maison)[1],
+        "plus_visitable": plus_visitable,
         "retour": visites.message_du_retour(la_visite, request.user),
         "merci": visites.message_de_merci(la_visite, request.user),
         "dossier": visites.dossier_du_visiteur(maison), "envoi_vendeur": _vendeurs(maison),
@@ -133,6 +158,7 @@ def modifier_visite(request, pk):
         "visite": la_visite, "erreur": erreur, "onglet": "dossiers", "passee": la_visite.creneau <= timezone.now(),
         "motifs": [m for m in visites.MOTIFS_ANNULATION
                    if (m == "N’est pas venu") == (la_visite.creneau <= timezone.now()) or m == "Erreur de saisie"],
+        "ancien": bool(la_visite.connu_vendeur or la_visite.connu_visiteur),
         "creneau": timezone.localtime(la_visite.creneau).strftime("%Y-%m-%dT%H:%M")})
 
 
@@ -159,11 +185,14 @@ def nouvelle_visite(request):
     if request.method == "POST":
         quand = _quand(request)
         saisie = {cle: request.POST.get(cle, "").strip()
-                  for cle in ("civilite", "prenom", "nom", "telephone", "accompagne", "derogation")}
+                  for cle in ("civilite", "prenom", "nom", "telephone", "accompagne", "derogation", "duree")}
+        duree = _entier(saisie["duree"]) or None
         if maison is None:
             erreur = maison_refusee or "Choisissez la maison à visiter."
         elif personne is None and not (saisie["nom"] and saisie["telephone"]):
             erreur = "Choisissez la personne, ou notez son nom et son téléphone."
+        elif personne is None and sum(c.isdigit() for c in saisie["telephone"]) < 9:
+            erreur = "Ce téléphone paraît incomplet : sans lui, impossible de confirmer la visite."
         elif personne is None and saisie["civilite"] not in ("Madame", "Monsieur"):
             erreur = "Indiquez Madame ou Monsieur : c’est ainsi que les messages lui seront adressés."
         else:
@@ -171,36 +200,48 @@ def nouvelle_visite(request):
                 with transaction.atomic():  # un refus n'enregistre rien, pas même la nouvelle personne
                     recue, rattachee = demande, ""
                     if personne is None:
+                        # Un téléphone déjà connu chez un collègue ne dit rien et ne rattache rien : une fiche à part,
+                        # et le titulaire, qui voit les deux, tranchera « même personne ? ».
+                        semblables = list(Personne.doublons_possibles(telephone=saisie["telephone"])[:2])
+                        ailleurs = len(semblables) == 1 and not a_lui(
+                            Personne.objects.filter(pk=semblables[0].pk), request.user).exists()
                         recue = recevoir_demande(nom=saisie["nom"][:120], prenom=saisie["prenom"][:80],
                                                    telephone=saisie["telephone"][:30], canal="téléphone",
-                                                   objet="visite", maison=maison, responsable=request.user)
+                                                   objet="visite", maison=maison, responsable=request.user,
+                                                   fiche_a_part=ailleurs)
                         trouvee = recue.personne
-                        if not a_lui(Personne.objects.filter(pk=trouvee.pk), request.user).exists():
-                            raise ValidationError("Ce téléphone est déjà celui d’une personne suivie par un collègue : "
-                                                  "voyez avec lui avant de programmer la visite.")
                         if visites._mots(trouvee.nom) != visites._mots(saisie["nom"]):
                             rattachee = f" Ce téléphone était déjà celui de {trouvee} : la visite est sur sa fiche."
                         elif not trouvee.civilite:
                             trouvee.civilite = saisie["civilite"]
                             trouvee.save(update_fields=["civilite"])
                     la_visite = visites.programmer(maison, personne or recue.personne, quand, request.user, demande=recue,
-                                                   accompagne=saisie["accompagne"], derogation=saisie["derogation"])
+                                                   accompagne=saisie["accompagne"], derogation=saisie["derogation"],
+                                                   duree=duree)
             except ValidationError as refus:
                 erreur = _dit(refus)
             else:
                 messages.success(request, "Visite programmée. Demandez maintenant l’accord du vendeur." + rattachee)
                 return redirect("visite", la_visite.pk)
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    rang = (visites._tenues(personne, maison).count() + 1) if personne and maison else 1
+    financement = visites.financement_de(personne) if personne else None
     acheteurs = [] if personne else [l["personne"] for l in visites.acheteurs_pour(maison, request.user)
                                      if l["etat"] != "ecartee"] if maison else []
     return render(request, "agence/nouvelle_visite.html", {
         "onglet": "dossiers", "maison": maison, "personne": personne, "demande": demande, "erreur": erreur,
         "maisons": [] if maison else les_maisons, "acheteurs": acheteurs, "saisie": saisie,
         "maison_refusee": maison_refusee, "quand": request.POST.get("quand") or demain.strftime("%Y-%m-%dT%H:%M"),
-        "financement": visites.financement_de(personne) if personne else None,
-        "rang": (visites._tenues(personne, maison).count() + 1) if personne and maison else 1,
+        "financement": financement,
+        "rang": rang,
         "accompagne": saisie.get("accompagne") if request.method == "POST" else (personne.conjoint if personne else ""),
-        "outre": "justificatif" in erreur or bool(saisie.get("derogation"))})
+        "outre": rang > 1 and not (financement and financement.verifie_le), "derogations": visites.MOTIFS_DEROGATION,
+        "durees": [(minutes, nom.capitalize(), minutes == (_entier(saisie.get("duree")) or (90 if rang > 1 else 45)))
+                   for minutes, nom in visites.DUREES.items()],
+        "deja": a_lui(Visite.objects.filter(annulee_le__isnull=True, creneau__gte=timezone.now()), request.user)
+        .select_related("maison").prefetch_related("visiteurs").order_by("creneau")[:6],
+        "lapins": a_lui(personne.visites.filter(annulee_par="visiteur", motif_annulation="N’est pas venu"),
+                        request.user).order_by("-creneau")[:3] if personne else []})
 
 
 @reserve_a_l_agence
@@ -239,6 +280,7 @@ def acheteurs(request, pk):
     return render(request, "agence/acheteurs.html", {
         "onglet": "dossiers", "maison": maison, "annonce": annonce, "raison": raison, "lignes": lignes,
         "erreur": erreur, "motifs": visites.MOTIFS_ECART,
+        "a_prevenir": any(l["etat"] == "a_prevenir" for l in lignes),
         "avant_premiere": bool(annonce and annonce.etat == annonce.Etat.AVANT_PREMIERE),
         "a_venir": maison.visites.filter(creneau__gte=timezone.now(), annulee_le__isnull=True)
         .prefetch_related("visiteurs").order_by("creneau"),

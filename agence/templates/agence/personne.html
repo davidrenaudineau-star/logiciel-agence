@@ -28,6 +28,7 @@
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
 </section>{% endif %}
 
+{% if lapins %}<p class="note note--alerte note--bloc">{% for v in lapins %}N’est pas venu à la visite du {{ v.creneau|jour_long }} ({{ v.maison.commune }}).{% if not forloop.last %} {% endif %}{% endfor %}</p>{% endif %}
 {% if visites_a_venir %}<section aria-labelledby="t-visites"><h2 id="t-visites">Visites à venir</h2>
 <ul class="liste">{% for v in visites_a_venir %}<li><a href="{% url 'visite' v.pk %}">
 {% include "agence/_vignette.html" with maison=v.maison personne=None %}

@@ -92,7 +92,7 @@ class Personne(AvecResponsable):
 
     def save(self, *args, **kwargs):
         self.courriel_normalise = normaliser_courriel(self.courriel)
-        self.telephone_normalise = normaliser_telephone(self.telephone)
+        self.telephone_normalise = normaliser_telephone(self.telephone)[:20]
         self.cle_recherche = sans_accents(f"{self.prenom} {self.nom} {self.courriel} {self.conjoint}")[:460]
         super().save(*args, **kwargs)
 
@@ -599,7 +599,8 @@ class Visite(AvecResponsable):
     # Ce qui a été dit à chacun, et quand : rien n'est supposé, tout est noté par l'agent.
     vendeur_prevenu_le = models.DateTimeField(null=True, blank=True)  # il connaît le jour et l'heure
     visiteur_prevenu_le = models.DateTimeField(null=True, blank=True)  # il a reçu le jour, l'heure et l'adresse
-    deplacee_du = models.DateTimeField(null=True, blank=True)  # l'ancien créneau, tant que le report n'est pas dit
+    connu_vendeur = models.DateTimeField(null=True, blank=True)  # le dernier moment réellement dit au vendeur
+    connu_visiteur = models.DateTimeField(null=True, blank=True)  # le dernier moment réellement dit au visiteur
     annulation_dite_le = models.DateTimeField(null=True, blank=True)  # l'autre partie sait que la visite n'a pas lieu
     bon_envoye_le = models.DateTimeField(null=True, blank=True)  # la reconnaissance de visite est partie
     bon_comment = models.CharField(max_length=40, blank=True)  # par SMS, par courriel
@@ -607,8 +608,10 @@ class Visite(AvecResponsable):
     visiteur_remercie_le = models.DateTimeField(null=True, blank=True)  # le visiteur a reçu la suite
     suite = models.CharField(max_length=20, blank=True)  # seconde_visite, relance, sans_suite : dit au vendeur
     vendeur_d_accord_le = models.DateTimeField(null=True, blank=True)  # il a dit oui à ce moment-là
-    report_vendeur = models.BooleanField(default=False)  # il connaît l'ancien moment, pas encore le nouveau
-    report_visiteur = models.BooleanField(default=False)
+    vendeur_confirme_le = models.DateTimeField(null=True, blank=True)  # il sait que les visiteurs ont confirmé
+    rappele_le = models.DateTimeField(null=True, blank=True)  # le rappel de la veille est parti
+    duree = models.PositiveSmallIntegerField(default=45)  # en minutes : 45, 60 ou 90
+    freins = models.CharField(max_length=200, blank=True)  # ce qui a freiné, en liste fermée : dit au vendeur
     accompagne = models.CharField(max_length=160, blank=True)  # qui vient avec le visiteur : repris dans la reconnaissance
     derogation = models.CharField(max_length=200, blank=True)  # seconde visite sans justificatif vu : pourquoi
     rappel_le = models.DateTimeField(null=True, blank=True)  # le jour dit au vendeur et au visiteur pour la suite

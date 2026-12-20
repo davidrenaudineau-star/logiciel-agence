@@ -6,13 +6,14 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .horaires import ajouter_heures_ouvrees
-from .models import (CompteRendu, Demande, Echange, Financement, Journal, Maison, Mandat, Personne, Reglage, Tache, Visite,
+from .models import (CompteRendu, Demande, Echange, Financement, Journal, Maison, Mandat, Personne, Reglage, Tache, Utilisateur, Visite,
                      normaliser_telephone, sans_accents)
 
 
 @transaction.atomic
 def recevoir_demande(*, nom, canal, objet, prenom="", courriel="", telephone="", texte="",
-                     adresse="", code_postal="", commune="", maison=None, responsable=None, recue_le=None):
+                     adresse="", code_postal="", commune="", maison=None, responsable=None, recue_le=None,
+                     fiche_a_part=False):
     """Toute demande, quel que soit le canal, arrive ici : même liste, même traitement.
 
     Si une seule fiche a déjà ce courriel ou ce téléphone, la demande s'y rattache.
@@ -20,7 +21,7 @@ def recevoir_demande(*, nom, canal, objet, prenom="", courriel="", telephone="",
     """
     recue_le = recue_le or timezone.now()
     semblables = list(Personne.doublons_possibles(courriel=courriel, telephone=telephone)[:5])
-    if len(semblables) == 1:
+    if len(semblables) == 1 and not fiche_a_part:
         personne, nouvelle = semblables[0], False
     else:
         personne = Personne.objects.create(
@@ -40,14 +41,17 @@ def recevoir_demande(*, nom, canal, objet, prenom="", courriel="", telephone="",
     )
     delai = int(Reglage.valeur_de("rappel_vendeur_heures_ouvrees", "2"))
     Tache.objects.create(
-        titre=f"Rappeler {personne} ({objet}, reçu par {canal})",
+        titre=f"Rappeler {personne} ({objet}, reçu par {canal})"[:200],
         pour_le=ajouter_heures_ouvrees(recue_le, delai), maison=maison, demande=demande, genre="appel",
         responsable=responsable,
     )
-    if nouvelle and len(semblables) > 1:
+    if nouvelle and (len(semblables) > 1 or (fiche_a_part and semblables)):
+        nombre = "une fiche existante" if len(semblables) == 1 else f"{len(semblables)} fiches existantes"
+        # Quand la fiche semblable est suivie par un collègue, c'est le titulaire qui tranche : lui seul voit les deux.
+        titulaire = Utilisateur.objects.filter(role=Utilisateur.Role.TITULAIRE, is_active=True).first() if fiche_a_part else None
         Tache.objects.create(
-            titre=f"Même personne ? {personne} ressemble à {len(semblables)} fiches existantes",
-            pour_le=recue_le, responsable=responsable,
+            titre=f"Même personne ? {personne} ressemble à {nombre}"[:200],
+            pour_le=recue_le, responsable=titulaire or responsable,
         )
     Journal.objects.create(
         par_ia=False, action="demande reçue", objet=f"Demande {demande.pk}",
@@ -94,7 +98,8 @@ def liste_du_jour(utilisateur, maintenant=None):
         "en_retard": [t for t in taches if t.pour_le < maintenant],
         "aujourd_hui": [t for t in taches if t.pour_le >= maintenant],
         "visites": list(visites.select_related("maison").prefetch_related("visiteurs").order_by("creneau")),
-        "retours_a_saisir": list(passees.select_related("maison").prefetch_related("visiteurs").order_by("creneau")),
+        "retours_a_saisir": _en_retard(passees.select_related("maison").prefetch_related("visiteurs")
+                                       .order_by("creneau"), maintenant),
         "ensuite": list(ouvertes.filter(pour_le__gt=fin_de_journee)[:5]),
         "demandes_sans_reponse": list(demandes_sans_reponse(utilisateur)),
         "visites_a_preparer": _visites().a_preparer(utilisateur, maintenant),
@@ -215,35 +220,62 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
 
 @transaction.atomic
 def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="", suite="", quand=None,
-                            maintenant=None, avis_prix=""):
+                            maintenant=None, avis_prix="", freins=()):
     """Le retour du visiteur, saisi juste après.
 
     Deux textes : ce que le vendeur lira (sans le nom du visiteur), et la note de l'agent, qui reste à l'agence.
     La suite (seconde visite, à rappeler) crée le rappel.
     """
+    from . import visites as regles
+    maintenant = maintenant or timezone.now()
     visite = Visite.objects.select_for_update().get(pk=visite.pk)
-    if visite.retour_saisi_le and visite.vendeur_informe_le:
-        raise ValidationError("Le vendeur a déjà reçu ce retour : il ne se réécrit plus. Ajoutez une note à la maison.")
+    if visite.retour_saisi_le and (visite.vendeur_informe_le or visite.visiteur_remercie_le):
+        raise ValidationError("Ce retour est déjà parti, au vendeur ou au visiteur : il ne se réécrit plus. "
+                              "Ajoutez une note à la maison.")
+    refus = regles.alerte_du_retour(visite, retour)
+    if refus:
+        raise ValidationError(refus)
+    suite = suite if suite in ("seconde_visite", "relance", "offre", "sans_suite") else ""
+    a_rappeler = suite in ("seconde_visite", "relance", "offre")
+    if a_rappeler and quand is None:
+        quand = regles.jour_ouvre_suivant(maintenant).replace(hour=10)
+    if a_rappeler and quand <= maintenant:
+        raise ValidationError("La date du rappel est déjà passée : choisissez un jour à venir.")
+    freins = [cle for cle in regles.FREINS if cle in freins]
+    if suite == "sans_suite" and not freins:
+        raise ValidationError("Cochez ce qui a freiné : le vendeur doit savoir pourquoi ils ne donnent pas suite.")
     visiteur = visite.visiteurs.order_by("pk").first()
-    if visite.retour_saisi_le and visiteur:  # correction avant envoi : l'ancien rappel est remplacé, pas doublé
+    if visite.retour_saisi_le and visiteur and visite.rappel_le:
+        # Correction avant envoi : le rappel né de ce retour est remplacé, pas doublé ; les autres rappels restent.
         Tache.objects.filter(faite_le__isnull=True, genre="appel", personne=visiteur, maison=visite.maison,
-                             demande__isnull=True, titre__startswith=f"Rappeler {visiteur}").delete()
+                             demande__isnull=True, pour_le=visite.rappel_le,
+                             titre__startswith=f"Rappeler {visiteur}"[:200]).delete()
     visite.retour = retour.strip()
     visite.note_interne = note_interne.strip()
     visite.interet = interet if interet in ("fort", "moyen", "faible") else ""
     visite.avis_prix = avis_prix if avis_prix in AVIS_PRIX else ""
-    visite.retour_saisi_le = maintenant or timezone.now()
-    visite.suite = suite if suite in ("seconde_visite", "relance", "offre", "sans_suite") else ""
-    visite.rappel_le = quand if visite.suite in ("seconde_visite", "relance", "offre") else None
-    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le", "suite", "rappel_le"])
-    if visiteur and quand and suite in ("seconde_visite", "relance", "offre"):
+    visite.retour_saisi_le = maintenant
+    visite.suite, visite.freins = suite, ",".join(freins)
+    visite.rappel_le = quand if a_rappeler else None
+    visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le", "suite", "rappel_le",
+                               "freins"])
+    if visiteur and a_rappeler:
         titre = f"Rappeler {visiteur}" + {"seconde_visite": " pour une seconde visite",
-                                          "offre": " pour son offre"}.get(suite, "")
-        Tache.objects.create(titre=titre, pour_le=quand, maison=visite.maison, personne=visiteur, genre="appel",
+                                          "offre": " pour son offre, puis appeler le vendeur"}.get(suite, "")
+        Tache.objects.create(titre=titre[:200], pour_le=quand, maison=visite.maison, personne=visiteur, genre="appel",
                              responsable=visite.responsable or auteur)
     Journal.objects.create(auteur=auteur, par_ia=False, action="retour de visite saisi",
                            objet=f"Visite {visite.pk}", detail=str(visite.maison))
     return visite
+
+
+def _en_retard(les_visites, maintenant):
+    """Le retour est promis au vendeur pour le lendemain ouvré : passé ce délai, la ligne le dit."""
+    from . import visites as regles
+    les_visites = list(les_visites)
+    for visite in les_visites:
+        visite.en_retard = regles.retour_en_retard(visite, maintenant)
+    return les_visites
 
 
 def _mois(jour):
@@ -287,12 +319,19 @@ def chercher(utilisateur, texte):
     }
 
 
-def historique(personne=None, maison=None):
-    """Tout ce qui s'est passé avec une personne ou autour d'une maison, le plus récent d'abord."""
+def historique(personne=None, maison=None, utilisateur=None):
+    """Tout ce qui s'est passé avec une personne ou autour d'une maison, le plus récent d'abord.
+
+    Avec « utilisateur » : un négociateur ne lit, sur une fiche ouverte à tous, que ce qui vient de ses dossiers.
+    """
     lignes = []
     if personne is not None:
         demandes, echanges = personne.demandes.all(), personne.echanges.all()
         visites = personne.visites.all()
+        if utilisateur is not None and utilisateur.role == utilisateur.Role.NEGOCIATEUR:
+            demandes, visites = a_lui(demandes, utilisateur), a_lui(visites, utilisateur)
+            echanges = echanges.filter(Q(auteur=utilisateur) | Q(auteur__isnull=True, maison__isnull=True)
+                                       | Q(maison__responsable=utilisateur))
     else:
         demandes, echanges = maison.demandes.all(), maison.echanges.all()
         visites = maison.visites.all()
@@ -309,6 +348,8 @@ def historique(personne=None, maison=None):
                        "texte": e.texte})
     faites = Tache.objects.filter(faite_le__isnull=False, genre="")
     faites = faites.filter(personne=personne) if personne is not None else faites.filter(maison=maison)
+    if utilisateur is not None:
+        faites = a_lui(faites, utilisateur)
     for t in faites:
         lignes.append({"quand": t.faite_le, "genre": "tache", "titre": f"Fait : {t.titre}", "detail": "", "texte": ""})
     for v in visites.select_related("maison").prefetch_related("visiteurs"):

@@ -714,3 +714,25 @@ button.bouton--lien{width:100%}
 .approbation .groupe{margin-top:12px}
 .choix__options:not(.choix__options--pile) input:checked + span{background:var(--action-fond);border-color:var(--action);color:var(--action)}
 .replie--dans-carte summary{line-height:19px;padding:6px 0}
+/* Visites, deuxième tour */
+.pastille--attente{display:inline-block;margin:0 8px 0 0;background:#F1EEE7;color:#3F4963}
+.etat--tete .pastille{display:inline-block;margin:0}
+.etat--tete{margin-bottom:2px}
+.courrier__qui i.a-faire{color:#3F4963;font-weight:600}
+.courrier__envoi{margin:12px 0 6px;font:600 13px/18px var(--texte);color:#3F4963}
+.courrier .lecture--message{margin-top:0}
+.ligne-deux--seule .bouton{font-size:16px}
+.approbation + .courrier,.approbation + form + .courrier{margin-top:14px}
+.points--etat .point:not(.point--fait):not(.point--cours) .point__texte b{font-weight:500}
+.bouton--texte.a-gauche{justify-content:flex-start;padding-left:2px;text-align:left}
+.courrier--personne form .bouton--large{margin:0 0 4px}
+.choix__options--cases{grid-template-columns:repeat(2,1fr)}
+.choix__options--cases span{min-height:46px;font-size:15px;font-weight:500}
+.choix__options--cases input:checked + span{font-weight:600}
+.note--sous-choix{margin:6px 0 16px}
+.note--deja{margin:0 0 14px;padding:10px 14px;border:1px solid var(--filet);border-radius:12px;background:var(--carte)}
+.note--deja b{display:block;font:600 13px/18px var(--texte);color:#3F4963}
+.note--deja span{display:block}
+.modifier-motifs{}
+.bloc-action:has(input[name="par"]:not([value="visiteur"]):checked) .motif-visiteur{display:none}
+.liste__texte .pastille{display:table;margin:0 0 4px -2px}

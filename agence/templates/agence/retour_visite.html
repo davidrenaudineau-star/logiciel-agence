@@ -27,11 +27,16 @@
 </div></fieldset>
 <div class="groupe">
 <p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce que le vendeur lira</span><i>sans leur nom</i></label>
-<textarea id="id_retour" name="retour" rows="4" placeholder="Ce qui a plu, ce qui a gêné, et pourquoi s’ils ne donnent pas suite">{{ visite.retour }}</textarea>
+<textarea id="id_retour" name="retour" rows="4" placeholder="Des phrases entières : ce qui a plu, ce qui a gêné">{% if saisie %}{{ saisie.retour }}{% else %}{{ visite.retour }}{% endif %}</textarea>
 {% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
 <p class="champ"><label for="id_note_interne"><span>Note pour l’agence</span><i>pas pour le vendeur · factuel</i></label>
-<textarea id="id_note_interne" name="note_interne" rows="3" placeholder="Budget, qui décide, ce que vous en pensez">{{ visite.note_interne }}</textarea></p>
+<textarea id="id_note_interne" name="note_interne" rows="3" placeholder="Budget, qui décide, ce que vous en pensez">{% if saisie %}{{ saisie.note_interne }}{% else %}{{ visite.note_interne }}{% endif %}</textarea></p>
 </div>
+<fieldset class="choix"><legend>Ce qui a freiné</legend>
+<div class="choix__options choix__options--cases">
+{% for cle, nom, coche in freins %}<label><input type="checkbox" name="freins" value="{{ cle }}"{% if coche %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>
+<p class="note note--sous-choix">Repris en une phrase pour le vendeur. À cocher si la visite reste sans suite.</p>
 <fieldset class="choix"><legend>La suite</legend>
 <div class="choix__options choix__options--pile">
 <label><input type="radio" name="suite" value="seconde_visite"><span>Seconde visite à organiser</span></label>
