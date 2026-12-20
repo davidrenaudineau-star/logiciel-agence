@@ -44,19 +44,45 @@ def _etape(visite, passee, visiteur, maintenant):
         return "visiteur"
     if not visite.confirmee_le:
         return "reponse"
-    if not visite.bon_de_visite_signe_le:
-        return "bon"
+    # Le vendeur apprend la confirmation et chacun a son rappel même si la reconnaissance ne s'approuve que sur place.
     if not visite.vendeur_confirme_le:
         return "vendeur_confirme"
-    return "rappel" if visites.rappel_a_faire(visite, maintenant) else ""
+    if visites.rappel_a_faire(visite, maintenant):
+        return "rappel"
+    return "" if visite.bon_de_visite_signe_le else "bon"
 
 
 # Le libellé de la pastille, et s'il presse (ambre) : il ne presse que la veille ou le jour même.
 ETATS = {"vendeur": "Accord du vendeur à demander", "accord": "Accord du vendeur attendu",
          "visiteur": "Visiteur à prévenir", "reponse": "Réponse du visiteur attendue",
-         "bon": "Confirmée · reconnaissance à approuver", "vendeur_confirme": "Confirmée",
+         "bon": "Confirmée · reconnaissance à approuver", "vendeur_confirme": "Confirmée · à dire au vendeur",
          "rappel": "Confirmée · rappel à envoyer", "": "Prête"}
 POINT = {"accord": "vendeur", "reponse": "visiteur", "vendeur_confirme": "", "rappel": ""}
+
+
+def statut(visite, maintenant=None):
+    """Le statut d'une visite à venir, en entier, pour les listes : le même mot que sur sa fiche."""
+    maintenant = maintenant or timezone.now()
+    if visite.annulee_le:
+        return "annulée"
+    if visite.retour_saisi_le:
+        return "faite"
+    if visite.creneau <= maintenant:
+        return "retour à saisir"
+    if visites.annonce_visitable(visite.maison)[1]:
+        return "à annuler"
+    etat = ETATS[_etape(visite, False, visite.visiteurs.order_by("pk").first(), maintenant)]
+    return etat[0].lower() + etat[1:]
+
+
+def geste_du_jour(visite, maintenant=None):
+    """Le mot du bouton, sur la carte de la visite dans « Aujourd'hui »."""
+    maintenant = maintenant or timezone.now()
+    if visites.annonce_visitable(visite.maison)[1]:
+        return "Annuler"
+    etape = _etape(visite, visite.creneau <= maintenant, visite.visiteurs.order_by("pk").first(), maintenant)
+    return {"vendeur": "Accord", "accord": "Accord", "visiteur": "Confirmer", "reponse": "Confirmer",
+            "vendeur_confirme": "Prévenir", "rappel": "Rappeler", "bon": "À approuver"}.get(etape, "Préparer")
 
 
 def _dit(refus):
@@ -68,7 +94,7 @@ def visite(request, pk):
     """Une visite, du rendez-vous pris au retour donné au vendeur : chaque message, et ce qui est parti."""
     _propre(request)
     la_visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user), pk=pk)
-    erreur = ""
+    erreur = erreur_financement = ""
     if request.method == "POST":
         try:
             if request.POST.get("action") == "consignes":
@@ -80,8 +106,12 @@ def visite(request, pk):
                 visiteur = la_visite.visiteurs.order_by("pk").first()
                 if visiteur is None:
                     raise ValidationError("Cette visite n’a pas de visiteur.")
-                visites.noter_le_financement(visiteur, request.user, request.POST.get("type", ""),
-                                             request.POST.get("apport", ""), request.POST.get("justificatif", ""))
+                try:
+                    visites.noter_le_financement(visiteur, request.user, request.POST.get("type", ""),
+                                                 request.POST.get("apport", ""), request.POST.get("justificatif", ""))
+                except ValidationError:
+                    erreur_financement = "oui"  # le volet se rouvre, avec ce qui a été saisi
+                    raise
                 messages.success(request, "Financement noté.")
                 return redirect("visite", la_visite.pk)
             fait = visites.noter(la_visite, request.user, request.POST.get("action", ""),
@@ -96,7 +126,8 @@ def visite(request, pk):
                     "visiteur": "Noté : le visiteur a reçu le rendez-vous et la reconnaissance de visite. Reste sa réponse.",
                     "confirmer": "Visite confirmée. Reste la reconnaissance de visite.",
                     "annulation": "Noté : l’annulation est dite.",
-                    "bon_envoye": "Noté : la reconnaissance de visite est partie.",
+                    "bon_envoye": "Noté : la reconnaissance de visite est partie. Reste sa réponse.",
+                    "diagnostics": "Noté : le visiteur a les diagnostics. La reconnaissance de visite le dira.",
                     "bon": "Reconnaissance de visite approuvée : elle est gardée avec sa date.",
                     "vendeur_confirme": "Noté : le vendeur sait que la visite est confirmée.",
                     "rappel": "Noté : le rappel est parti.",
@@ -116,7 +147,9 @@ def visite(request, pk):
         "etape": etape, "etat": (ETATS[etape], presse), "etape_point": POINT.get(etape, etape),
         "a_renvoyer": visites.bon_a_renvoyer(la_visite), "confirmation": visites.message_de_confirmation(
             la_visite, request.user, maintenant), "rappel_vendeur": rappel_vendeur, "rappel_visiteur": rappel_visiteur,
-        "diagnostics": visites.diagnostics_prets(maison),
+        "diagnostics": visites.diagnostics_prets(maison), "diagnostics_a_remettre": visites.diagnostics_a_remettre(la_visite),
+        "erreur_financement": erreur_financement, "saisie_financement": request.POST if erreur_financement else None,
+        "jour_j": timezone.localdate(la_visite.creneau) <= timezone.localdate(maintenant),
         "titre_annulation": "Au vendeur : c’est noté" if la_visite.annulee_par == "vendeur" else "Au vendeur : la visite n’a pas lieu",
         "freins": pieces._liste(visites.freins_dits(la_visite)) if la_visite.freins else "", "types": Financement.Type.choices,
         "financement": visites.financement_de(visiteur) if visiteur else None, "duree": visites.DUREES.get(la_visite.duree),
@@ -127,7 +160,7 @@ def visite(request, pk):
         "au_visiteur": visites.message_au_visiteur(la_visite, request.user, maintenant),
         "a_dire": visites.annulation_a_dire(la_visite),
         "bon": visites.message_du_bon(la_visite, request.user) if visiteur else "",
-        "plus_visitable": plus_visitable,
+        "plus_visitable": plus_visitable, "visitable": not visites.annonce_visitable(maison)[1],
         "retour": visites.message_du_retour(la_visite, request.user),
         "merci": visites.message_de_merci(la_visite, request.user),
         "dossier": visites.dossier_du_visiteur(maison), "envoi_vendeur": _vendeurs(maison),
@@ -139,27 +172,46 @@ def visite(request, pk):
 def modifier_visite(request, pk):
     """Déplacer ou annuler une visite à venir (ou noter que le visiteur n'est pas venu)."""
     _propre(request)
-    la_visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user).filter(
-        annulee_le__isnull=True, retour_saisi_le__isnull=True), pk=pk)
-    erreur = ""
+    la_visite = get_object_or_404(a_lui(Visite.objects.select_related("maison"), request.user), pk=pk)
+    if la_visite.annulee_le or la_visite.retour_saisi_le:  # un second appui, ou une page restée ouverte
+        return redirect("visite", la_visite.pk)
+    erreur, avertir = "", False
+    maintenant = timezone.now()
+    passee = la_visite.creneau <= maintenant
     if request.method == "POST":
         action = request.POST.get("action", "")
         try:
             if action == "deplacer":
-                visites.deplacer(la_visite, request.user, _quand(request))
-                messages.success(request, "Visite déplacée. Le nouveau moment est à redire au vendeur et au visiteur.")
+                quand, duree = _quand(request), _entier(request.POST.get("duree")) or la_visite.duree
+                genants = visites.rendez_vous_genants(la_visite.maison, request.user, quand, duree,
+                                                      responsable=la_visite.responsable)
+                if genants and request.POST.get("malgre") != "1" and quand != la_visite.creneau:
+                    avertir = True
+                    raise ValidationError(visites.avertissement_d_agenda(genants))
+                visites.deplacer(la_visite, request.user, quand, par=request.POST.get("qui", ""), duree=duree)
+                messages.success(request, "Visite déplacée. Le nouveau moment est à redire au vendeur et au visiteur."
+                                 if quand != la_visite.creneau else "Durée changée.")
             elif action == "annuler":
                 visites.annuler(la_visite, request.user, request.POST.get("par", ""), request.POST.get("motif", ""))
                 messages.success(request, "Visite annulée. Elle reste dans l’historique de la maison.")
             return redirect("visite", la_visite.pk)
         except ValidationError as refus:
             erreur = _dit(refus)
+    saisie = request.POST if request.method == "POST" else {}
+    visitable = not visites.annonce_visitable(la_visite.maison)[1]
+    motifs = [{"nom": motif, "pour": " ".join(f"pour-{qui}" for qui, liste in visites.MOTIFS_PAR.items() if motif in liste)}
+              for motif in visites.MOTIFS_ANNULATION if (motif == "N’est pas venu") == passee or motif == "Erreur de saisie"
+              or (passee and motif in ("Empêchement", "Maison indisponible"))]
     return render(request, "agence/modifier_visite.html", {
-        "visite": la_visite, "erreur": erreur, "onglet": "dossiers", "passee": la_visite.creneau <= timezone.now(),
-        "motifs": [m for m in visites.MOTIFS_ANNULATION
-                   if (m == "N’est pas venu") == (la_visite.creneau <= timezone.now()) or m == "Erreur de saisie"],
+        "visite": la_visite, "erreur": erreur, "onglet": "dossiers", "passee": passee, "avertir": avertir,
+        "motifs": motifs, "visitable": visitable, "saisie": saisie,
+        "par": saisie.get("par") or ("visiteur" if passee else ""), "qui": saisie.get("qui", ""),
+        "motif": saisie.get("motif") if "motif" in saisie else ("N’est pas venu" if passee else ""),
+        "durees": [(minutes, nom.capitalize(), minutes == (_entier(saisie.get("duree")) or la_visite.duree))
+                   for minutes, nom in visites.DUREES.items()],
+        "deja": visites.deja_prevu(request.user, maintenant, sauf=la_visite),
         "ancien": bool(la_visite.connu_vendeur or la_visite.connu_visiteur),
-        "creneau": timezone.localtime(la_visite.creneau).strftime("%Y-%m-%dT%H:%M")})
+        "creneau": saisie.get("quand") or timezone.localtime(la_visite.creneau).strftime("%Y-%m-%dT%H:%M")})
 
 
 @reserve_a_l_agence
@@ -172,6 +224,8 @@ def nouvelle_visite(request):
     personne = a_lui(Personne.objects.all(), request.user).filter(pk=_entier(source.get("personne"))).first()
     demande = a_lui(Demande.objects.filter(objet="visite", traitee_le__isnull=True), request.user).filter(
         pk=_entier(source.get("demande"))).select_related("personne", "maison").first()
+    if demande and not a_lui(Personne.objects.filter(pk=demande.personne_id), request.user).exists():
+        demande = None  # la fiche est suivie par un collègue : rien n'en sort ici
     if demande:
         personne = personne or demande.personne
         maison = maison or next((m for m in les_maisons if m.pk == demande.maison_id), None)
@@ -181,12 +235,20 @@ def nouvelle_visite(request):
         maison_refusee = visites.annonce_visitable(voulue)[1] if voulue else ""
     elif maison is None and demande and demande.maison_id:
         maison_refusee = visites.annonce_visitable(demande.maison)[1]
-    erreur, saisie = "", {}
+    erreur, saisie, avertir = "", {}, False
     if request.method == "POST":
         quand = _quand(request)
         saisie = {cle: request.POST.get(cle, "").strip()
-                  for cle in ("civilite", "prenom", "nom", "telephone", "accompagne", "derogation", "duree")}
+                  for cle in ("civilite", "prenom", "nom", "telephone", "courriel", "accompagne", "derogation", "duree")}
         duree = _entier(saisie["duree"]) or None
+        genants = visites.rendez_vous_genants(maison, request.user, quand, duree or 45) if maison else []
+        courriel = saisie["courriel"]
+        if courriel:
+            from django.core.validators import validate_email
+            try:
+                validate_email(courriel)
+            except ValidationError:
+                courriel = None
         if maison is None:
             erreur = maison_refusee or "Choisissez la maison à visiter."
         elif personne is None and not (saisie["nom"] and saisie["telephone"]):
@@ -195,20 +257,21 @@ def nouvelle_visite(request):
             erreur = "Ce téléphone paraît incomplet : sans lui, impossible de confirmer la visite."
         elif personne is None and saisie["civilite"] not in ("Madame", "Monsieur"):
             erreur = "Indiquez Madame ou Monsieur : c’est ainsi que les messages lui seront adressés."
+        elif personne is None and (courriel is None or len(saisie["courriel"]) > 254):
+            erreur = "Ce courriel paraît incomplet : corrigez-le, ou laissez la case vide."
+        elif genants and request.POST.get("malgre") != "1":
+            erreur, avertir = visites.avertissement_d_agenda(genants), True
         else:
             try:
                 with transaction.atomic():  # un refus n'enregistre rien, pas même la nouvelle personne
                     recue, rattachee = demande, ""
                     if personne is None:
-                        # Un téléphone déjà connu chez un collègue ne dit rien et ne rattache rien : une fiche à part,
-                        # et le titulaire, qui voit les deux, tranchera « même personne ? ».
-                        semblables = list(Personne.doublons_possibles(telephone=saisie["telephone"])[:2])
-                        ailleurs = len(semblables) == 1 and not a_lui(
-                            Personne.objects.filter(pk=semblables[0].pk), request.user).exists()
-                        recue = recevoir_demande(nom=saisie["nom"][:120], prenom=saisie["prenom"][:80],
-                                                   telephone=saisie["telephone"][:30], canal="téléphone",
-                                                   objet="visite", maison=maison, responsable=request.user,
-                                                   fiche_a_part=ailleurs)
+                        # Un téléphone déjà connu chez un collègue ne dit rien et ne rattache rien : la règle est
+                        # dans recevoir_demande, qui ne regarde que les fiches que cet agent a le droit de voir.
+                        recue = recevoir_demande(nom=saisie["nom"], prenom=saisie["prenom"],
+                                                 telephone=saisie["telephone"], courriel=courriel or "",
+                                                 canal="téléphone", objet="visite", maison=maison,
+                                                 responsable=request.user, auteur=request.user)
                         trouvee = recue.personne
                         if visites._mots(trouvee.nom) != visites._mots(saisie["nom"]):
                             rattachee = f" Ce téléphone était déjà celui de {trouvee} : la visite est sur sa fiche."
@@ -231,17 +294,21 @@ def nouvelle_visite(request):
     return render(request, "agence/nouvelle_visite.html", {
         "onglet": "dossiers", "maison": maison, "personne": personne, "demande": demande, "erreur": erreur,
         "maisons": [] if maison else les_maisons, "acheteurs": acheteurs, "saisie": saisie,
-        "maison_refusee": maison_refusee, "quand": request.POST.get("quand") or demain.strftime("%Y-%m-%dT%H:%M"),
+        "avertir": avertir, "maison_refusee": maison_refusee, "quand": request.POST.get("quand") or demain.strftime("%Y-%m-%dT%H:%M"),
         "financement": financement,
         "rang": rang,
         "accompagne": saisie.get("accompagne") if request.method == "POST" else (personne.conjoint if personne else ""),
         "outre": rang > 1 and not (financement and financement.verifie_le), "derogations": visites.MOTIFS_DEROGATION,
         "durees": [(minutes, nom.capitalize(), minutes == (_entier(saisie.get("duree")) or (90 if rang > 1 else 45)))
                    for minutes, nom in visites.DUREES.items()],
-        "deja": a_lui(Visite.objects.filter(annulee_le__isnull=True, creneau__gte=timezone.now()), request.user)
-        .select_related("maison").prefetch_related("visiteurs").order_by("creneau")[:6],
+        "deja": visites.deja_prevu(request.user),
         "lapins": a_lui(personne.visites.filter(annulee_par="visiteur", motif_annulation="N’est pas venu"),
                         request.user).order_by("-creneau")[:3] if personne else []})
+
+
+def _avec_statut(visite):
+    visite.statut = statut(visite)
+    return visite
 
 
 @reserve_a_l_agence
@@ -282,7 +349,7 @@ def acheteurs(request, pk):
         "erreur": erreur, "motifs": visites.MOTIFS_ECART,
         "a_prevenir": any(l["etat"] == "a_prevenir" for l in lignes),
         "avant_premiere": bool(annonce and annonce.etat == annonce.Etat.AVANT_PREMIERE),
-        "a_venir": maison.visites.filter(creneau__gte=timezone.now(), annulee_le__isnull=True)
-        .prefetch_related("visiteurs").order_by("creneau"),
+        "a_venir": [_avec_statut(v) for v in maison.visites.filter(creneau__gte=timezone.now(), annulee_le__isnull=True)
+                    .select_related("maison").prefetch_related("visiteurs").order_by("creneau")],
         "faites": maison.visites.filter(creneau__lt=timezone.now(), annulee_le__isnull=True)
         .prefetch_related("visiteurs").order_by("-creneau")[:10]})

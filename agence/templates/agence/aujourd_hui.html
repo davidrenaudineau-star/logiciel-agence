@@ -79,14 +79,14 @@
 <div class="carte__texte">
 <p class="carte__heure">{{ visite.creneau|heure }}</p>
 <p class="carte__titre"><a href="{% url 'visite' visite.pk %}">Visite avec {% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</a></p>
-<p class="carte__detail">{{ visite.maison.lieu }}{% if visite.confirmee_le and visite.bon_de_visite_signe_le %} · confirmée{% elif visite.confirmee_le %} · reconnaissance à approuver{% else %} · à confirmer{% endif %}</p>
+<p class="carte__detail">{{ visite.maison.lieu }} · {{ visite.statut }}</p>
 </div>
 <div class="carte__gestes carte__gestes--trois">
 <a class="geste geste--appel" href="https://www.google.com/maps/search/?api=1&amp;query={{ visite.maison.lieu|urlencode }}" target="_blank" rel="noopener">
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.3"/></svg>Itinéraire</a>
 {% with premier=visite.visiteurs.all.0 %}{% if premier.telephone %}<a class="geste geste--appel" href="tel:{{ premier.telephone_normalise|default:premier.telephone }}">
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4h3l1.4 4-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4 1.4v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 5 5.6 1.5 1.5 0 0 1 6.5 4Z"/></svg>{{ premier.prenom|default:"Appeler" }}</a>{% endif %}{% endwith %}
-<a class="geste geste--appel" href="{% url 'visite' visite.pk %}">{% if visite.confirmee_le and visite.bon_de_visite_signe_le %}Préparer{% elif visite.confirmee_le %}À approuver{% else %}Confirmer{% endif %}</a>
+<a class="geste geste--appel" href="{% url 'visite' visite.pk %}">{{ visite.geste }}</a>
 </div>
 </li>{% endwith %}{% endif %}{% endfor %}
 </ul>

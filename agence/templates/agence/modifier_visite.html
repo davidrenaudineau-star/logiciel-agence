@@ -11,26 +11,37 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if not passee %}<form method="post" class="bloc-action" novalidate>{% csrf_token %}
+{% if avertir %}<input type="hidden" name="malgre" value="1">{% endif %}
 <h2>Déplacer</h2>
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Nouveau jour, nouvelle heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ creneau }}"></p></div>
-<button type="submit" name="action" value="deplacer" class="bouton bouton--doux bouton--large bouton--second">Déplacer la visite</button>
-<p class="note">Le vendeur donne de nouveau son accord ; les messages sont refaits avec le nouveau moment.</p>
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
+<fieldset class="choix"><legend>Qui demande ce report</legend><div class="choix__options">
+<label><input type="radio" name="qui" value="visiteur"{% if qui == "visiteur" %} checked{% endif %}><span>Visiteur</span></label>
+<label><input type="radio" name="qui" value="vendeur"{% if qui == "vendeur" %} checked{% endif %}><span>Vendeur</span></label>
+<label><input type="radio" name="qui" value="agence"{% if qui == "agence" %} checked{% endif %}><span>Agence</span></label>
+</div></fieldset>
+<fieldset class="choix"><legend>Durée</legend><div class="choix__options">
+{% for minutes, nom, choisi in durees %}<label><input type="radio" name="duree" value="{{ minutes }}"{% if choisi %} checked{% endif %}><span>{% if minutes == 45 %}45 min{% elif minutes == 60 %}1 h{% else %}1 h 30{% endif %}</span></label>{% endfor %}
+</div></fieldset>
+<button type="submit" name="action" value="deplacer" class="bouton bouton--doux bouton--large bouton--second">{% if avertir %}Déplacer quand même{% else %}Déplacer la visite{% endif %}</button>
+<p class="note">Le vendeur donne de nouveau son accord ; les messages sont refaits avec le nouveau moment, et disent qui l’a demandé.</p>
 </form>{% endif %}
-<form method="post" class="bloc-action">{% csrf_token %}
+<form method="post" class="bloc-action bloc-action--annuler">{% csrf_token %}
 <h2>{% if passee %}Qui a fait défaut{% else %}Annuler{% endif %}</h2>
+{% if not visitable %}<p class="note note--alerte">La maison ne se visite plus : c’est ce qui sera écrit au vendeur et au visiteur, sans nouvelle date.</p>{% endif %}
 <fieldset class="choix"><legend>{% if passee %}La visite n’a pas eu lieu à cause{% else %}Qui annule{% endif %}</legend>
 <div class="choix__options">
-<label><input type="radio" name="par" value="visiteur" checked><span>{% if passee %}Du visiteur{% else %}Visiteur{% endif %}</span></label>
-<label><input type="radio" name="par" value="vendeur"><span>{% if passee %}Du vendeur{% else %}Vendeur{% endif %}</span></label>
-<label><input type="radio" name="par" value="agence"><span>{% if passee %}De l’agence{% else %}Agence{% endif %}</span></label>
+<label><input type="radio" name="par" value="visiteur"{% if par == "visiteur" %} checked{% endif %}><span>{% if passee %}Du visiteur{% else %}Visiteur{% endif %}</span></label>
+<label><input type="radio" name="par" value="vendeur"{% if par == "vendeur" %} checked{% endif %}><span>{% if passee %}Du vendeur{% else %}Vendeur{% endif %}</span></label>
+<label><input type="radio" name="par" value="agence"{% if par == "agence" %} checked{% endif %}><span>{% if passee %}De l’agence{% else %}Agence{% endif %}</span></label>
 </div></fieldset>
-<fieldset class="choix"><legend>Pourquoi</legend>
+<fieldset class="choix choix--motifs"><legend>Pourquoi</legend>
 <div class="choix__options choix__options--pile">
-{% for motif in motifs %}<label{% if motif == "N’est pas venu" %} class="motif-visiteur"{% endif %}><input type="radio" name="motif" value="{{ motif }}"{% if passee and motif == "N’est pas venu" %} checked{% endif %}><span>{{ motif }}</span></label>{% endfor %}
-<label><input type="radio" name="motif" value=""{% if not passee %} checked{% endif %}><span>Sans précision</span></label>
+{% for m in motifs %}<label class="{{ m.pour }}"><input type="radio" name="motif" value="{{ m.nom }}"{% if motif == m.nom %} checked{% endif %}><span>{{ m.nom }}</span></label>{% endfor %}
+<label><input type="radio" name="motif" value=""{% if not motif %} checked{% endif %}><span>Sans précision</span></label>
 </div></fieldset>
-<button type="submit" name="action" value="annuler" class="bouton bouton--doux bouton--large bouton--second bouton--grave">{% if passee %}Noter que la visite n’a pas eu lieu{% else %}Annuler la visite{% endif %}</button>
+<button type="submit" name="action" value="annuler" class="bouton bouton--doux bouton--attente bouton--large bouton--second">{% if passee %}Noter que la visite n’a pas eu lieu{% else %}Annuler la visite{% endif %}</button>
 <p class="note">La visite reste dans l’historique de la maison. L’écran suivant vous donne le message pour prévenir l’autre partie.</p>
 </form>
 {% endblock %}

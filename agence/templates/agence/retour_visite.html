@@ -15,15 +15,15 @@
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>Leur intérêt</legend>
 <div class="choix__options">
-<label><input type="radio" name="interet" value="fort"><span>Fort</span></label>
-<label><input type="radio" name="interet" value="moyen" checked><span>Moyen</span></label>
-<label><input type="radio" name="interet" value="faible"><span>Faible</span></label>
+<label><input type="radio" name="interet" value="fort"{% if saisie.interet == "fort" %} checked{% endif %}><span>Fort</span></label>
+<label><input type="radio" name="interet" value="moyen"{% if not saisie or saisie.interet == "moyen" or not saisie.interet %} checked{% endif %}><span>Moyen</span></label>
+<label><input type="radio" name="interet" value="faible"{% if saisie.interet == "faible" %} checked{% endif %}><span>Faible</span></label>
 </div></fieldset>
 <fieldset class="choix"><legend>Leur avis sur le prix</legend>
 <div class="choix__options">
-<label><input type="radio" name="avis_prix" value="correct"><span>Correct</span></label>
-<label><input type="radio" name="avis_prix" value="cher"><span>Trop cher</span></label>
-<label><input type="radio" name="avis_prix" value="" checked><span>Pas dit</span></label>
+<label><input type="radio" name="avis_prix" value="correct"{% if saisie.avis_prix == "correct" %} checked{% endif %}><span>Correct</span></label>
+<label><input type="radio" name="avis_prix" value="cher"{% if saisie.avis_prix == "cher" %} checked{% endif %}><span>Trop cher</span></label>
+<label><input type="radio" name="avis_prix" value=""{% if not saisie.avis_prix or saisie.avis_prix == "bas" %} checked{% endif %}><span>Pas dit</span></label>
 </div></fieldset>
 <div class="groupe">
 <p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce que le vendeur lira</span><i>sans leur nom</i></label>
@@ -36,17 +36,17 @@
 <div class="choix__options choix__options--cases">
 {% for cle, nom, coche in freins %}<label><input type="checkbox" name="freins" value="{{ cle }}"{% if coche %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
 </div></fieldset>
-<p class="note note--sous-choix">Repris en une phrase pour le vendeur. À cocher si la visite reste sans suite.</p>
+<p class="note note--sous-choix">Repris en une phrase pour le vendeur. À cocher si la visite reste sans suite. Si le prix freine, l’avis sur le prix est « Trop cher ».</p>
 <fieldset class="choix"><legend>La suite</legend>
 <div class="choix__options choix__options--pile">
-<label><input type="radio" name="suite" value="seconde_visite"><span>Seconde visite à organiser</span></label>
-<label><input type="radio" name="suite" value="relance" checked><span>À rappeler</span></label>
-<label><input type="radio" name="suite" value="offre"><span>Veut faire une offre</span></label>
-<label><input type="radio" name="suite" value="sans_suite"><span>Pas de suite</span></label>
+<label><input type="radio" name="suite" value="seconde_visite"{% if saisie.suite == "seconde_visite" %} checked{% endif %}><span>Seconde visite à organiser</span></label>
+<label><input type="radio" name="suite" value="relance"{% if not saisie.suite or saisie.suite == "relance" %} checked{% endif %}><span>À rappeler</span></label>
+<label><input type="radio" name="suite" value="offre"{% if saisie.suite == "offre" %} checked{% endif %}><span>Veut faire une offre</span></label>
+<label><input type="radio" name="suite" value="sans_suite"{% if saisie.suite == "sans_suite" %} checked{% endif %}><span>Pas de suite</span></label>
 </div></fieldset>
 <div class="groupe pour-date">
 <p class="champ"><label for="id_quand"><span>Rappel le</span></label>
-<input type="datetime-local" id="id_quand" name="quand" value="{{ propose }}"></p>
+<input type="datetime-local" id="id_quand" name="quand" value="{{ saisie.quand|default:propose }}"></p>
 </div>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer le retour</button></div>
 </form>

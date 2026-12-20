@@ -192,6 +192,19 @@ def montant(texte, nom="Le montant"):
     return valeur
 
 
+def somme(texte, nom="Le montant"):
+    """Une somme en euros entiers qui n'est pas un prix de maison : un apport peut être petit."""
+    brut = str(texte or "").replace("€", "").replace("\u202f", "").replace("\xa0", "").replace(" ", "").strip()
+    if not brut:
+        return None
+    if len(brut) > 12 or not (brut.isascii() and brut.isdigit()):
+        raise ValidationError(f"{nom} s’écrit en euros, en chiffres seulement : 80 000.")
+    valeur = int(brut)
+    if valeur > PRIX_MAXIMUM:
+        raise ValidationError(f"{nom} paraît invraisemblable : {_milliers(valeur)} €. Vérifiez la saisie.")
+    return valeur
+
+
 def net_vendeur(prix, taux):
     """Le prix est affiché honoraires inclus ; ce qui revient au vendeur s'en déduit."""
     return round(prix * (100 - Decimal(str(taux))) / 100) if prix else None

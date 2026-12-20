@@ -13,16 +13,26 @@ from .models import (CompteRendu, Demande, Echange, Financement, Journal, Maison
 @transaction.atomic
 def recevoir_demande(*, nom, canal, objet, prenom="", courriel="", telephone="", texte="",
                      adresse="", code_postal="", commune="", maison=None, responsable=None, recue_le=None,
-                     fiche_a_part=False):
+                     auteur=None):
     """Toute demande, quel que soit le canal, arrive ici : même liste, même traitement.
 
     Si une seule fiche a déjà ce courriel ou ce téléphone, la demande s'y rattache.
     S'il y en a plusieurs, une nouvelle fiche est créée et l'agent devra trancher « même personne ? ».
+    Quand un agent saisit la demande (« auteur »), seules les fiches qu'il a le droit de voir comptent pour lui :
+    une fiche suivie par un collègue ne rattache rien et ne lui dit rien ; le titulaire, qui voit tout, tranchera.
     """
     recue_le = recue_le or timezone.now()
-    semblables = list(Personne.doublons_possibles(courriel=courriel, telephone=telephone)[:5])
-    if len(semblables) == 1 and not fiche_a_part:
-        personne, nouvelle = semblables[0], False
+    prenom, nom, telephone, courriel = prenom.strip()[:80], nom.strip()[:120], telephone.strip()[:30], courriel.strip()[:254]
+    semblables = list(Personne.doublons_possibles(courriel=courriel, telephone=telephone)[:20])
+    if auteur is not None:
+        les_siennes = set(a_lui(Personne.objects.filter(pk__in=[p.pk for p in semblables]), auteur)
+                          .values_list("pk", flat=True))
+        vues = [p for p in semblables if p.pk in les_siennes]
+    else:
+        vues = semblables
+    cachees = len(semblables) - len(vues)
+    if len(vues) == 1:
+        personne, nouvelle = vues[0], False
     else:
         personne = Personne.objects.create(
             prenom=prenom, nom=nom, courriel=courriel, telephone=telephone, origine=canal, responsable=responsable
@@ -45,19 +55,31 @@ def recevoir_demande(*, nom, canal, objet, prenom="", courriel="", telephone="",
         pour_le=ajouter_heures_ouvrees(recue_le, delai), maison=maison, demande=demande, genre="appel",
         responsable=responsable,
     )
-    if nouvelle and (len(semblables) > 1 or (fiche_a_part and semblables)):
-        nombre = "une fiche existante" if len(semblables) == 1 else f"{len(semblables)} fiches existantes"
-        # Quand la fiche semblable est suivie par un collègue, c'est le titulaire qui tranche : lui seul voit les deux.
-        titulaire = Utilisateur.objects.filter(role=Utilisateur.Role.TITULAIRE, is_active=True).first() if fiche_a_part else None
-        Tache.objects.create(
-            titre=f"Même personne ? {personne} ressemble à {nombre}"[:200],
-            pour_le=recue_le, responsable=titulaire or responsable,
-        )
+
+    def compte(nombre):
+        return "une fiche existante" if nombre == 1 else f"{nombre} fiches existantes"
+
+    if nouvelle and len(vues) > 1:
+        Tache.objects.create(titre=f"Même personne ? {personne} ressemble à {compte(len(vues))}"[:200],
+                             pour_le=recue_le, responsable=responsable)
+    if nouvelle and cachees:
+        # Des fiches que l'agent ne voit pas ont ce numéro : seul le titulaire l'apprend, jamais l'agent.
+        titulaire = Utilisateur.objects.filter(role=Utilisateur.Role.TITULAIRE, is_active=True).first()
+        if titulaire is not None:
+            Tache.objects.create(titre=f"Même personne ? {personne} ressemble à {compte(len(semblables))}"[:200],
+                                 pour_le=recue_le, responsable=titulaire)
     Journal.objects.create(
         par_ia=False, action="demande reçue", objet=f"Demande {demande.pk}",
         detail=f"{canal}, {objet}, " + ("nouvelle fiche" if nouvelle else "rattachée à une fiche existante"),
     )
     return demande
+
+
+def prendre_en_charge(personne, utilisateur):
+    """Une fiche sans responsable revient à l'agent qui la travaille : ce qu'il y note ne se lit pas chez un collègue."""
+    if personne is not None and personne.pk and personne.responsable_id is None and utilisateur is not None:
+        personne.responsable = utilisateur
+        personne.save(update_fields=["responsable"])
 
 
 def a_lui(requete, utilisateur, champ="responsable"):
@@ -202,7 +224,7 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
                                      texte=note.strip(), suite=SUITES.get(suite, ""))
     if suite == "rendez_vous" and quand:
         objet = "d’estimation " if tache.demande_id and tache.demande.objet == "estimation" else ""
-        Tache.objects.create(titre=f"Rendez-vous {objet}avec {personne}", pour_le=quand, maison=tache.maison,
+        Tache.objects.create(titre=f"Rendez-vous {objet}avec {personne}"[:200], pour_le=quand, maison=tache.maison,
                              personne=personne, genre="rendez_vous", responsable=tache.responsable or auteur)
         mandat = tache.maison.mandats.order_by("-pk").first() if tache.maison_id else None
         if mandat and mandat.etat == Mandat.Etat.DEMANDE:
@@ -212,7 +234,7 @@ def noter_appel_abouti(tache, auteur, note="", suite="sans_suite", quand=None, m
             from .estimer import prevoir_le_dossier
             prevoir_le_dossier(tache.maison, quand, tache.responsable or auteur, maintenant)
     elif suite == "relance" and quand:
-        Tache.objects.create(titre=f"Rappeler {personne}", pour_le=quand, maison=tache.maison, personne=personne,
+        Tache.objects.create(titre=f"Rappeler {personne}"[:200], pour_le=quand, maison=tache.maison, personne=personne,
                              genre="appel",
                              responsable=tache.responsable or auteur)
     return echange
@@ -232,9 +254,14 @@ def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="",
     if visite.retour_saisi_le and (visite.vendeur_informe_le or visite.visiteur_remercie_le):
         raise ValidationError("Ce retour est déjà parti, au vendeur ou au visiteur : il ne se réécrit plus. "
                               "Ajoutez une note à la maison.")
+    if visite.annulee_le or visite.creneau > maintenant:
+        raise ValidationError("Le retour se saisit une fois la visite faite.")
     refus = regles.alerte_du_retour(visite, retour)
     if refus:
         raise ValidationError(refus)
+    if avis_prix == "correct" and "prix" in freins:
+        raise ValidationError("Le prix est coché comme frein : choisissez « Trop cher » comme avis sur le prix, "
+                              "ou retirez ce frein. Le vendeur ne peut pas lire les deux.")
     suite = suite if suite in ("seconde_visite", "relance", "offre", "sans_suite") else ""
     a_rappeler = suite in ("seconde_visite", "relance", "offre")
     if a_rappeler and quand is None:
@@ -451,18 +478,23 @@ def statut_parlant(maison, maintenant=None):
     return f"{etat} · {action[0].lower()}{action[1:]}" if action else etat
 
 
-def rattachement(personne):
-    """En une ligne, ce qui relie une personne à l'agence : sa maison, ou la maison qu'elle a visitée ou demandée."""
+def rattachement(personne, utilisateur=None):
+    """En une ligne, ce qui relie une personne à l'agence : sa maison, ou la maison qu'elle a visitée ou demandée.
+
+    Pour un négociateur, seules ses propres visites et demandes comptent : rien d'un dossier de collègue.
+    """
     from .templatetags.affichage import JOURS
-    propriete = personne.proprietes.select_related("maison").first()
+    sien = (lambda requete: a_lui(requete, utilisateur)) if utilisateur is not None else (lambda requete: requete)
+    propriete = personne.proprietes.select_related("maison").filter(
+        maison__in=sien(Maison.objects.all())).first()
     if propriete:
         return propriete.maison.adresse
-    visite = personne.visites.select_related("maison").order_by("-creneau").first()
+    visite = sien(personne.visites.all()).select_related("maison").order_by("-creneau").first()
     if visite:
         jour = JOURS[timezone.localtime(visite.creneau).weekday()]
         interet = f", intérêt {visite.interet}" if visite.interet else ""
         return f"Visite de {jour}{interet} · {visite.maison.adresse}"
-    demande = personne.demandes.select_related("maison").filter(maison__isnull=False).order_by("-recue_le").first()
+    demande = sien(personne.demandes.all()).select_related("maison").filter(maison__isnull=False).order_by("-recue_le").first()
     if demande:
         debut = "Souhaite visiter" if demande.objet == "visite" else "Estimation demandée"
         return f"{debut} · {demande.maison.adresse}"

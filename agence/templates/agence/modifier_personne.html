@@ -39,7 +39,7 @@
 {% include "agence/_champ.html" with champ=formulaire.a_savoir sans_mention=True %}
 </div>
 <label class="coche-simple coche-simple--carte"><input type="checkbox" name="messages_ok"{% if formulaire.messages_ok.value %} checked{% endif %}><span>{{ formulaire.messages_ok.label }}</span></label>
-<p class="note note--serre">Sans ce oui, le logiciel ne propose aucun message : vous l’appelez. Il peut arrêter quand il veut.</p>
+<p class="note note--serre">Sans ce oui, le logiciel ne propose aucun message : vous l’appelez. Il peut arrêter quand il veut.</p>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>
 {% endblock %}

@@ -86,6 +86,9 @@ def aujourd_hui(request):
     liste = liste_du_jour(request.user, maintenant)
     # Tâches et visites du jour sur une seule ligne de temps.
     programme = [{"quand": t.pour_le, "tache": t} for t in liste["aujourd_hui"]]
+    from .vues_visites import geste_du_jour, statut
+    for v in liste["visites"]:  # le même mot que sur la fiche de la visite : une seule ligne par visite, le jour même
+        v.statut, v.geste = statut(v, maintenant), geste_du_jour(v, maintenant)
     programme += [{"quand": v.creneau, "visite": v} for v in liste["visites"]]
     programme.sort(key=lambda ligne: ligne["quand"])
     # Juste après avoir coché : de quoi revenir en arrière.
@@ -189,7 +192,7 @@ class NouvelleDemande(forms.Form):
         attrs={"autocomplete": "off", "autocapitalize": "words"}))
     telephone = forms.CharField(label="Téléphone", max_length=30, widget=forms.TextInput(
         attrs={"type": "tel", "inputmode": "tel", "autocomplete": "off"}))
-    courriel = forms.EmailField(label="Courriel", required=False, widget=forms.EmailInput(
+    courriel = forms.EmailField(label="Courriel", required=False, max_length=254, widget=forms.EmailInput(
         attrs={"autocomplete": "off", "inputmode": "email"}))
     objet = forms.ChoiceField(label="Sa demande", choices=OBJETS, initial="estimation", widget=forms.RadioSelect)
     adresse = forms.CharField(label="Adresse de la maison", max_length=200, required=False)
@@ -234,7 +237,7 @@ def nouvelle_demande(request):
             prenom=prenom, nom=nom.strip(), telephone=d["telephone"], courriel=d["courriel"], canal=d["canal"],
             objet=d["objet"],
             texte=d["texte"], adresse=d["adresse"], commune=d["commune"], responsable=request.user,
-            maison=d["maison"] if d["objet"] == "visite" else None,
+            maison=d["maison"] if d["objet"] == "visite" else None, auteur=request.user,
         )
         rappel = demande.taches.order_by("pour_le").first()
         quand = timezone.localtime(rappel.pour_le)
@@ -308,9 +311,12 @@ def retour_de_visite(request, pk):
     coches = request.POST.getlist("freins") if request.method == "POST" else (visite.freins or "").split(",")
     return render(request, "agence/retour_visite.html", {
         "visite": visite, "erreur": erreur, "onglet": "aujourd_hui", "propose": demain.strftime("%Y-%m-%dT%H:%M"),
-        "freins": [(cle, nom[nom.index(" ") + 1:].capitalize() if cle != "prix" else "Prix", cle in coches)
-                   for cle, nom in _visites().FREINS.items()],
-        "saisie": request.POST if request.method == "POST" else None})
+        "freins": [(cle, nom, cle in coches) for cle, nom in _visites().FREINS_COURTS.items()],
+        "saisie": request.POST if request.method == "POST" else (
+            {"retour": visite.retour, "note_interne": visite.note_interne, "interet": visite.interet,
+             "avis_prix": visite.avis_prix, "suite": visite.suite,
+             "quand": timezone.localtime(visite.rappel_le).strftime("%Y-%m-%dT%H:%M") if visite.rappel_le else ""}
+            if visite.retour_saisi_le else None)})
 
 
 @reserve_a_l_agence
@@ -338,7 +344,7 @@ def dossiers(request):
             maison.statut = statut_parlant(maison)
             maison.prix_affiche = maison.mandats.order_by("-pk").values_list("prix", flat=True).first()
     for personne in list(personnes) + (resultats["personnes"] if resultats else []):
-        personne.lien = rattachement(personne)
+        personne.lien = rattachement(personne, request.user)
     return render(request, "agence/dossiers.html", {
         "onglet": "dossiers", "q": texte, "resultats": resultats, "vue": vue, "maisons": maisons,
         "personnes": personnes})
@@ -533,8 +539,9 @@ def nouvelle_tache(request):
     if request.method == "POST" and formulaire.is_valid():
         maison = maison or formulaire.cleaned_data["dossier"]
         Tache.objects.create(titre=formulaire.cleaned_data["titre"], pour_le=formulaire.cleaned_data["quand"],
-                             maison=maison, personne=personne, responsable=request.user)
-        messages.success(request, "Tâche ajoutée.")
+                             maison=maison, personne=personne, responsable=request.user,
+                             genre="rendez_vous" if request.POST.get("genre") == "rendez_vous" else "")
+        messages.success(request, "Rendez-vous ajouté." if request.POST.get("genre") == "rendez_vous" else "Tâche ajoutée.")
         if maison:
             return redirect("fiche_maison", maison.pk)
         if personne:
@@ -555,7 +562,7 @@ class FichePersonne(forms.Form):
                                 widget=forms.TextInput(attrs={"type": "tel", "inputmode": "tel"}))
     telephone_2 = forms.CharField(label="Second téléphone", max_length=30, required=False,
                                   widget=forms.TextInput(attrs={"type": "tel", "inputmode": "tel"}))
-    courriel = forms.EmailField(label="Courriel", required=False)
+    courriel = forms.EmailField(label="Courriel", required=False, max_length=254)
     conjoint = forms.CharField(label="Décide avec", max_length=120, required=False,
                                widget=forms.TextInput(attrs={"placeholder": "Conjoint, frère, sœur…"}))
     adresse = forms.CharField(label="Adresse postale", max_length=250, required=False,
@@ -588,7 +595,7 @@ class FichePersonne(forms.Form):
 
     def clean_apport(self):
         try:
-            return estimer.montant(self.cleaned_data["apport"], "L’apport")
+            return estimer.somme(self.cleaned_data["apport"], "L’apport")
         except ValidationError as refus:
             raise forms.ValidationError(refus.messages[0])
 
@@ -629,6 +636,8 @@ def modifier_personne(request, pk):
         d = formulaire.cleaned_data
         for champ in simples:
             setattr(personne, champ, d[champ])
+        if personne.responsable_id is None:  # la fiche revient à celui qui la travaille
+            personne.responsable = request.user
         personne.save()
         voulu = {cle: d[cle] for cle in ("chambres", "surface", "a_savoir") if d[cle]}
         if d["budget"] or d["communes"] or voulu or projet["recherche"]:

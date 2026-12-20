@@ -14,6 +14,11 @@
 {% include "agence/_champ.html" with champ=formulaire.quand %}
 {% if not maison and not personne %}{% include "agence/_champ.html" with champ=formulaire.dossier %}{% endif %}
 </div>
-<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter la tâche</button></div>
+<fieldset class="choix"><legend>C’est</legend><div class="choix__options choix__options--deux">
+<label><input type="radio" name="genre" value=""{% if request.POST.genre != "rendez_vous" %} checked{% endif %}><span>Une tâche</span></label>
+<label><input type="radio" name="genre" value="rendez_vous"{% if request.POST.genre == "rendez_vous" %} checked{% endif %}><span>Un rendez-vous</span></label>
+</div></fieldset>
+<p class="note note--sous-choix">Un rendez-vous à heure fixe vous est rappelé quand vous programmez une visite.</p>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ajouter</button></div>
 </form>
 {% endblock %}

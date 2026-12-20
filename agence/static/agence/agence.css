@@ -712,7 +712,7 @@ button.bouton--lien{width:100%}
 .tete h1,.courrier summary b,.note,.guide{text-wrap:balance}
 .note--apres-bouton{margin:10px 0 14px}
 .approbation .groupe{margin-top:12px}
-.choix__options:not(.choix__options--pile) input:checked + span{background:var(--action-fond);border-color:var(--action);color:var(--action)}
+.choix__options:not(.choix__options--pile) input:checked + span{background:var(--carte);border-color:var(--action);box-shadow:inset 0 0 0 1px var(--action);color:var(--encre)}
 .replie--dans-carte summary{line-height:19px;padding:6px 0}
 /* Visites, deuxième tour */
 .pastille--attente{display:inline-block;margin:0 8px 0 0;background:#F1EEE7;color:#3F4963}
@@ -733,6 +733,20 @@ button.bouton--lien{width:100%}
 .note--deja{margin:0 0 14px;padding:10px 14px;border:1px solid var(--filet);border-radius:12px;background:var(--carte)}
 .note--deja b{display:block;font:600 13px/18px var(--texte);color:#3F4963}
 .note--deja span{display:block}
-.modifier-motifs{}
-.bloc-action:has(input[name="par"]:not([value="visiteur"]):checked) .motif-visiteur{display:none}
 .liste__texte .pastille{display:table;margin:0 0 4px -2px}
+/* Visites, troisième tour */
+.choix__options--cases span{padding:6px 10px;text-align:center;line-height:18px}
+.choix__options--cases input:checked + span::before{content:"";flex:none;width:6px;height:11px;margin:-3px 9px 0 0;border-right:2px solid var(--action);border-bottom:2px solid var(--action);transform:rotate(45deg)}
+@media (max-width:359px){.choix__options:not(.choix__options--pile) span{font-size:14px;padding:0 4px}}
+.courrier--personne form .bouton--plein:last-child{margin-bottom:12px}
+.courrier > .ligne-deux:last-child .bouton--lien{margin-bottom:0}
+.points + .guide--petit{margin-top:20px}
+.avant-envoi{margin:0 0 14px;padding:12px 14px 14px;border:1px solid var(--filet);border-radius:16px;background:var(--carte)}
+.avant-envoi .note{margin:0 0 10px}
+.bloc-action--annuler:not(:has(input[name="par"]:checked)) .choix--motifs label[class]{display:none}
+.bloc-action--annuler:has(input[name="par"][value="visiteur"]:checked) .choix--motifs label[class]:not(.pour-visiteur){display:none}
+.bloc-action--annuler:has(input[name="par"][value="vendeur"]:checked) .choix--motifs label[class]:not(.pour-vendeur){display:none}
+.bloc-action--annuler:has(input[name="par"][value="agence"]:checked) .choix--motifs label[class]:not(.pour-agence){display:none}
+.bloc-action .note--deja{margin-top:-2px}
+.bloc-action .note--alerte{margin:0 0 12px}
+.note,.guide{text-wrap:pretty}

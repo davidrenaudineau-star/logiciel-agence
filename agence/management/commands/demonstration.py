@@ -328,7 +328,7 @@ class Command(BaseCommand):
         hugo = Personne.objects.create(prenom="Hugo", nom="Morel", telephone="06 39 98 01 92", responsable=agent)
         Recherche.objects.create(personne=hugo, responsable=agent, etat=Recherche.Etat.NOUVEAU, budget_max=1000000,
                                  communes="Éguilles")
-        Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent,
+        Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent, genre="rendez_vous",
                              pour_le=matin + timedelta(days=1, hours=2))
         # L'annonce de la première maison : tout le parcours, jusqu'à la mise en ligne. Photos d'ambiance.
         from pathlib import Path

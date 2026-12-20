@@ -1,10 +1,10 @@
 <form method="post" class="approbation">{% csrf_token %}
-<fieldset class="choix"><legend>Sa réponse « Lu et approuvé » est arrivée</legend><div class="choix__options">
+{% if seul_sur_place %}<input type="hidden" name="comment" value="sur place">{% else %}<fieldset class="choix"><legend>Sa réponse « Lu et approuvé » est arrivée</legend><div class="choix__options">
 <label><input type="radio" name="comment" value="par SMS" checked><span>Par SMS</span></label>
 <label><input type="radio" name="comment" value="par courriel"><span>Par courriel</span></label>
-<label><input type="radio" name="comment" value="sur place"><span>Sur place</span></label>
-</div></fieldset>
-<div class="groupe"><p class="champ"><label for="id_reponse"><span>Sa réponse, mot pour mot</span></label>
-<input id="id_reponse" name="reponse" maxlength="200" placeholder="Lu et approuvé" autocomplete="off"></p></div>
+{% if jour_j %}<label><input type="radio" name="comment" value="sur place"><span>Sur place</span></label>{% endif %}
+</div></fieldset>{% endif %}
+<div class="groupe"><p class="champ"><label for="id_reponse{{ suffixe }}"><span>Sa réponse, mot pour mot</span></label>
+<input id="id_reponse{{ suffixe }}" name="reponse" maxlength="200" placeholder="Lu et approuvé" autocomplete="off"></p></div>
 <button type="submit" name="action" value="bon" class="bouton {% if plein %}bouton--plein{% else %}bouton--doux{% endif %} bouton--large">{{ libelle|default:"Noter son approbation" }}</button>
-<p class="note">Sur place : il lit le texte sur votre téléphone et vous écrit ou vous dit « Lu et approuvé ». Le texte approuvé est gardé ici avec la date ; gardez aussi sa réponse dans votre messagerie.</p></form>
+<p class="note">{% if seul_sur_place or jour_j %}Sur place : il lit le texte sur votre téléphone, puis vous l’écrit. {% endif %}Gardez aussi sa réponse dans votre messagerie.</p></form>

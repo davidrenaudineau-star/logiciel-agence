@@ -17,7 +17,7 @@
 
 {% if a_venir %}<section aria-labelledby="t-venir"><h2 id="t-venir">Visites à venir</h2>
 <ul class="liste">{% for v in a_venir %}<li><a href="{% url 'visite' v.pk %}">
-<span class="liste__texte"><b>{{ v.creneau|jour_long|capfirst }}, {{ v.creneau|heure }}</b><span class="liste__etat">{% for p in v.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}{% if v.confirmee_le %} · confirmée{% elif not v.vendeur_prevenu_le %} · accord du vendeur à demander{% elif not v.vendeur_d_accord_le %} · accord du vendeur attendu{% else %} · à confirmer{% endif %}</span></span>
+<span class="liste__texte"><b>{{ v.creneau|jour_long|capfirst }}, {{ v.creneau|heure }}</b><span class="liste__etat">{% for p in v.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %} · {{ v.statut }}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul></section>{% endif %}
 
 <section aria-labelledby="t-acheteurs"><h2 id="t-acheteurs">Acheteurs inscrits</h2>
@@ -30,7 +30,7 @@
 {% if l.envoi.tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ l.envoi.tel|urlencode:',+' }}?&amp;body={{ l.texte|urlencode:'' }}">Par SMS</a>{% endif %}
 {% if l.envoi.mel %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ l.envoi.mel|urlencode:',@' }}?subject={{ "Une maison pour vous"|urlencode:'' }}&amp;body={{ l.texte|urlencode:'' }}">Par courriel</a>{% endif %}
 </div>
-{% else %}<p class="note note--sms">{{ l.personne.prenom|default:l.personne }} n’a pas dit oui aux messages : appelez. Un oui donné au téléphone se note sur <a href="{% url 'modifier_personne' l.personne.pk %}">sa fiche</a>.</p>
+{% else %}<p class="note note--sms">{{ l.personne.prenom|default:l.personne }} n’a pas dit oui aux messages : appelez. Un oui donné au téléphone se note sur <a href="{% url 'modifier_personne' l.personne.pk %}">sa fiche</a>.</p>
 {% if l.envoi.tel %}<a class="bouton bouton--doux bouton--large bouton--lien" href="tel:{{ l.envoi.tel }}">Appeler {{ l.personne.prenom|default:l.personne }}</a>{% endif %}{% endif %}
 {% if l.etat == "a_prevenir" %}<form method="post">{% csrf_token %}<input type="hidden" name="recherche" value="{{ l.recherche.pk }}">
 {% if l.messages %}<button type="submit" name="action" value="propose" class="bouton bouton--plein bouton--large">C’est envoyé</button>

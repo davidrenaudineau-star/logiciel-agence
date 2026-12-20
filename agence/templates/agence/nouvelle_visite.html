@@ -10,6 +10,7 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif lapins %}<p class="note note--alerte note--bloc">{{ personne.prenom|default:personne }} n’est pas venu à une visite prévue le {{ lapins.0.creneau|jour_long }}. Faites confirmer par écrit.</p>{% elif maison_refusee %}<p class="note note--alerte note--bloc">{{ maison_refusee }}</p>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if avertir %}<input type="hidden" name="malgre" value="1">{% endif %}
 {% if demande %}<input type="hidden" name="demande" value="{{ demande.pk }}">{% endif %}
 {% if maison %}<input type="hidden" name="maison" value="{{ maison.pk }}">{% endif %}
 {% if personne %}<input type="hidden" name="personne" value="{{ personne.pk }}">{% endif %}
@@ -36,11 +37,12 @@
 <p class="champ"><label for="id_prenom"><span>Prénom</span><i>facultatif</i></label><input id="id_prenom" name="prenom" maxlength="80" value="{{ saisie.prenom }}" autocomplete="off"></p>
 <p class="champ"><label for="id_nom"><span>Nom</span></label><input id="id_nom" name="nom" maxlength="120" value="{{ saisie.nom }}" autocomplete="off"></p>
 <p class="champ"><label for="id_telephone"><span>Téléphone</span></label><input id="id_telephone" name="telephone" type="tel" inputmode="tel" maxlength="30" value="{{ saisie.telephone }}" autocomplete="off"></p>
+<p class="champ"><label for="id_courriel"><span>Courriel</span><i>facultatif · pour lui envoyer les diagnostics</i></label><input id="id_courriel" name="courriel" type="email" inputmode="email" maxlength="254" value="{{ saisie.courriel }}" autocomplete="off"></p>
 </div></div>{% endif %}
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Jour et heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ quand }}"></p>
 <p class="champ"><label for="id_accompagne"><span>Vient avec</span><i>facultatif</i></label><input id="id_accompagne" name="accompagne" maxlength="160" value="{{ accompagne|default:"" }}" placeholder="Conjoint, parent, artisan" autocomplete="off"></p></div>
-{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for v in deja %}<span>{{ v.creneau|jour_long|capfirst }}, {{ v.creneau|heure }} · {{ v.maison.commune }}{% for p in v.visiteurs.all %} ({{ p.nom }}){% endfor %}</span>{% endfor %}</p>{% endif %}
+{% if deja %}<p class="note note--deja"><b>Déjà prévu</b>{% for ligne in deja %}<span>{{ ligne.quand|jour_long|capfirst }}, {{ ligne.quand|heure }} · {{ ligne.quoi }}{% if ligne.qui %} ({{ ligne.qui }}){% endif %}</span>{% endfor %}</p>{% endif %}
 <fieldset class="choix"><legend>Durée</legend><div class="choix__options">
 {% for minutes, nom, choisi in durees %}<label><input type="radio" name="duree" value="{{ minutes }}"{% if choisi %} checked{% endif %}><span>{% if minutes == 45 %}45 min{% elif minutes == 60 %}1 h{% else %}1 h 30{% endif %}</span></label>{% endfor %}
 </div></fieldset>
@@ -50,6 +52,6 @@
 <label><input type="radio" name="derogation" value=""{% if not saisie.derogation %} checked{% endif %}><span>Non : je note d’abord le justificatif</span></label>
 </div></fieldset>
 <p class="note">La raison choisie est gardée avec la visite.</p>{% endif %}
-<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Programmer la visite</button></div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">{% if avertir %}Programmer quand même{% else %}Programmer la visite{% endif %}</button></div>
 </form>
 {% endblock %}
