@@ -747,6 +747,15 @@ button.bouton--lien{width:100%}
 .bloc-action--annuler:has(input[name="par"][value="visiteur"]:checked) .choix--motifs label[class]:not(.pour-visiteur){display:none}
 .bloc-action--annuler:has(input[name="par"][value="vendeur"]:checked) .choix--motifs label[class]:not(.pour-vendeur){display:none}
 .bloc-action--annuler:has(input[name="par"][value="agence"]:checked) .choix--motifs label[class]:not(.pour-agence){display:none}
-.bloc-action .note--deja{margin-top:-2px}
+.bloc-action .note--deja{margin:-4px 0 0}
 .bloc-action .note--alerte{margin:0 0 12px}
 .note,.guide{text-wrap:pretty}
+/* Visites, quatrième tour */
+.choix__options--cases span{display:flex;align-items:center;justify-content:center}
+.choix__options--cases input:checked + span::before{margin:-3px 8px 0 0}
+.choix__options--cases label:last-child:nth-child(odd){grid-column:1 / -1}
+.avant-envoi .bouton,.bouton--texte.a-gauche{line-height:20px}
+@media (max-width:359px){.avant-envoi .bouton{font-size:15px;padding:0 8px}.bouton--texte.a-gauche{font-size:15px}}
+.courrier--personne .bouton--lien + form{margin-top:4px}
+.bloc-action--annuler:not(:has(input[name="par"]:checked)) .choix--motifs{display:none}
+.liste__etat .ensemble{white-space:nowrap}

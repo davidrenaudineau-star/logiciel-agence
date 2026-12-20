@@ -12,6 +12,7 @@
 {% include "agence/_vignette.html" with maison=visite.maison %}
 <span class="liste__texte"><b>{{ visite.maison.adresse }}</b><span>{% for p in visite.visiteurs.all %}{% if not forloop.first %} et {% endif %}{{ p }}{% endfor %}</span></span>
 </div></li></ul>
+{% if visite.a_taire %}<p class="note note--alerte note--bloc">Le visiteur a demandé de ne pas transmettre au vendeur : {{ visite.a_taire }}</p>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>Leur intérêt</legend>
 <div class="choix__options">
@@ -26,7 +27,7 @@
 <label><input type="radio" name="avis_prix" value=""{% if not saisie.avis_prix or saisie.avis_prix == "bas" %} checked{% endif %}><span>Pas dit</span></label>
 </div></fieldset>
 <div class="groupe">
-<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce que le vendeur lira</span><i>sans leur nom</i></label>
+<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_retour"><span>Ce que le vendeur lira</span><i>sans leur nom ni leur budget</i></label>
 <textarea id="id_retour" name="retour" rows="4" placeholder="Des phrases entières : ce qui a plu, ce qui a gêné">{% if saisie %}{{ saisie.retour }}{% else %}{{ visite.retour }}{% endif %}</textarea>
 {% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
 <p class="champ"><label for="id_note_interne"><span>Note pour l’agence</span><i>pas pour le vendeur · factuel</i></label>
@@ -44,6 +45,8 @@
 <label><input type="radio" name="suite" value="offre"{% if saisie.suite == "offre" %} checked{% endif %}><span>Veut faire une offre</span></label>
 <label><input type="radio" name="suite" value="sans_suite"{% if saisie.suite == "sans_suite" %} checked{% endif %}><span>Pas de suite</span></label>
 </div></fieldset>
+<details class="replie replie--consignes"><summary>{% if visite.a_taire %}Corriger ce qu’ils préfèrent taire{% else %}Ils préfèrent taire un point au vendeur{% endif %}</summary>
+<div class="groupe"><p class="champ"><label for="id_a_taire"><span>À ne pas transmettre au vendeur</span></label><textarea id="id_a_taire" name="a_taire" rows="2" maxlength="300">{% if saisie.a_taire %}{{ saisie.a_taire }}{% else %}{{ visite.a_taire }}{% endif %}</textarea></p></div></details>
 <div class="groupe pour-date">
 <p class="champ"><label for="id_quand"><span>Rappel le</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ saisie.quand|default:propose }}"></p>

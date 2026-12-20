@@ -10,7 +10,7 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif lapins %}<p class="note note--alerte note--bloc">{{ personne.prenom|default:personne }} n’est pas venu à une visite prévue le {{ lapins.0.creneau|jour_long }}. Faites confirmer par écrit.</p>{% elif maison_refusee %}<p class="note note--alerte note--bloc">{{ maison_refusee }}</p>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
-{% if avertir %}<input type="hidden" name="malgre" value="1">{% endif %}
+{% if avertir %}<input type="hidden" name="malgre" value="{{ quand }}">{% endif %}
 {% if demande %}<input type="hidden" name="demande" value="{{ demande.pk }}">{% endif %}
 {% if maison %}<input type="hidden" name="maison" value="{{ maison.pk }}">{% endif %}
 {% if personne %}<input type="hidden" name="personne" value="{{ personne.pk }}">{% endif %}

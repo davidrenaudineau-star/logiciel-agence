@@ -7,7 +7,7 @@
 <header class="tete tete--piece">
 <p class="etiquette">{% if rang > 2 %}Visite n°&nbsp;{{ rang }}{% elif rang == 2 %}Seconde visite{% else %}Visite{% endif %}{% if duree %} · {{ duree }}{% endif %}</p>
 <h1>{{ visite.creneau|jour_long|capfirst }}, {{ visite.creneau|heure }}</h1>
-<p class="etat etat--tete">{% if visite.annulee_le %}<span class="pastille pastille--retard">Annulée</span><span>{{ qui_annule }}{% if visite.motif_annulation %} · {{ visite.motif_annulation }}{% endif %}</span>{% elif visite.retour_saisi_le %}<span class="pastille pastille--etat">Faite</span><span>{% if suite %}{{ suite|lower|capfirst }}{% else %}retour saisi{% endif %}</span>{% elif passee %}<span class="pastille pastille--retard">Retour à saisir</span>{% else %}<span class="pastille {% if plus_visitable %}pastille--retard">À annuler{% elif etat.1 %}pastille--retard">{{ etat.0 }}{% elif visite.confirmee_le %}pastille--etat">{{ etat.0 }}{% else %}pastille--attente">{{ etat.0 }}{% endif %}</span>{% endif %}</p>
+<p class="etat etat--tete">{% if visite.annulee_le %}<span class="pastille pastille--attente">Annulée</span><span>{{ qui_annule }}{% if visite.motif_annulation %} · {{ visite.motif_annulation }}{% endif %}</span>{% elif visite.retour_saisi_le %}<span class="pastille pastille--etat">Faite</span><span>{% if suite %}{{ suite|lower|capfirst }}{% else %}retour saisi{% endif %}</span>{% elif passee %}<span class="pastille pastille--retard">Retour à saisir</span>{% else %}<span class="pastille {% if plus_visitable %}pastille--retard">À annuler{% elif etat.1 %}pastille--retard">{{ etat.0 }}{% elif visite.confirmee_le %}pastille--etat">{{ etat.0 }}{% else %}pastille--attente">{{ etat.0 }}{% endif %}</span>{% endif %}</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if plus_visitable %}<p class="note note--alerte note--bloc">{{ plus_visitable }} Prévenez le visiteur, puis annulez la visite.</p>{% endif %}
@@ -52,7 +52,7 @@
 {% if diagnostics_a_remettre and envoi_visiteur.mel %}<form method="post" class="avant-envoi">{% csrf_token %}
 <p class="note">D’abord, par courriel : <a href="{% url 'dossier_des_pieces' maison.pk 'visiteur' %}">le dossier du visiteur</a> (diagnostics). Le message ci-dessous dira alors qu’il les a reçus.</p>
 <button type="submit" name="action" value="diagnostics" class="bouton bouton--doux bouton--attente bouton--large">Le dossier est parti par courriel</button></form>{% endif %}
-{% include "agence/_courrier.html" with titre="Au visiteur : le rendez-vous, à approuver" texte=au_visiteur tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Votre visite" ouvert=True geste="visiteur" libelle="C’est envoyé au visiteur" plein=True mel_d_abord=True %}
+{% include "agence/_courrier.html" with titre="Au visiteur : rendez‑vous à approuver" texte=au_visiteur tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Votre visite" ouvert=True geste="visiteur" libelle="C’est envoyé au visiteur" plein=True mel_d_abord=True cache="empreinte" cache_valeur=empreinte %}
 <form method="post">{% csrf_token %}<button type="submit" name="action" value="confirmer" class="bouton bouton--texte bouton--large a-gauche">Le visiteur a déjà confirmé de vive voix</button></form>
 {% elif etape == "reponse" %}{% if visite.bon_de_visite_signe_le %}<form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="confirmer" class="bouton bouton--plein bouton--large">Il a confirmé le nouveau moment</button></form>
 <p class="note note--apres-bouton">La reconnaissance de visite reste approuvée : le jour n’a pas changé.</p>{% else %}{% include "agence/_bon.html" with plein=True libelle="Il a répondu « Lu et approuvé »" %}
@@ -62,7 +62,7 @@
 {% include "agence/_bon.html" with plein=True %}
 {% include "agence/_courrier.html" with titre="Revoir la reconnaissance envoyée" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=False geste="" %}
 {% else %}<p class="note note--bloc">Le visiteur a confirmé de vive voix. Envoyez-lui la reconnaissance de visite{% if jour_j %}, ou faites-la approuver sur place avant d’entrer{% else %} ; le jour de la visite, il pourra aussi l’approuver sur place{% endif %}.</p>
-{% include "agence/_courrier.html" with titre="Au visiteur : la reconnaissance de visite" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=True geste="bon_envoye" libelle="C’est envoyé au visiteur" plein=True mel_d_abord=True %}
+{% include "agence/_courrier.html" with titre="Au visiteur : la reconnaissance de visite" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=True cache="empreinte" cache_valeur=empreinte geste="bon_envoye" libelle="C’est envoyé au visiteur" plein=True mel_d_abord=True %}
 {% if jour_j %}<details class="replie replie--bouton"{% if erreur %} open{% endif %}><summary class="bouton bouton--doux">Il l’approuve sur place</summary>
 {% include "agence/_bon.html" with seul_sur_place=True %}</details>{% endif %}{% endif %}
 {% elif etape == "vendeur_confirme" %}{% include "agence/_courrier.html" with titre="Au vendeur : les visiteurs ont confirmé" texte=confirmation tel=envoi_vendeur.tel mel=envoi_vendeur.mel sujet="Visite confirmée" ouvert=True geste="vendeur_confirme" libelle="C’est envoyé au vendeur" plein=True %}
@@ -84,11 +84,16 @@
 <div class="lecture">
 {% if projet.budget or projet.communes or projet.type %}<p><b>Sa recherche</b>{% if projet.budget %}Jusqu’à {{ projet.budget|milliers }}&nbsp;€{% endif %}{% if projet.communes %}{% if projet.budget %} · {% endif %}{{ projet.communes }}{% endif %}{% if projet.recherche.criteres.a_savoir %}<br>{{ projet.recherche.criteres.a_savoir }}{% endif %}{% if projet.type %}<br>{{ projet.financement.get_type_display }}{% if projet.apport %}, apport de {{ projet.apport|milliers }}&nbsp;€{% endif %}{% endif %}</p>{% endif %}
 {% if maison.points_douteux %}<p><b>Points à dire franchement</b>{{ maison.points_douteux|linebreaksbr }}</p>{% endif %}
+{% if visite.a_taire %}<p><b>À ne pas transmettre au vendeur</b>{{ visite.a_taire|linebreaksbr }}</p>{% endif %}
 {% if visite.accompagne %}<p><b>Vient avec</b>{{ visite.accompagne }}</p>{% elif visiteur.conjoint %}<p><b>Décide avec</b>{{ visiteur.conjoint }}</p>{% endif %}
 <p><b>Accès et consignes du vendeur</b>{% if maison.consignes_visite %}{{ maison.consignes_visite|linebreaksbr }}{% else %}Rien de noté : clé, portail, chien, pièce à ne pas ouvrir.{% endif %}</p>
 <p><b>À emporter</b>{% if not diagnostics %}Les diagnostics ne sont pas tous reçus : dites au visiteur où ils en sont.{% elif diagnostics_a_remettre %}Les diagnostics, à remettre avant d’entrer : <a href="{% url 'dossier_des_pieces' maison.pk 'visiteur' %}">le dossier du visiteur</a>.{% else %}Le visiteur a déjà les diagnostics : <a href="{% url 'dossier_des_pieces' maison.pk 'visiteur' %}">le dossier du visiteur</a>.{% endif %}</p>
 </div>
-{% if diagnostics_a_remettre and jour_j and not plus_visitable %}<form method="post">{% csrf_token %}<button type="submit" name="action" value="diagnostics" class="bouton bouton--texte bouton--large a-gauche">Les diagnostics sont remis au visiteur</button></form>{% endif %}
+{% if diagnostics_a_remettre and jour_j and visite.vendeur_d_accord_le and not plus_visitable %}<form method="post">{% csrf_token %}<button type="submit" name="action" value="diagnostics" class="bouton bouton--texte bouton--large a-gauche">Les diagnostics sont remis au visiteur</button></form>{% endif %}
+<details class="replie replie--consignes"><summary>{% if visite.a_taire %}Corriger ce qu’il préfère taire{% else %}Noter ce qu’il préfère taire au vendeur{% endif %}</summary>
+<form method="post">{% csrf_token %}<div class="groupe"><p class="champ"><label for="id_a_taire"><span>À ne pas transmettre au vendeur</span><i>rappelé à la saisie du retour</i></label>
+<textarea id="id_a_taire" name="a_taire" rows="2" maxlength="300">{{ visite.a_taire }}</textarea></p></div>
+<button type="submit" name="action" value="a_taire" class="bouton bouton--doux bouton--second">Enregistrer</button></form></details>
 <details class="replie replie--consignes"><summary>{% if maison.consignes_visite %}Corriger les consignes{% else %}Noter les consignes{% endif %}</summary>
 <form method="post">{% csrf_token %}<div class="groupe"><p class="champ"><label for="id_consignes"><span>Accès et consignes</span><i>pour toutes les visites de cette maison</i></label>
 <textarea id="id_consignes" name="consignes" rows="3" maxlength="300">{{ maison.consignes_visite }}</textarea></p></div>
@@ -119,7 +124,7 @@
 <details class="replie"><summary>Lire le texte approuvé</summary><div class="lecture lecture--message"><p>{{ visite.bon_texte|linebreaksbr }}</p></div></details>
 </section>{% elif passee %}<section aria-labelledby="t-bon"><h2 id="t-bon">Reconnaissance de visite</h2>
 <p class="note note--alerte note--bloc">Elle n’a pas été approuvée avant la visite. Faites-la approuver maintenant : sans elle, rien ne prouve que vous avez présenté cette maison.</p>
-{% if visite.bon_envoye_le %}{% include "agence/_courrier.html" with titre="Revoir la reconnaissance envoyée" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=False geste="" %}{% else %}{% include "agence/_courrier.html" with titre="Au visiteur : à approuver" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=True geste="bon_envoye" libelle="C’est envoyé au visiteur" mel_d_abord=True %}{% endif %}
+{% if visite.bon_envoye_le %}{% include "agence/_courrier.html" with titre="Revoir la reconnaissance envoyée" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=False geste="" %}{% else %}{% include "agence/_courrier.html" with titre="Au visiteur : à approuver" texte=bon tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Reconnaissance de visite" ouvert=True cache="empreinte" cache_valeur=empreinte geste="bon_envoye" libelle="C’est envoyé au visiteur" mel_d_abord=True %}{% endif %}
 <details class="replie replie--bouton"{% if erreur %} open{% endif %}><summary class="bouton bouton--doux">Il a répondu « Lu et approuvé »</summary>
 {% include "agence/_bon.html" with plein=True suffixe="_apres" %}</details>
 </section>{% endif %}{% endif %}

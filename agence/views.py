@@ -27,6 +27,12 @@ from .parcours import (a_lui, terme_si_signe_le, chercher, cocher_tache, corrige
 from .templatetags.affichage import JOURS, heure
 
 
+def _entier(texte):
+    """Un identifiant venu de l'adresse ou d'un formulaire : des chiffres ordinaires, pas trop longs. 0 sinon."""
+    texte = texte or ""
+    return int(texte) if texte.isascii() and texte.isdigit() and len(texte) <= 9 else 0
+
+
 def sante(request):
     """Page de contrôle : répond « ok » si l’application tourne et si la base répond."""
     try:
@@ -93,9 +99,9 @@ def aujourd_hui(request):
     programme.sort(key=lambda ligne: ligne["quand"])
     # Juste après avoir coché : de quoi revenir en arrière.
     cochee = None
-    if request.GET.get("faite", "").isdigit():
+    if _entier(request.GET.get("faite")):
         cochee = _taches_de(request.user).filter(
-            pk=request.GET["faite"], faite_le__gte=maintenant - timedelta(minutes=10)).first()
+            pk=_entier(request.GET["faite"]), faite_le__gte=maintenant - timedelta(minutes=10)).first()
     return render(request, "agence/aujourd_hui.html", {
         "onglet": "aujourd_hui", "maintenant": maintenant, "liste": liste, "programme": programme,
         "phrase": phrase_du_jour(liste), "sans_reponse": len(liste["demandes_sans_reponse"]), "cochee": cochee,
@@ -305,6 +311,9 @@ def retour_de_visite(request, pk):
             except ValidationError as refus:
                 erreur = " ".join(refus.messages)
             else:
+                if "a_taire" in request.POST:
+                    visite.a_taire = request.POST.get("a_taire", "").strip()[:300]
+                    visite.save(update_fields=["a_taire"])
                 messages.success(request, "Retour enregistré. Il reste à l’envoyer au vendeur : le message est prêt.")
                 return redirect("visite", visite.pk)
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
@@ -519,7 +528,7 @@ def models_q(personne):
 
 class NouvelleTache(forms.Form):
     titre = forms.CharField(label="À faire", max_length=200, widget=forms.TextInput(
-        attrs={"placeholder": "Rappeler le notaire, envoyer le diagnostic…", "autocomplete": "off"}))
+        attrs={"placeholder": "Rappeler le notaire…", "autocomplete": "off"}))
     dossier = forms.ModelChoiceField(label="Dossier", queryset=Maison.objects.none(), required=False,
                                      empty_label="Aucun")
     quand = forms.DateTimeField(label="Pour quand", widget=forms.DateTimeInput(
@@ -529,8 +538,8 @@ class NouvelleTache(forms.Form):
 @reserve_a_l_agence
 def nouvelle_tache(request):
     from .models import Personne
-    maison = a_lui(Maison.objects.all(), request.user).filter(pk=request.GET.get("maison") or 0).first()
-    personne = a_lui(Personne.objects.all(), request.user).filter(pk=request.GET.get("personne") or 0).first()
+    maison = a_lui(Maison.objects.all(), request.user).filter(pk=_entier(request.GET.get("maison"))).first()
+    personne = a_lui(Personne.objects.all(), request.user).filter(pk=_entier(request.GET.get("personne"))).first()
     demain = (timezone.localtime() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
     formulaire = NouvelleTache(request.POST or None, initial={
         "quand": demain, "titre": request.GET.get("titre", "")[:120]})

@@ -11,7 +11,7 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if not passee %}<form method="post" class="bloc-action" novalidate>{% csrf_token %}
-{% if avertir %}<input type="hidden" name="malgre" value="1">{% endif %}
+{% if avertir %}<input type="hidden" name="malgre" value="{{ creneau }}">{% endif %}
 <h2>Déplacer</h2>
 <div class="groupe"><p class="champ"><label for="id_quand"><span>Nouveau jour, nouvelle heure</span></label>
 <input type="datetime-local" id="id_quand" name="quand" value="{{ creneau }}"></p></div>

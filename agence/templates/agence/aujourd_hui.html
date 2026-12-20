@@ -60,7 +60,7 @@
 <ul class="liste">
 {% for ligne in liste.visites_a_preparer %}<li><a href="{% url 'visite' ligne.visite.pk %}">
 {% include "agence/_vignette.html" with maison=ligne.visite.maison %}
-<span class="liste__texte"><b>{{ ligne.quoi }}</b><span class="liste__etat">{{ ligne.visite.creneau|jour_long|capfirst }}, {{ ligne.visite.creneau|heure }} · {{ ligne.visite.maison.adresse }}</span></span>
+<span class="liste__texte"><b>{{ ligne.quoi }}</b><span class="liste__etat">{{ ligne.visite.creneau|jour_long|capfirst }}, {{ ligne.visite.creneau|heure }} · <span class="ensemble">{{ ligne.visite.maison.adresse }}</span></span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}
 {% for visite in liste.retours_a_dire %}<li><a href="{% url 'visite' visite.pk %}">
 {% include "agence/_vignette.html" with maison=visite.maison %}

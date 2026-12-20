@@ -613,6 +613,7 @@ class Visite(AvecResponsable):
     duree = models.PositiveSmallIntegerField(default=45)  # en minutes : 45, 60 ou 90
     freins = models.CharField(max_length=200, blank=True)  # ce qui a freiné, en liste fermée : dit au vendeur
     diagnostics_remis_le = models.DateTimeField(null=True, blank=True)  # dossier parti par courriel, ou remis sur place
+    a_taire = models.CharField(max_length=300, blank=True)  # ce que le visiteur a demandé de ne pas dire au vendeur
     deplacee_par = models.CharField(max_length=10, blank=True)  # qui a demandé le dernier report : visiteur, vendeur, agence
     accompagne = models.CharField(max_length=160, blank=True)  # qui vient avec le visiteur : repris dans la reconnaissance
     derogation = models.CharField(max_length=200, blank=True)  # seconde visite sans justificatif vu : pourquoi

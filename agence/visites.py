@@ -155,7 +155,7 @@ def refus_de_programmer(maison, personne, quand, auteur, sauf=None, maintenant=N
         refus.append(f"Une autre visite de cette maison est déjà prévue à {_heure(dans_la_maison.creneau)} : "
                      "laissez une heure entre deux visites, davantage après une visite longue.")
     else:
-        responsable = maison.responsable or auteur
+        responsable = (sauf.responsable if sauf is not None else None) or maison.responsable or auteur
         ailleurs = _gene(quand, duree, autres.filter(responsable=responsable).select_related("maison"))
         if ailleurs:
             qui = "Vous avez" if responsable == auteur else f"{responsable.get_full_name() or 'Le responsable de cette maison'} a"
@@ -186,6 +186,9 @@ def programmer(maison, personne, quand, auteur, demande=None, maintenant=None, a
     Maison.objects.select_for_update().get(pk=maison.pk)  # deux appuis en même temps ne créent pas deux visites
     from .parcours import prendre_en_charge
     prendre_en_charge(personne, auteur)
+    if maison.responsable_id is None:  # une maison sans responsable revient, elle aussi, à l'agent qui la fait visiter
+        maison.responsable = auteur
+        maison.save(update_fields=["responsable"])
     seconde = _tenues(personne, maison).exists()
     duree = duree or (90 if seconde else 45)
     refus = refus_de_programmer(maison, personne, quand, auteur, maintenant=maintenant, derogation=derogation,
@@ -303,9 +306,12 @@ def _de_moment(quand, maintenant=None):
     return ("d’" if moment.startswith("aujourd") else "de ") + moment
 
 
-DIT_AU_VENDEUR = ("Je travaille pour le vendeur : après la visite, je lui dis votre intérêt, votre avis sur le prix, ce "
-                  "qui vous fait hésiter et si vous pensez donner suite, sans votre nom. Ce que vous préférez garder "
-                  "pour vous, dites-le-moi, je ne le transmets pas.")
+DIT_AU_VENDEUR = ("Je travaille pour le vendeur : après la visite, je lui résume en quelques lignes vos remarques sur la "
+                  "maison, votre intérêt, votre avis sur le prix, ce qui vous fait hésiter et si vous pensez donner "
+                  "suite, sans votre nom ni votre budget. Ce que vous préférez garder pour vous, dites-le-moi, je le "
+                  "note et je ne le transmets pas.")
+VERIFIER_DIAGNOSTICS = (" Elle dit que vous avez reçu les diagnostics de la maison : vérifiez que vous les avez bien "
+                        "avant d’approuver.")
 TITRE_DU_BON = "Reconnaissance de visite"
 
 
@@ -316,8 +322,10 @@ def _a_approuver(texte, report=False):
              "Pour confirmer votre venue, répondez « Lu et approuvé » à la reconnaissance de visite ci-dessous. Elle "
              "prouve que c’est l’agence qui vous a présenté cette maison : si vous achetez cette maison, ce sera par "
              "notre intermédiaire. Elle ne vous coûte rien et ne vous oblige pas à acheter.")
-    return (f"{debut} Votre réponse ne porte que sur ce texte. Vous pouvez aussi me répondre simplement que vous "
-            f"venez, et l’approuver sur place, avant d’entrer. Une question ? Appelez-moi.\n\n{TITRE_DU_BON}\n{texte}")
+    if report and PHRASE_DIAGNOSTICS in texte:
+        debut += VERIFIER_DIAGNOSTICS
+    return (f"{debut} Votre réponse ne porte que sur ce texte. Une question ? Appelez-moi.\n\nVous pouvez aussi me "
+            f"répondre simplement que vous venez, et l’approuver sur place, avant d’entrer.\n\n{TITRE_DU_BON}\n{texte}")
 
 
 def message_au_visiteur(visite, agent=None, maintenant=None):
@@ -397,11 +405,14 @@ def _retour_promis(visite):
     return f"au plus tard {pieces._jour_long(timezone.localdate(jour_ouvre_suivant(visite.creneau)))} au soir"
 
 
-def _acces(visite, suivante=False):
+def _acces(visite, suivante=False, report=False):
     """Les consignes de clé du vendeur, redites pour qu'il sache qu'elles sont notées ; ou la question, si rien n'est noté."""
     consignes = (visite.maison.consignes_visite or "").strip()
     if consignes:
-        return f"Pour l’accès, je garde vos consignes : « {consignes} ». Dites-moi si elles changent."
+        return (f"Pour l’accès, je garde vos consignes : « {consignes} ». Dites-moi si elles changent"
+                + (" pour ce jour-là." if report else "."))
+    if report:
+        return "Si vous vous absentez ce jour-là, dites-moi comment me laisser la clé."
     if suivante:
         return "Si vous vous absentez cette fois, dites-moi comment me laisser la clé."
     return ("Si vous vous absentez, dites-moi comment me laisser la clé, et s’il y a une consigne "
@@ -422,10 +433,13 @@ def message_au_vendeur(visite, agent=None, maintenant=None):
         previens = " Je préviens les visiteurs." if visite.connu_visiteur and not passee else ""
         if visite.annulee_par == "vendeur":
             corps = f"C’est noté : la visite prévue {_moment(connu, maintenant)} est annulée."
+            plus = visite.motif_annulation == "Maison indisponible"
             if visite.connu_visiteur:
-                corps += " Je préviens les visiteurs que la maison n’est pas disponible ce jour-là, sans autre détail."
-            if visite.motif_annulation != "Maison indisponible":
-                corps += " Dites-moi quand elle pourra de nouveau se visiter : je ne leur propose aucune date avant."
+                corps += (" Je préviens les visiteurs que la maison n’est plus proposée à la visite pour le moment, "
+                          "sans autre détail." if plus else
+                          " Je préviens les visiteurs que la maison n’est pas disponible ce jour-là, sans autre détail.")
+            if not plus:
+                corps += " Dites-moi quand elle pourra de nouveau se visiter : je ne propose aucune date aux visiteurs avant."
         elif visite.motif_annulation == "Erreur de saisie":
             corps = f"{pas_lieu} : c’est une erreur de ma part, et je vous prie de m’en excuser."
         elif visite.motif_annulation == "Maison indisponible":
@@ -436,12 +450,14 @@ def message_au_vendeur(visite, agent=None, maintenant=None):
                          "Je regrette ce contretemps. Cela ne change rien pour les autres visites.")
             elif passee:
                 corps = (f"{pas_lieu} : les visiteurs ne sont pas venus, et je regrette de vous avoir "
-                         "dérangé pour rien." + (f" Je les rappelle et je vous écris {promesse}, quelle que soit leur "
-                                                 "réponse." if promesse else ""))
+                         "dérangé pour rien." + (f" Je les rappelle : s’ils veulent revenir, je vous propose le moment "
+                                                 f"avant de le leur confirmer. Je vous écris {promesse}, quelle que soit "
+                                                 "leur réponse." if promesse else ""))
             else:
-                corps = (f"{pas_lieu} : les visiteurs ont un empêchement, et je regrette ce contretemps."
-                         + (f" Je leur propose une autre date et je vous écris {promesse}, qu’ils reviennent ou non."
-                            if promesse else ""))
+                cause = "ont un empêchement" if visite.motif_annulation == "Empêchement" else "ont annulé"
+                corps = (f"{pas_lieu} : les visiteurs {cause}, et je regrette ce contretemps."
+                         + (f" Je vois avec eux quand ils peuvent revenir et je vous propose le moment avant de le leur "
+                            f"confirmer. Je vous écris {promesse}, qu’ils reviennent ou non." if promesse else ""))
         elif passee:
             corps = (f"{pas_lieu} : je n’ai pas pu l’assurer et je vous prie de m’en excuser."
                      + (f" Je vous propose une nouvelle date {promesse}." if promesse else ""))
@@ -462,7 +478,8 @@ def message_au_vendeur(visite, agent=None, maintenant=None):
         else:
             corps = (f"Pardon pour ce changement : je dois déplacer la visite prévue {avant}. "
                      f"Je vous propose {apres}. {sinon}")
-        corps += "\n\nLe reste ne change pas : je conduis la visite du début à la fin."
+        corps += (f"\n\nLa visite durera environ {_duree(visite)} et je la conduis du début à la fin. Je vous écris leur "
+                  f"retour {_retour_promis(visite)}. {_acces(visite, suivante=True, report=True)}")
         return "\n\n".join([pieces._salut(maison), corps, pieces._signature(agent)])
     qui = "Des acheteurs qui ont déjà vu votre maison souhaitent revenir" if rang(visite) > 1 else \
         "Des acheteurs souhaitent visiter votre maison"
@@ -504,7 +521,8 @@ def messages_de_rappel(visite, agent=None, maintenant=None):
     """Les deux mots de la veille : au vendeur (avec ses consignes de clé), au visiteur."""
     visiteur, quand = _visiteur(visite), _moment(visite.creneau, maintenant)
     consignes = (visite.maison.consignes_visite or "").strip()
-    acces = f" Pour l’accès, je fais comme prévu : « {consignes} »." if consignes else ""
+    acces = (f" Pour l’accès, je fais comme prévu : « {consignes} »." if consignes else
+             " Si vous n’êtes pas là, dites-moi comment me laisser la clé.")
     au_vendeur = "\n\n".join([pieces._salut(visite.maison),
                               f"Un mot pour vous rappeler la visite {_de_moment(visite.creneau, maintenant)}, comme "
                               f"convenu.{acces}", pieces._signature(agent)]) if pieces.vendeurs(visite.maison) else ""
@@ -529,7 +547,8 @@ def texte_du_bon(visite, diagnostics=None):
     mandat = (f" (mandat de vente n° {annonce.mandat.numero} confié par le propriétaire)"
               if annonce and annonce.mandat.numero else "")
     prix = f", présentée au prix de {annonces._milliers(annonce.prix_affiche)} €" if annonce and annonce.prix_affiche else ""
-    return (f"{qui} {visiteur}{avec}, reconnais visiter le {pieces._jour_long(jour)} {jour.year}, avec {_agence()}{mandat}, "
+    verbe = "reconnais avoir visité" if _passee(visite) else "reconnais visiter"
+    return (f"{qui} {visiteur}{avec}, {verbe} le {pieces._jour_long(jour)} {jour.year}, avec {_agence()}{mandat}, "
             f"la maison située {_adresse(maison)}" + (f" (référence {reference})" if reference else "") + prix + ". "
             + (PHRASE_DIAGNOSTICS if (_diagnostics_remis(visite) if diagnostics is None else diagnostics) else "")
             + "Cette visite ne m’engage pas à acheter. Mon nom n’est communiqué au vendeur que si je fais une offre, "
@@ -541,13 +560,16 @@ def message_du_bon(visite, agent=None):
     visiteur = _visiteur(visite)
     if visiteur is None or visite.annulee_le:
         return ""
+    # Une fois partie, c'est le texte gardé qui se relit ; sinon, celui du jour.
+    garde = visite.bon_texte and (visite.bon_de_visite_signe_le or (visite.bon_envoye_le and not bon_a_renvoyer(visite)))
+    le_texte = visite.bon_texte if garde else texte_du_bon(visite)
     return "\n\n".join([
         _salut(visiteur),
         "Voici la reconnaissance de visite. Elle prouve que c’est l’agence qui vous a présenté cette maison : "
         "si vous achetez cette maison, ce sera par notre intermédiaire. Elle ne vous coûte rien et ne vous oblige pas à "
-        "acheter. Si vous êtes d’accord, répondez « Lu et approuvé » : votre réponse ne porte que sur ce texte. "
-        "Une question avant d’approuver ? Appelez-moi.",
-        TITRE_DU_BON + "\n" + (visite.bon_texte if visite.bon_de_visite_signe_le else texte_du_bon(visite)),
+        "acheter. Si vous êtes d’accord, répondez « Lu et approuvé » : votre réponse ne porte que sur ce texte."
+        + (VERIFIER_DIAGNOSTICS if PHRASE_DIAGNOSTICS in le_texte else "") + " Une question avant d’approuver ? Appelez-moi.",
+        TITRE_DU_BON + "\n" + le_texte,
         pieces._signature(agent)])
 
 
@@ -558,7 +580,10 @@ def bon_a_renvoyer(visite):
     """
     if not (visite.bon_envoye_le and not visite.bon_de_visite_signe_le and visite.bon_texte):
         return False
-    return visite.bon_texte != texte_du_bon(visite, diagnostics=PHRASE_DIAGNOSTICS in visite.bon_texte)
+    du_jour = texte_du_bon(visite, diagnostics=PHRASE_DIAGNOSTICS in visite.bon_texte)
+    # Avant ou après la visite, seul le temps du verbe change : ce n'est pas un changement de la fiche.
+    meme = lambda texte: texte.replace("reconnais avoir visité", "reconnais visiter")
+    return meme(visite.bon_texte) != meme(du_jour)
 
 
 def _rappel(visite):
@@ -615,6 +640,9 @@ def alerte_du_retour(visite, texte):
         fin = "".join(c for c in (numero or "") if c.isdigit())[-9:]
         if len(fin) >= 9 and fin in chiffres:
             return "Le vendeur ne doit pas lire le téléphone du visiteur : retirez-le de ce texte."
+    recherche = visiteur.recherches.order_by("-pk").first()
+    if recherche and recherche.budget_max and str(recherche.budget_max) in chiffres:
+        return "Le vendeur ne doit pas lire le budget du visiteur : retirez-le de ce texte."
     serre = "".join(texte.lower().split())
     if visiteur.courriel and "".join(visiteur.courriel.lower().split()) in serre:
         return "Le vendeur ne doit pas lire le courriel du visiteur : retirez-le de ce texte."
@@ -660,10 +688,12 @@ def message_de_merci(visite, agent=None):
     visiteur = _visiteur(visite)
     if visiteur is None or not visite.retour_saisi_le or visite.annulee_le:
         return ""
-    transmis = ("votre avis sur la maison et sur le prix, et ce qui vous a fait renoncer" if visite.suite == "sans_suite"
-                else "votre intérêt, votre avis sur le prix, ce qui vous fait hésiter et la suite que vous envisagez")
+    transmis = ("vos remarques sur la maison, votre avis sur le prix et ce qui vous a fait renoncer"
+                if visite.suite == "sans_suite" else
+                "un résumé de vos remarques, votre intérêt, votre avis sur le prix, ce qui vous fait hésiter et la suite "
+                "que vous envisagez")
     corps = (f"Merci pour votre visite de la maison {_de(visite.maison.commune)}. Je transmets au vendeur {transmis}, "
-             "sans votre nom.")
+             "sans votre nom ni votre budget.")
     financement, quand = financement_de(visiteur), _rappel(visite)
     rappel = f"Je vous rappelle {quand}" if quand else "Je vous rappelle"
     libre = " ; si vous préférez m’écrire, ou que je ne rappelle pas, dites-le-moi d’un mot."
@@ -714,10 +744,24 @@ def _accord_d_abord(visite):
 
 
 @transaction.atomic
-def noter(visite, auteur, quoi, comment="", reponse="", maintenant=None):
-    """Un geste de l'agent : « c'est envoyé au vendeur », « le vendeur est d'accord », « il a répondu Lu et approuvé »…"""
+def empreinte(visite):
+    """La signature courte du texte de la reconnaissance tel qu'il s'affiche : pour garder ce qui est parti, pas ce qui a changé depuis."""
+    import hashlib
+    return hashlib.sha256(texte_du_bon(visite).encode()).hexdigest()[:16]
+
+
+@transaction.atomic
+def noter(visite, auteur, quoi, comment="", reponse="", maintenant=None, vu=None):
+    """Un geste de l'agent : « c'est envoyé au vendeur », « le vendeur est d'accord », « il a répondu Lu et approuvé »…
+
+    « vu » est l'empreinte du texte que l'écran affichait quand l'agent l'a envoyé : s'il a changé entre-temps
+    (diagnostics notés, prix, accompagnant), le geste est refusé, pour que le texte gardé soit bien celui qui est parti.
+    """
     maintenant = maintenant or timezone.now()
     visite = Visite.objects.select_for_update().get(pk=visite.pk)
+    if quoi in ("visiteur", "bon_envoye") and vu is not None and not visite.bon_de_visite_signe_le and vu != empreinte(visite):
+        raise ValidationError("Le texte a changé depuis l’affichage : relisez le message ci-dessous, renvoyez-le, "
+                              "puis notez l’envoi.")
     if quoi == "vendeur":
         _ouverte(visite, maintenant)
         visite.vendeur_prevenu_le, visite.connu_vendeur = maintenant, visite.creneau
@@ -756,6 +800,9 @@ def noter(visite, auteur, quoi, comment="", reponse="", maintenant=None):
     elif quoi == "diagnostics":
         if visite.annulee_le:
             raise ValidationError("Cette visite est annulée.")
+        if not _passee(visite, maintenant):  # c'est un envoi au visiteur : après le oui du vendeur, maison visitable
+            _ouverte(visite, maintenant)
+            _accord_d_abord(visite)
         if _visiteur(visite) is None:
             raise ValidationError("Cette visite n’a pas de visiteur.")
         if not diagnostics_prets(visite.maison):
@@ -810,6 +857,9 @@ def noter(visite, auteur, quoi, comment="", reponse="", maintenant=None):
     elif quoi == "retour":
         if not visite.retour_saisi_le:
             raise ValidationError("Saisissez d’abord le retour de la visite.")
+        refus = alerte_du_retour(visite, visite.retour)  # la fiche a pu être corrigée depuis la saisie
+        if refus and not visite.vendeur_informe_le:
+            raise ValidationError(refus + " Corrigez le retour avant de l’envoyer.")
         visite.vendeur_informe_le = visite.vendeur_informe_le or maintenant
     elif quoi == "merci":
         if not visite.retour_saisi_le:
@@ -866,6 +916,11 @@ def deplacer(visite, auteur, quand, par="", duree=None, maintenant=None):
         raise ValidationError(refus)
     if quand == visite.creneau and duree == visite.duree:
         raise ValidationError("C’est déjà le moment prévu.")
+    if quand == visite.creneau and visite.connu_vendeur:
+        raise ValidationError("Le vendeur a déjà reçu la durée de cette visite : pour la changer, déplacez aussi la "
+                              "visite, même de peu. Il recevra le nouveau moment et la nouvelle durée.")
+    if par != visite.deplacee_par and visite.deplacee_par and (_ancien(visite, "vendeur") or _ancien(visite, "visiteur")):
+        par = "agence"  # un report pas encore redit, demandé par un autre : on n'attribue le changement à personne
     autre_jour = timezone.localdate(quand) != timezone.localdate(visite.creneau)
     autre_moment = quand != visite.creneau
     visite.duree = duree
@@ -884,7 +939,7 @@ def deplacer(visite, auteur, quand, par="", duree=None, maintenant=None):
         visite.bon_comment = visite.bon_texte = visite.bon_reponse = ""
     visite.save()
     Journal.objects.create(auteur=auteur, par_ia=False, action="visite déplacée" if autre_moment else "durée de visite changée",
-                           objet=f"Visite {visite.pk}", detail=f"{visite.maison} · {QUI_DEPLACE[par]}")
+                           objet=f"Visite {visite.pk}", detail=str(visite.maison))
     return visite
 
 
@@ -960,7 +1015,7 @@ def points(visite, maintenant=None):
         {"cle": "visiteur", "nom": "Visiteur confirmé", "fait": bool(visite.confirmee_le),
          "detail": f"Confirmation reçue {jour(visite.confirmee_le)}" if visite.confirmee_le
          else ("Message parti, réponse attendue" if visite.visiteur_prevenu_le
-               else ("Le nouveau moment est à lui proposer" if _ancien(visite, "visiteur")
+               else ("Après le nouvel accord du vendeur" if _ancien(visite, "visiteur")
                      else "Après l’accord du vendeur : un seul message, à approuver"))},
         {"cle": "bon", "nom": "Reconnaissance de visite approuvée", "fait": bool(visite.bon_de_visite_signe_le),
          "detail": f"Approuvée {visite.bon_comment}, {jour(visite.bon_de_visite_signe_le)}" if visite.bon_de_visite_signe_le
@@ -1006,7 +1061,7 @@ def a_preparer(utilisateur, maintenant=None):
         elif not visite.vendeur_confirme_le:
             quoi = "Confirmation à dire au vendeur"
         elif rappel_a_faire(visite, maintenant):
-            quoi = "Rappel de la veille à envoyer"
+            quoi = "Rappel de la veille"
         elif not visite.bon_de_visite_signe_le and proche:
             quoi = "Reconnaissance à faire approuver"
         else:
@@ -1225,7 +1280,7 @@ def avertissement_d_agenda(genants):
         return ""
     lignes = [f"« {tache.titre} » à {_heure(tache.pour_le)}" + (f" à {tache.maison.commune}" if tache.maison_id else "")
               for tache in genants]
-    return (f"Vous avez déjà {pieces._liste(lignes)} : cette visite tombe trop près. Changez l’heure, ou appuyez de "
+    return (f"Il y a déjà {pieces._liste(lignes)} : cette visite tombe trop près. Changez l’heure, ou appuyez de "
             "nouveau pour la garder.")
 
 

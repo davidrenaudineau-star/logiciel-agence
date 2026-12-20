@@ -1,5 +1,5 @@
 <form method="post" class="approbation">{% csrf_token %}
-{% if seul_sur_place %}<input type="hidden" name="comment" value="sur place">{% else %}<fieldset class="choix"><legend>Sa réponse « Lu et approuvé » est arrivée</legend><div class="choix__options">
+{% if seul_sur_place %}<input type="hidden" name="comment" value="sur place">{% else %}<fieldset class="choix"><legend>Sa réponse « Lu et approuvé » est arrivée</legend><div class="choix__options{% if not jour_j %} choix__options--deux{% endif %}">
 <label><input type="radio" name="comment" value="par SMS" checked><span>Par SMS</span></label>
 <label><input type="radio" name="comment" value="par courriel"><span>Par courriel</span></label>
 {% if jour_j %}<label><input type="radio" name="comment" value="sur place"><span>Sur place</span></label>{% endif %}

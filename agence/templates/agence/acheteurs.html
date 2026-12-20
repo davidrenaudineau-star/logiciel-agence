@@ -27,8 +27,8 @@
 {% if l.messages %}<div class="lecture lecture--message"><p>{{ l.texte|linebreaksbr }}</p></div>
 <p class="courrier__envoi">Envoyer ce message</p>
 <div class="ligne-deux ligne-deux--haut{% if not l.envoi.tel or not l.envoi.mel %} ligne-deux--seule{% endif %}">
-{% if l.envoi.tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ l.envoi.tel|urlencode:',+' }}?&amp;body={{ l.texte|urlencode:'' }}">Par SMS</a>{% endif %}
 {% if l.envoi.mel %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ l.envoi.mel|urlencode:',@' }}?subject={{ "Une maison pour vous"|urlencode:'' }}&amp;body={{ l.texte|urlencode:'' }}">Par courriel</a>{% endif %}
+{% if l.envoi.tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ l.envoi.tel|urlencode:',+' }}?&amp;body={{ l.texte|urlencode:'' }}">Par SMS</a>{% endif %}
 </div>
 {% else %}<p class="note note--sms">{{ l.personne.prenom|default:l.personne }} n’a pas dit oui aux messages : appelez. Un oui donné au téléphone se note sur <a href="{% url 'modifier_personne' l.personne.pk %}">sa fiche</a>.</p>
 {% if l.envoi.tel %}<a class="bouton bouton--doux bouton--large bouton--lien" href="tel:{{ l.envoi.tel }}">Appeler {{ l.personne.prenom|default:l.personne }}</a>{% endif %}{% endif %}

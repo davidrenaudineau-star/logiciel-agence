@@ -11,7 +11,7 @@ from django.utils import timezone
 from . import annonces, pieces, visites
 from .models import Demande, Maison, Personne, Recherche, Visite
 from .parcours import QUI_ANNULE, a_lui, recevoir_demande
-from .views import _propre, _quand, projet_d_achat, reserve_a_l_agence
+from .views import _entier, _propre, _quand, projet_d_achat, reserve_a_l_agence
 
 
 def _vendeurs(maison):
@@ -22,12 +22,6 @@ def _vendeurs(maison):
 
 def _personne(personne):
     return {"tel": (personne.telephone or "").replace(" ", ""), "mel": personne.courriel or ""} if personne else {}
-
-
-def _entier(texte):
-    """Un identifiant venu de l'adresse ou d'un formulaire : des chiffres ordinaires, pas trop longs."""
-    texte = texte or ""
-    return int(texte) if texte.isascii() and texte.isdigit() and len(texte) <= 9 else 0
 
 
 def _etape(visite, passee, visiteur, maintenant):
@@ -102,6 +96,11 @@ def visite(request, pk):
                 la_visite.maison.save(update_fields=["consignes_visite"])
                 messages.success(request, "Consignes enregistrées : elles serviront à chaque visite de cette maison.")
                 return redirect("visite", la_visite.pk)
+            if request.POST.get("action") == "a_taire":
+                la_visite.a_taire = request.POST.get("a_taire", "").strip()[:300]
+                la_visite.save(update_fields=["a_taire"])
+                messages.success(request, "Noté : ce point ne sera pas transmis au vendeur. L’écran du retour vous le rappellera.")
+                return redirect("visite", la_visite.pk)
             if request.POST.get("action") == "financement":
                 visiteur = la_visite.visiteurs.order_by("pk").first()
                 if visiteur is None:
@@ -115,7 +114,8 @@ def visite(request, pk):
                 messages.success(request, "Financement noté.")
                 return redirect("visite", la_visite.pk)
             fait = visites.noter(la_visite, request.user, request.POST.get("action", ""),
-                                 comment=request.POST.get("comment", ""), reponse=request.POST.get("reponse", ""))
+                                 comment=request.POST.get("comment", ""), reponse=request.POST.get("reponse", ""),
+                                 vu=request.POST.get("empreinte"))
         except ValidationError as refus:
             erreur = _dit(refus)
         else:
@@ -148,7 +148,7 @@ def visite(request, pk):
         "a_renvoyer": visites.bon_a_renvoyer(la_visite), "confirmation": visites.message_de_confirmation(
             la_visite, request.user, maintenant), "rappel_vendeur": rappel_vendeur, "rappel_visiteur": rappel_visiteur,
         "diagnostics": visites.diagnostics_prets(maison), "diagnostics_a_remettre": visites.diagnostics_a_remettre(la_visite),
-        "erreur_financement": erreur_financement, "saisie_financement": request.POST if erreur_financement else None,
+        "empreinte": visites.empreinte(la_visite) if visiteur else "", "erreur_financement": erreur_financement, "saisie_financement": request.POST if erreur_financement else None,
         "jour_j": timezone.localdate(la_visite.creneau) <= timezone.localdate(maintenant),
         "titre_annulation": "Au vendeur : c’est noté" if la_visite.annulee_par == "vendeur" else "Au vendeur : la visite n’a pas lieu",
         "freins": pieces._liste(visites.freins_dits(la_visite)) if la_visite.freins else "", "types": Financement.Type.choices,
@@ -183,9 +183,12 @@ def modifier_visite(request, pk):
         try:
             if action == "deplacer":
                 quand, duree = _quand(request), _entier(request.POST.get("duree")) or la_visite.duree
+                if request.POST.get("qui", "") not in visites.QUI_DEPLACE:
+                    raise ValidationError("Indiquez qui demande ce report : le visiteur, le vendeur ou l’agence.")
                 genants = visites.rendez_vous_genants(la_visite.maison, request.user, quand, duree,
                                                       responsable=la_visite.responsable)
-                if genants and request.POST.get("malgre") != "1" and quand != la_visite.creneau:
+                # « Quand même » ne vaut que pour le moment qui a été averti : une autre heure avertit de nouveau.
+                if genants and request.POST.get("malgre") != request.POST.get("quand") and quand != la_visite.creneau:
                     avertir = True
                     raise ValidationError(visites.avertissement_d_agenda(genants))
                 visites.deplacer(la_visite, request.user, quand, par=request.POST.get("qui", ""), duree=duree)
@@ -259,7 +262,7 @@ def nouvelle_visite(request):
             erreur = "Indiquez Madame ou Monsieur : c’est ainsi que les messages lui seront adressés."
         elif personne is None and (courriel is None or len(saisie["courriel"]) > 254):
             erreur = "Ce courriel paraît incomplet : corrigez-le, ou laissez la case vide."
-        elif genants and request.POST.get("malgre") != "1":
+        elif genants and request.POST.get("malgre") != request.POST.get("quand"):
             erreur, avertir = visites.avertissement_d_agenda(genants), True
         else:
             try:

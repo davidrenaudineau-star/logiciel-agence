@@ -287,8 +287,9 @@ def saisir_retour_de_visite(visite, auteur, retour, interet="", note_interne="",
     visite.save(update_fields=["retour", "note_interne", "interet", "avis_prix", "retour_saisi_le", "suite", "rappel_le",
                                "freins"])
     if visiteur and a_rappeler:
-        titre = f"Rappeler {visiteur}" + {"seconde_visite": " pour une seconde visite",
-                                          "offre": " pour son offre, puis appeler le vendeur"}.get(suite, "")
+        titre = f"Rappeler {visiteur}"[:150] + {"seconde_visite": " pour une seconde visite, puis proposer le moment au vendeur",
+                                                "offre": " pour son offre, puis appeler le vendeur",
+                                                "relance": ", puis l’écrire au vendeur"}.get(suite, "")
         Tache.objects.create(titre=titre[:200], pour_le=quand, maison=visite.maison, personne=visiteur, genre="appel",
                              responsable=visite.responsable or auteur)
     Journal.objects.create(auteur=auteur, par_ia=False, action="retour de visite saisi",

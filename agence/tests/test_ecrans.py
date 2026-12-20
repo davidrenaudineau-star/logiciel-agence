@@ -2345,7 +2345,7 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         self.client.post(fiche, {"action": "accord"})
         # Un seul message au visiteur : le rendez-vous et la reconnaissance de visite à approuver.
         page = self.client.get(fiche)
-        self.assertContains(page, "Au visiteur : le rendez-vous, à approuver")
+        self.assertContains(page, "Au visiteur : rendez‑vous à approuver")
         self.assertContains(page, "accompagnée de Paul Vidal, reconnais visiter")
         self.assertContains(self.client.get(reverse("aujourd_hui")), "Visiteur à prévenir")
         self.client.post(fiche, {"action": "visiteur"})
@@ -2416,7 +2416,7 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         fiche = reverse("visite", args=[visite.pk])
         self.client.post(fiche, {"action": "bon", "comment": "sur place", "reponse": "Lu et approuvé"})
         self.assertContains(self.client.get(fiche), "Rappel au visiteur")
-        self.assertContains(self.client.get(reverse("aujourd_hui")), "Rappel de la veille à envoyer")
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "Rappel de la veille")
         self.client.post(fiche, {"action": "rappel"})
         self.assertNotContains(self.client.get(reverse("aujourd_hui")), "Rappel de la veille")
 
@@ -2487,7 +2487,7 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         self.client.post(fiche, {"action": "bon", "comment": "par SMS", "reponse": "Lu et approuvé"})
         visite.refresh_from_db()
         self.assertEqual((visite.bon_comment, visite.bon_de_visite_signe_le is None), ("par SMS", False))
-        self.assertIn("reconnais visiter", visite.bon_texte)
+        self.assertIn("reconnais avoir visité", visite.bon_texte)  # la visite a eu lieu : le texte le dit
 
     def test_le_retour_ne_se_reecrit_plus_apres_le_merci(self):
         """Le visiteur a lu la date de son rappel : on ne la lui retire pas dans son dos."""
@@ -2567,7 +2567,8 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         self.assertEqual(visite.motif_annulation, "")  # une liste fermée : rien de personnel n'est gardé
         self.assertEqual(visites.annulation_a_dire(visite), ["vendeur"])
         self.assertIn("n’aura pas lieu", visites.message_au_vendeur(visite, self.titulaire))
-        self.assertIn("je vous écris d’ici", visites.message_au_vendeur(visite, self.titulaire))
+        self.assertIn("Je vous écris d’ici", visites.message_au_vendeur(visite, self.titulaire))
+        self.assertIn("je vous propose le moment avant de le leur confirmer", visites.message_au_vendeur(visite, self.titulaire))
         self.assertEqual(visites.message_au_visiteur(visite, self.titulaire), "")
         # « A trouvé ailleurs » : aucune nouvelle date n'est promise, et aucune tâche n'est créée pour rien.
         ailleurs = Visite.objects.get(pk=visite.pk)
@@ -2630,7 +2631,7 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         for faux in ("empêchement", "propriétaire", "Je vous rappelle d’ici"):
             self.assertNotIn(faux, au_visiteur)
         self.assertIn("que la maison n’est pas disponible ce jour-là, sans autre détail", au_vendeur)
-        self.assertIn("je ne leur propose aucune date avant", au_vendeur)
+        self.assertIn("je ne propose aucune date aux visiteurs avant", au_vendeur)
         self.assertIsNone(visite.rappel_le)
         self.assertEqual(Tache.objects.filter(titre__startswith="Visite annulée par le vendeur").count(), 1)
         # L'agence annule parce que la maison ne se visite plus : aucune date promise, aucune tâche, aucune relance offerte.
@@ -2744,6 +2745,85 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         visite_petit = self._passee(petit)
         self.assertTrue(visites.alerte_du_retour(visite_petit, "M. Petit hésite."))
         self.assertEqual(visites.alerte_du_retour(visite_petit, "Le jardin est petit, les murs en pierre leur plaisent."), "")
+
+    def test_le_texte_garde_est_celui_que_l_ecran_affichait(self):
+        from agence import visites
+        self._en_ligne()
+        acheteur = self._acheteur().personne
+        visite = self._visite(acheteur)
+        fiche = reverse("visite", args=[visite.pk])
+        # Un message au visiteur ne part qu'après le oui du vendeur : les diagnostics non plus.
+        with mock_diagnostics(True), self.assertRaises(ValidationError):
+            visites.noter(visite, self.titulaire, "diagnostics")
+        for geste in ("vendeur", "accord"):
+            visites.noter(visite, self.titulaire, geste)
+        affiche = visites.empreinte(visite)
+        Visite.objects.filter(pk=visite.pk).update(accompagne="Paul Vidal")  # la fiche change, l'écran est resté ouvert
+        visite.refresh_from_db()
+        self.assertContains(self.client.post(fiche, {"action": "visiteur", "empreinte": affiche}), "Le texte a changé")
+        visite.refresh_from_db()
+        self.assertIsNone(visite.visiteur_prevenu_le)
+        self.client.post(fiche, {"action": "visiteur", "empreinte": visites.empreinte(visite)})
+        visite.refresh_from_db()
+        self.assertIn("Paul Vidal", visite.bon_texte)
+        # Tant que la fiche ne change pas, le message relu est le texte gardé ; si elle change, il est à renvoyer.
+        self.assertIn(visite.bon_texte, visites.message_du_bon(visite, self.titulaire))
+        Visite.objects.filter(pk=visite.pk).update(accompagne="Luc Morel")
+        visite.refresh_from_db()
+        self.assertTrue(visites.bon_a_renvoyer(visite))
+        self.assertIn("Paul Vidal", visite.bon_texte)
+        self.assertContains(self.client.post(fiche, {"action": "bon", "comment": "par SMS", "reponse": "Lu et approuvé"}),
+                            "La fiche a changé depuis l’envoi")
+
+    def test_une_adresse_mal_ecrite_ne_casse_aucun_ecran(self):
+        self._en_ligne()
+        for adresse in (self.nouvelle + "?maison=abc", self.nouvelle + "?personne=1x", self.nouvelle + "?maison=²",
+                        reverse("aujourd_hui") + "?faite=²", reverse("nouvelle_tache") + "?maison=abc&personne=1x"):
+            self.assertLess(self.client.get(adresse).status_code, 500, adresse)
+
+    def test_les_reports_et_annulations_disent_la_meme_chose_aux_deux(self):
+        from agence import visites
+        self._en_ligne()
+        acheteur = self._acheteur().personne
+        # Le vendeur annule parce que la maison ne se visite plus : les deux lisent la même raison.
+        visite = self._confirmee(acheteur)
+        visites.annuler(visite, self.titulaire, "vendeur", "Maison indisponible")
+        visite.refresh_from_db()
+        for texte in (visites.message_au_visiteur(visite, self.titulaire), visites.message_au_vendeur(visite, self.titulaire)):
+            self.assertIn("plus proposée à la visite pour le moment", texte)
+        # Deux reports de suite demandés par deux personnes : le changement n'est attribué à personne.
+        autre = self._confirmee(self._acheteur(nom="Morel").personne, 3)
+        visites.deplacer(autre, self.titulaire, self._dans(4, 11), par="visiteur")
+        visites.deplacer(autre, self.titulaire, self._dans(5, 11), par="vendeur")
+        autre.refresh_from_db()
+        self.assertEqual(autre.deplacee_par, "agence")
+        self.assertNotIn("Comme vous me l’avez demandé", visites.message_au_vendeur(autre, self.titulaire))
+        # Une durée que le vendeur connaît ne change pas en silence.
+        troisieme = self._confirmee(self._acheteur(nom="Roche").personne, 6)
+        with self.assertRaises(ValidationError):
+            visites.deplacer(troisieme, self.titulaire, troisieme.creneau, par="agence", duree=90)
+
+    def test_ce_que_le_visiteur_veut_taire_reste_a_l_agence(self):
+        from agence import visites
+        self._en_ligne()
+        acheteur = self._acheteur().personne
+        visite = self._passee(acheteur)
+        retour = reverse("retour_de_visite", args=[visite.pk])
+        donnees = {"interet": "moyen", "suite": "relance", "quand": self._dans(3).strftime("%Y-%m-%dT%H:%M")}
+        # Le budget du visiteur ne part pas chez le vendeur, même écrit en toutes lettres dans le retour.
+        self.assertContains(self.client.post(retour, {**donnees, "retour": "Leur budget est de 950 000 €."}),
+                            "budget du visiteur")
+        self.client.post(retour, {**donnees, "retour": "Ont aimé la lumière.", "a_taire": "Leur vente en cours à Lyon"})
+        visite.refresh_from_db()
+        self.assertEqual((visite.retour, visite.a_taire), ("Ont aimé la lumière.", "Leur vente en cours à Lyon"))
+        self.assertNotIn("Lyon", visites.message_du_retour(visite, self.titulaire))
+        self.assertContains(self.client.get(retour), "Leur vente en cours à Lyon")
+        # Ce qui est promis au vendeur (« je vous écris ensuite ») a sa tâche.
+        self.assertEqual(Tache.objects.filter(titre="Rappeler Marc Jourdan, puis l’écrire au vendeur").count(), 1)
+        # Un retour déjà saisi qui nomme le visiteur ne part pas : le geste d'envoi relit le texte.
+        Visite.objects.filter(pk=visite.pk).update(retour="M. Jourdan a aimé.")
+        with self.assertRaises(ValidationError):
+            visites.noter(visite, self.titulaire, "retour")
 
     def test_un_numero_connu_d_un_collegue_ne_dit_rien_et_ne_double_rien(self):
         self._en_ligne()
@@ -2859,6 +2939,8 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         self.assertContains(page, "Programmer quand même")
         self.assertEqual(Visite.objects.count(), 0)
         self.client.post(self.nouvelle, {**donnees, "malgre": "1"})
+        self.assertEqual(Visite.objects.count(), 0)  # l'accord donné pour un moment ne vaut pas pour un autre
+        self.client.post(self.nouvelle, {**donnees, "malgre": donnees["quand"]})
         visite = Visite.objects.get()
         self.assertContains(self.client.get(reverse("modifier_visite", args=[visite.pk])), "Rendez-vous d’estimation avec Hélène Fabregat")
 
