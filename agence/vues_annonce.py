@@ -37,7 +37,7 @@ def annonce(request, pk):
         try:
             if action == "avant_premiere":
                 annonces.lancer_l_avant_premiere(fiche, request.user)
-                messages.success(request, "Avant-première lancée : la mise en ligne est dans votre liste, dans trois jours.")
+                messages.success(request, "Avant-première lancée : la mise en ligne est dans votre liste.")
             elif action == "en_ligne":
                 annonces.mettre_en_ligne(fiche, request.user)
                 messages.success(request, "L’annonce est en ligne. Notez chaque site où vous la déposez.")
@@ -59,24 +59,29 @@ def annonce(request, pk):
     A = Annonce.Etat
     liste = annonces.points(fiche)
     reste = [p["nom"].lower() for p in liste if not p["fait"]]
+    en_cours = annonces.mandat_en_cours(fiche)
     refus = ""
-    if not reste and fiche.etat == A.PREPARATION:
+    if en_cours and fiche.etat != A.RETIREE and (not reste or fiche.etat != A.PREPARATION) and annonces.accord_valable(fiche):
         try:
             annonces._verrou(fiche, timezone.now())
         except ValidationError as e:
             refus = e.messages[0]
-    courrier = annonces.message_en_ligne(fiche, request.user)
+    tous = annonces.acheteurs_en_avant_premiere(fiche)
+    les_siens = annonces.acheteurs_en_avant_premiere(fiche, request.user)
+    fin = annonces.fin_de_l_avant_premiere(fiche)
     return render(request, "agence/annonce.html", dict(_envoi(maison), **{
         "onglet": "dossiers", "maison": maison, "annonce": fiche, "erreur": erreur, "points": liste,
         "reste": pieces._liste(reste) if reste else "", "refus": refus, "preparation": fiche.etat == A.PREPARATION,
+        "seul_l_accord_manque": reste == ["accord du vendeur"] and not annonces.avant_l_accord(fiche),
         "avant_premiere": fiche.etat == A.AVANT_PREMIERE, "en_ligne": fiche.etat == A.EN_LIGNE,
         "suspendue": fiche.etat == A.SUSPENDUE, "retiree": fiche.etat == A.RETIREE,
-        "acheteurs": annonces.acheteurs_en_avant_premiere(fiche) if fiche.etat in (A.PREPARATION, A.AVANT_PREMIERE) else [],
+        "a_revoir": en_cours and annonces.a_revoir(fiche), "mandat_fini": not en_cours,
+        "acheteurs": les_siens, "autres_acheteurs": len(tous) - len(les_siens), "avec_avant_premiere": bool(tous),
         "parutions": fiche.parutions.filter(retiree_le__isnull=True).order_by("pk"),
-        "texte_complet": annonces.texte_complet(fiche), "courrier": courrier,
+        "titre_a_copier": fiche.titre, "texte_a_copier": annonces.texte_seul(fiche),
+        "courrier": annonces.message_en_ligne(fiche, request.user),
         "photos": maison.photos.count(), "saisie": request.POST if erreur else {},
-        "mise_en_ligne_le": pieces._jour_ouvre(timezone.localdate(fiche.avant_premiere_le) + timezone.timedelta(
-            days=annonces.AVANT_PREMIERE_JOURS)) if fiche.avant_premiere_le else None}))
+        "mise_en_ligne_le": fin, "jour_venu": bool(fin) and timezone.localdate() >= fin}))
 
 
 @reserve_a_l_agence
@@ -89,13 +94,14 @@ def annonce_photos(request, pk):
         action, brut = request.POST.get("action", ""), request.POST.get("photo", "")
         numero = int(brut) if brut.isascii() and brut.isdigit() and len(brut) < 10 else 0
         try:
-            annonces._modifiable(fiche)
             if action == "ajouter":
                 ajoutees = annonces.ajouter_des_photos(maison, request.user, request.FILES.getlist("fichier"))
                 if not ajoutees:
                     raise ValidationError("Ces photos sont déjà dans l’annonce.")
             elif action == "premiere":
                 annonces.mettre_en_premier(maison, request.user, numero)
+            elif action == "avancer":
+                annonces.avancer_la_photo(maison, request.user, numero)
             elif action == "retirer":
                 annonces.retirer_la_photo(maison, request.user, numero)
             else:
@@ -188,7 +194,7 @@ def annonce_texte(request, pk):
     texte = request.POST.get("texte", "") if erreur else (fiche.texte or annonces.proposer_un_texte(maison))
     return render(request, "agence/annonce_texte.html", {
         "onglet": "dossiers", "maison": maison, "annonce": fiche, "erreur": erreur, "titre_annonce": titre, "texte": texte,
-        "propose": not fiche.texte and not erreur, "alertes": annonces.alertes_du_texte(titre, texte) if fiche.texte else [],
+        "propose": not fiche.texte and not erreur, "alertes": annonces.alertes_du_texte(titre, texte, maison) if fiche.texte else [],
         "minimum": annonces.TEXTE_MINIMUM, "mentions": annonces.mentions(fiche), "accord": annonces.accord_valable(fiche)})
 
 
@@ -200,7 +206,7 @@ def annonce_apercu(request, pk):
         raise Http404
     return render(request, "agence/annonce_apercu.html", {
         "onglet": "dossiers", "maison": maison, "annonce": fiche, "photos": list(maison.photos.all()),
-        "mentions": annonces.mentions(fiche), "lettres": "ABCDEFG",
+        "mentions": annonces.mentions(fiche)[:-1], "lettres": "ABCDEFG", "reference": annonces.reference(fiche),
         "manques": [p["nom"].lower() for p in annonces.points(fiche) if not p["fait"] and p["cle"] != "accord"]})
 
 
@@ -213,7 +219,6 @@ def annonce_accord(request, pk):
     if request.method == "POST":
         action = request.POST.get("action", "")
         try:
-            annonces._modifiable(fiche)
             if action == "envoyee":
                 annonces.noter_l_envoi(fiche, request.user)
             elif action == "accord":
@@ -228,5 +233,6 @@ def annonce_accord(request, pk):
     return render(request, "agence/annonce_accord.html", dict(_envoi(maison), **{
         "onglet": "dossiers", "maison": maison, "annonce": fiche, "erreur": erreur, "texte": texte,
         "manques": pieces._liste(annonces.avant_l_accord(fiche)) if annonces.avant_l_accord(fiche) else "",
-        "accord": annonces.accord_valable(fiche), "photos": maison.photos.count(),
+        "accord": annonces.accord_valable(fiche), "photos": maison.photos.count(), "composition": annonces.composition(maison),
+        "diffusee": fiche.etat != Annonce.Etat.PREPARATION, "mandat_fini": not annonces.mandat_en_cours(fiche),
         "sms": pieces.version_courte(maison, "l’annonce de votre maison, à valider avant sa diffusion", request.user)}))

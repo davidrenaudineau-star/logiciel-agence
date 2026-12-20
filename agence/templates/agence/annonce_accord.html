@@ -8,11 +8,17 @@
 <p class="etiquette">{{ maison.adresse }}</p>
 <h1>Accord du vendeur</h1>
 {% if accord %}<p class="etat etat--tete"><span class="pastille pastille--etat">Accord donné</span>{{ annonce.accord_comment }}, le {{ annonce.validee_par_le_vendeur_le|date:"j F"|lower }}</p>
-{% else %}<p class="guide guide--petit">Rien n’est diffusé sans son accord écrit sur le texte, le prix et les photos. S’ils changent ensuite, il revoit l’annonce.</p>{% endif %}
+{% elif diffusee %}<p class="guide guide--petit">L’annonce a changé : il revoit la nouvelle version avant qu’elle remplace l’ancienne sur les sites.</p>
+{% else %}<p class="guide guide--petit">Rien n’est diffusé sans son accord écrit sur tout ce qui paraît : texte, prix, photos, chiffres. Si l’un d’eux change ensuite, il revoit l’annonce.</p>{% endif %}
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
-{% if accord %}<p class="note note--haut">Cet accord vaut pour l’annonce telle qu’elle est aujourd’hui : {{ photos }} photos, ce titre, ce texte, ce prix.</p>
-{% elif manques %}<p class="note note--alerte">Avant de la lui montrer, il manque : {{ manques }}.</p>
+{% if accord %}<a class="valide" href="{% url 'annonce_apercu' maison.pk %}"><img src="{% url 'annonce_photo' maison.pk 1 %}" alt="">
+<span><b>{{ annonce.titre }}</b><span>{{ annonce.prix_affiche|milliers }}&nbsp;€ · {{ photos }} photos</span><span>{{ composition|capfirst }}</span></span></a>
+<p class="note note--haut">Son accord vaut pour cette version exacte. Si le texte, une photo, un chiffre ou un diagnostic change, il la revoit.</p>
+<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'annonce_apercu' maison.pk %}">Voir l’annonce qu’il a validée</a>
+{% elif mandat_fini %}<p class="note note--alerte note--bloc">Le mandat n’est plus en cours.</p>
+{% elif manques %}<p class="note note--alerte note--bloc">Avant de la lui montrer, il manque : {{ manques }}.</p>
+<a class="bouton bouton--doux bouton--large bouton--lien apres-tete" href="{% url 'annonce' maison.pk %}">Revenir aux cinq points</a>
 {% else %}
 <section aria-labelledby="t-envoi"><h2 id="t-envoi">{% if annonce.envoyee_au_vendeur_le %}Envoyée le {{ annonce.envoyee_au_vendeur_le|date:"j F"|lower }}{% else %}Lui envoyer l’annonce{% endif %}</h2>
 <details class="courrier"{% if not annonce.envoyee_au_vendeur_le %} open{% endif %}><summary><b>Votre annonce, à valider</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
@@ -28,7 +34,8 @@
 </details></section>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <div class="groupe">
-<p class="champ"><label for="id_comment"><span>Il a répondu « d’accord »</span><i>par quel écrit</i></label><input id="id_comment" name="comment" maxlength="120" placeholder="par SMS, par courriel" value=""></p>
+<p class="champ"><label for="id_comment"><span>Il a répondu « d’accord »</span><i>par quel écrit</i></label><input id="id_comment" name="comment" maxlength="120" list="ecrits" placeholder="par SMS, par courriel" value=""></p>
+<datalist id="ecrits"><option value="par SMS"><option value="par courriel"></datalist>
 </div>
 <p class="note note--avant">Gardez sa réponse écrite : c’est elle qui fait foi.</p>
 <div class="actions actions--collees"><button type="submit" name="action" value="accord" class="bouton bouton--plein">Le vendeur est d’accord</button></div>

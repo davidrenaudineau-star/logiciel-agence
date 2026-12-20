@@ -14,10 +14,10 @@
 {% if accord %}<p class="note note--alerte">Le vendeur a validé ce texte. Si vous le changez, il devra revoir l’annonce.</p>{% endif %}
 {% for alerte in alertes %}<p class="note note--alerte">{{ alerte }}</p>{% endfor %}
 <div class="groupe">
-<p class="champ"><label for="id_titre"><span>Titre</span><i>90 caractères au plus</i></label><input id="id_titre" name="titre" maxlength="90" value="{{ titre_annonce }}"></p>
+<p class="champ"><label for="id_titre"><span>Titre</span><i class="js-compte" data-pour="id_titre">90 caractères au plus</i></label><textarea id="id_titre" name="titre" rows="1" maxlength="90" class="js-grandit" data-compte>{{ titre_annonce }}</textarea></p>
 </div>
 <div class="groupe">
-<p class="champ"><label for="id_texte"><span>Texte</span><i>{{ minimum }} caractères au moins</i></label><textarea id="id_texte" name="texte" rows="14" maxlength="4000">{{ texte }}</textarea></p>
+<p class="champ"><label for="id_texte"><span>Texte</span><i class="js-compte" data-pour="id_texte">{{ minimum }} caractères au moins</i></label><textarea id="id_texte" name="texte" rows="14" maxlength="4000" class="js-grandit" data-compte data-minimum="{{ minimum }}">{{ texte }}</textarea></p>
 </div>
 <details class="replie replie--fin"><summary>Ajouté d’office sous le texte</summary>
 <div class="lecture lecture--message">{% for mention in mentions %}<p>{{ mention }}</p>{% endfor %}</div>

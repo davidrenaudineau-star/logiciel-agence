@@ -7,14 +7,17 @@ que rien d'obligatoire ne manque, garde l'accord du vendeur sur ce qu'il a vu, e
 import hashlib
 import io
 import re
+import unicodedata
 import zipfile
 from datetime import datetime, time, timedelta
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
+from PIL import Image, ImageOps
 
 from . import etats, pieces, verrous
 from .models import Annonce, Journal, Mandat, Parution, Photo, Recherche, Reglage, Tache
@@ -32,10 +35,14 @@ GEORISQUES = ("Les informations sur les risques auxquels ce bien est exposé son
               "Géorisques : www.georisques.gouv.fr")
 # Ce qu'un texte d'annonce ne doit pas contenir : un moyen de contact (les sites le refusent), ou un mot qui
 # choisit l'acheteur à sa place.
-CONTACT = re.compile(r"(\d[\s.]?){10}|@|https?://|www\.", re.I)
-MOTS_A_EVITER = ("idéal jeune couple", "idéal pour jeune couple", "idéal retraités", "pour famille française",
-                 "quartier sûr", "sans vis-à-vis garanti", "affaire à saisir", "à saisir", "rare", "coup de cœur",
-                 "urgent")
+CONTACT = re.compile(r"(\d[\s.\-_/]*){10}|@|\(at\)|\barobase\b|https?://|www\.|\b[\w-]+\.(fr|com|net|org|immo|eu)\b", re.I)
+# Ce qui choisit l'acheteur (interdit : c'est une discrimination) ; puis ce qui sonne faux (déconseillé).
+MOTS_INTERDITS = ("étranger", "français de souche", "famille française", "nationalité", "religion", "chrétien",
+                  "musulman", "juif", "sans enfant", "pas d’enfant", "pas d'enfant", "célibataire", "couple marié",
+                  "personnes âgées s’abstenir")
+MOTS_A_EVITER = ("idéal jeune couple", "idéal pour jeune couple", "idéal retraités", "quartier sûr",
+                 "sans vis-à-vis garanti", "affaire à saisir", "à saisir", "rare", "coup de cœur", "urgent")
+PHOTO_COTE = 2400  # pixels : assez pour un site d'annonces, assez léger pour un courriel
 
 
 def _milliers(nombre):
@@ -47,9 +54,15 @@ def mandat_de(maison):
 
 
 def annonce_de(maison, auteur=None, creer=True):
-    """L'annonce du mandat signé. Elle naît au prix du mandat, honoraires à la charge du vendeur."""
+    """L'annonce du mandat signé. Elle naît au prix du mandat, honoraires à la charge du vendeur.
+
+    Si le mandat a cessé alors que l'annonce a paru, elle reste ouverte le temps de l'enlever des sites.
+    """
     mandat = mandat_de(maison)
     if mandat is None:
+        for annonce in Annonce.objects.filter(mandat__maison=maison).order_by("-pk"):
+            if annonce.etat != Annonce.Etat.PREPARATION and annonce.parutions.filter(retiree_le__isnull=True).exists():
+                return annonce
         return None
     annonce = Annonce.objects.filter(mandat=mandat).first()
     if annonce is None and creer:
@@ -59,13 +72,31 @@ def annonce_de(maison, auteur=None, creer=True):
     return annonce
 
 
+def mandat_en_cours(annonce):
+    return annonce.mandat.etat == Mandat.Etat.SIGNE
+
+
+def diffusee(annonce):
+    return annonce.etat in (Annonce.Etat.AVANT_PREMIERE, Annonce.Etat.EN_LIGNE)
+
+
 # Les photos
 
 def _ranger_une_photo(maison, fichier):
+    """Vérifie la photo, puis la refait : redressée, réduite, sans les données de prise de vue (lieu, appareil)."""
     genre, empreinte = pieces._verifier(fichier)
     if genre == "pdf":
         raise ValidationError("Une photo est attendue (JPEG ou PNG), pas un PDF.")
-    return genre, empreinte
+    try:
+        fichier.seek(0)
+        image = ImageOps.exif_transpose(Image.open(fichier))
+        image = image.convert("RGB")
+        image.thumbnail((PHOTO_COTE, PHOTO_COTE))
+        tampon = io.BytesIO()
+        image.save(tampon, "JPEG", quality=86)
+    except Exception:
+        raise ValidationError("Cette photo ne s’ouvre pas : reprenez-la, ou choisissez-en une autre.")
+    return ContentFile(tampon.getvalue()), empreinte
 
 
 @transaction.atomic
@@ -78,15 +109,18 @@ def ajouter_des_photos(maison, auteur, fichiers):
     connues = set(maison.photos.values_list("empreinte", flat=True))
     if len(connues) + len(fichiers) > PHOTOS_MAXIMUM:
         raise ValidationError(f"Pas plus de {PHOTOS_MAXIMUM} photos : gardez les meilleures.")
+    annonce = annonce_de(maison, auteur, creer=False)
+    if annonce is not None:
+        _modifiable(annonce)
     verifiees = [(fichier, *_ranger_une_photo(maison, fichier)) for fichier in fichiers]
     rang = (maison.photos.order_by("-ordre").values_list("ordre", flat=True).first() or 0) + 1
     ajoutees, chemins = [], []
     try:
-        for fichier, genre, empreinte in verifiees:
+        for fichier, propre, empreinte in verifiees:
             if empreinte in connues:
                 continue
             connues.add(empreinte)
-            chemin = default_storage.save(f"photos/{maison.pk}/{uuid4().hex[:12]}.{genre}", fichier)
+            chemin = default_storage.save(f"photos/{maison.pk}/{uuid4().hex[:12]}.jpg", propre)
             chemins.append(chemin)
             ajoutees.append(Photo.objects.create(
                 maison=maison, fichier=chemin, empreinte=empreinte, ordre=rang,
@@ -107,24 +141,48 @@ def retirer_la_photo(maison, auteur, photo_pk):
     photo = maison.photos.filter(pk=photo_pk).first()
     if photo is None:
         raise ValidationError("Cette photo a déjà été retirée.")
+    annonce = annonce_de(maison, auteur, creer=False)
+    if annonce is not None:
+        _modifiable(annonce)
+        if diffusee(annonce) and maison.photos.count() <= PHOTOS_MINIMUM:
+            raise ValidationError(f"L’annonce est diffusée : elle garde au moins {PHOTOS_MINIMUM} photos. "
+                                  "Ajoutez d’abord celle qui la remplace.")
     chemin = photo.fichier
     photo.delete()
     transaction.on_commit(lambda: default_storage.delete(chemin))
     _l_annonce_a_change(maison, auteur, "photo retirée")
 
 
+def _deplacer(maison, auteur, photo_pk, vers):
+    pieces._verrouiller(maison)
+    rangees = list(maison.photos.order_by("ordre", "pk"))
+    place = next((i for i, photo in enumerate(rangees) if photo.pk == photo_pk), None)
+    if place is None:
+        raise ValidationError("Cette photo a été retirée.")
+    annonce = annonce_de(maison, auteur, creer=False)
+    if annonce is not None:
+        _modifiable(annonce)
+    cible = 0 if vers == "premiere" else max(place - 1, 0)
+    if cible == place:
+        return
+    rangees.insert(cible, rangees.pop(place))
+    for rang, photo in enumerate(rangees, start=1):
+        if photo.ordre != rang:
+            photo.ordre = rang
+            photo.save(update_fields=["ordre"])
+    _l_annonce_a_change(maison, auteur, "ordre des photos")
+
+
 @transaction.atomic
 def mettre_en_premier(maison, auteur, photo_pk):
     """La photo principale : celle que l'acheteur voit dans la liste."""
-    pieces._verrouiller(maison)
-    photo = maison.photos.filter(pk=photo_pk).first()
-    if photo is None:
-        raise ValidationError("Cette photo a été retirée.")
-    premier = maison.photos.order_by("ordre", "pk").first()
-    if premier.pk != photo.pk:
-        photo.ordre = premier.ordre - 1
-        photo.save(update_fields=["ordre"])
-        _l_annonce_a_change(maison, auteur, "photo principale changée")
+    _deplacer(maison, auteur, photo_pk, "premiere")
+
+
+@transaction.atomic
+def avancer_la_photo(maison, auteur, photo_pk):
+    """Une place plus tôt : pour ranger les photos dans l'ordre de la visite."""
+    _deplacer(maison, auteur, photo_pk, "avant")
 
 
 def ouvrir_la_photo(maison, numero):
@@ -219,8 +277,9 @@ def proposer_un_texte(maison):
                      + (f", {ETAT_EN_CLAIR[maison.etat_general]}." if maison.etat_general in ETAT_EN_CLAIR else "."))
     elif maison.etat_general in ETAT_EN_CLAIR:
         faits.append(ETAT_EN_CLAIR[maison.etat_general].capitalize() + ".")
-    faits.append("[À écrire avec vos mots : la lumière, les volumes, le jardin, la vue, le quartier, ce qui est à "
-                 "pied. Trois ou quatre phrases suffisent.]")
+    faits.append("[À écrire avec vos mots, en trois ou quatre phrases : la lumière, les volumes, le jardin, la vue ; le "
+                 "chauffage, le stationnement ; ce qui est à refaire, dit simplement ; le quartier et ce qui est à pied, "
+                 "avec des distances vraies.]")
     return " ".join(faits[:2]) + "\n\n" + " ".join(faits[2:-1]) + ("\n\n" if len(faits) > 3 else "") + faits[-1]
 
 
@@ -229,18 +288,38 @@ def titre_propose(maison):
     if maison.nombre_pieces:
         morceaux.append(f"{maison.nombre_pieces} pièces")
     if maison.surface_m2:
-        morceaux.append(f"{maison.surface_m2} m²")
-    return " ".join(morceaux) + (f" à {maison.commune}" if maison.commune else "")
+        morceaux.append(f"de {maison.surface_m2} m²")
+    plus = "avec piscine" if maison.piscine else f"sur {_milliers(maison.terrain_m2)} m² de terrain" if maison.terrain_m2 else ""
+    return " ".join(morceaux + ([plus] if plus else [])) + (f" à {maison.commune}" if maison.commune else "")
 
 
-def alertes_du_texte(titre, texte):
-    """Ce qui ferait refuser l'annonce par un site, ou qui choisit l'acheteur à sa place."""
+def _sans_accent(texte):
+    return "".join(c for c in unicodedata.normalize("NFD", texte.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _rue(maison):
+    """Le nom de la voie, sans le numéro : il ne doit pas se lire dans l'annonce."""
+    mots = [mot for mot in re.split(r"[\s,]+", _sans_accent(maison.adresse or "")) if mot and not mot[0].isdigit()
+            and mot not in ("bis", "ter")]
+    return " ".join(mots) if len(mots) >= 2 else ""
+
+
+def alertes_du_texte(titre, texte, maison=None):
+    """Ce qui ferait refuser l'annonce par un site, ou qui choisit l'acheteur à sa place. Les trois premières bloquent."""
     alertes, tout = [], f"{titre}\n{texte}"
-    if "[" in texte and "]" in texte:
+    bas = tout.lower().replace("'", "’")
+    if "[" in tout or "]" in tout:
         alertes.append("Il reste un passage entre crochets à écrire.")
     if CONTACT.search(tout):
         alertes.append("Retirez le téléphone, l’adresse de courriel ou le lien : les sites d’annonces les refusent.")
-    trouves = [mot for mot in MOTS_A_EVITER if mot in tout.lower()]
+    rue = _rue(maison) if maison is not None else ""
+    if rue and rue in _sans_accent(tout):
+        alertes.append("Retirez l’adresse de la maison : l’annonce ne donne que la commune, le vendeur y tient.")
+    interdits = [mot for mot in MOTS_INTERDITS if mot.replace("'", "’") in bas]
+    if interdits:
+        alertes.append("Retirez « " + " », « ".join(interdits) + " » : une annonce décrit la maison, elle ne choisit "
+                       "pas l’acheteur (c’est interdit).")
+    trouves = [mot for mot in MOTS_A_EVITER if re.search(r"(?<!\w)" + re.escape(mot) + r"(?!\w)", bas)]
     if trouves:
         alertes.append("À éviter : « " + " », « ".join(trouves) + " ». Décrivez la maison, pas l’acheteur ni l’urgence.")
     lettres = [c for c in texte if c.isalpha()]
@@ -267,7 +346,7 @@ def ecrire(maison, auteur, titre, texte):
                               "c’est ce qui donne envie de visiter.")
     if len(texte) > 4000:
         raise ValidationError("Le texte est trop long : 4 000 caractères au plus.")
-    bloquantes = [a for a in alertes_du_texte(titre, texte) if a.startswith(("Il reste", "Retirez"))]
+    bloquantes = [a for a in alertes_du_texte(titre, texte, maison) if a.startswith(("Il reste", "Retirez"))]
     if bloquantes:
         raise ValidationError(bloquantes[0])
     annonce.titre, annonce.texte = titre, texte
@@ -278,17 +357,39 @@ def ecrire(maison, auteur, titre, texte):
 
 # Les mentions que la loi demande, composées à partir du dossier
 
-def mentions(annonce):
+def composition(maison):
+    """Surface, pièces, terrain : en une ligne, pour le vendeur comme pour les sites."""
+    morceaux = []
+    if maison.surface_m2:
+        morceaux.append(f"{maison.surface_m2} m² habitables")
+    if maison.nombre_pieces:
+        morceaux.append(f"{maison.nombre_pieces} pièces" + (
+            f" dont {maison.chambres} chambre{'s' if maison.chambres > 1 else ''}" if maison.chambres else ""))
+    if maison.terrain_m2:
+        morceaux.append(f"terrain de {_milliers(maison.terrain_m2)} m²")
+    return ", ".join(morceaux)
+
+
+def reference(annonce):
+    return f"M{annonce.mandat.numero}" if annonce.mandat.numero else f"A{annonce.pk}"
+
+
+def mentions_du_bien(annonce):
     """Les lignes ajoutées d'office sous le texte. Rien n'est tapé à la main : tout vient du mandat et des pièces."""
-    maison, mandat = annonce.mandat.maison, annonce.mandat
+    maison = annonce.mandat.maison
     lignes = []
     if annonce.prix_affiche:
-        lignes.append(f"Prix : {_milliers(annonce.prix_affiche)} €. Honoraires à la charge du vendeur.")
+        lignes.append(f"Prix : {_milliers(annonce.prix_affiche)} €, frais d’agence compris. Honoraires à la charge du vendeur.")
+    if composition(maison):
+        compo = composition(maison)
+        lignes.append(compo[0].upper() + compo[1:] + ".")
     if maison.copropriete and annonce.copro_lots:
         lignes.append(
-            f"Bien en copropriété : {annonce.copro_lots} lots. Charges annuelles : {_milliers(annonce.copro_charges or 0)} €. "
-            + ("Procédure en cours dans la copropriété." if annonce.copro_procedure else
-               "Pas de procédure en cours dans la copropriété."))
+            f"Bien en copropriété : {annonce.copro_lots} lots. Montant moyen annuel de la quote-part du budget "
+            f"prévisionnel à la charge du vendeur : {_milliers(annonce.copro_charges or 0)} €. "
+            + ("Le syndicat des copropriétaires fait l’objet d’une procédure (plan de sauvegarde, administration "
+               "provisoire ou carence)." if annonce.copro_procedure else
+               "Le syndicat des copropriétaires ne fait l’objet d’aucune procédure."))
     if maison.classe_energie and maison.classe_climat:
         energie = f"Classe énergie {maison.classe_energie}"
         if maison.dpe_consommation:
@@ -306,26 +407,40 @@ def mentions(annonce):
             f"énergies indexés sur l’année {maison.dpe_annee_prix} (abonnements compris).")
     elif maison.depenses_energie:
         lignes.append(f"Dépenses annuelles d’énergie estimées : {maison.depenses_energie}.")
+    if maison.debroussaillement:
+        lignes.append("Ce bien est soumis à une obligation légale de débroussaillement.")
     lignes.append(GEORISQUES + ".")
+    return lignes
+
+
+def mentions(annonce):
+    """Les mentions du bien, puis qui publie l'annonce et comment la retrouver."""
+    lignes = mentions_du_bien(annonce)
     agence = [Reglage.valeur_de(cle, "") for cle in ("agence_nom", "agence_siren", "agence_carte")]
     if agence[0]:
         lignes.append(agence[0] + (f", SIREN {agence[1]}" if agence[1] else "")
                       + (f", {agence[2][0].lower()}{agence[2][1:]}" if agence[2] else "") + ".")
+    lignes.append(f"Référence {reference(annonce)}. Visites sur rendez-vous avec l’agence.")
     return lignes
 
 
+def texte_seul(annonce):
+    """Le champ « description » d'un site : le texte, puis les mentions."""
+    return "\n\n".join(morceau for morceau in (annonce.texte, "\n".join(mentions(annonce))) if morceau)
+
+
 def texte_complet(annonce):
-    """Ce qui se colle sur un site d'annonces : le titre, le texte, puis les mentions."""
-    return "\n\n".join(morceau for morceau in (annonce.titre, annonce.texte, "\n".join(mentions(annonce))) if morceau)
+    """Tout en un bloc : le titre, le texte, puis les mentions."""
+    return "\n\n".join(morceau for morceau in (annonce.titre, texte_seul(annonce)) if morceau)
 
 
 # L'accord du vendeur
 
 def empreinte(annonce):
-    """Ce que le vendeur valide : le titre, le texte, le prix, les photos et leur ordre."""
+    """Ce que le vendeur valide : tout ce qui paraît. Titre, texte, prix, photos et leur ordre, chiffres, mentions."""
     maison = annonce.mandat.maison
     contenu = "\x1f".join([annonce.titre, annonce.texte, str(annonce.prix_affiche or ""),
-                           *maison.photos.values_list("empreinte", flat=True)])
+                           *maison.photos.values_list("empreinte", flat=True), "\x1e", *mentions_du_bien(annonce)])
     return hashlib.sha256(contenu.encode()).hexdigest()
 
 
@@ -336,11 +451,34 @@ def accord_valable(annonce):
 def _modifiable(annonce):
     if annonce.etat == Annonce.Etat.RETIREE:
         raise ValidationError("Cette annonce est retirée : elle ne se modifie plus.")
+    if not mandat_en_cours(annonce):
+        raise ValidationError("Le mandat n’est plus en cours : l’annonce ne se modifie plus, elle se retire.")
+
+
+A_REVOIR = "Annonce modifiée : redemander l’accord du vendeur"
+A_REPORTER = "Annonce validée de nouveau : reporter la nouvelle version sur les sites"
+A_ENLEVER = "Enlever l’annonce des sites où elle est parue"
+A_METTRE_EN_LIGNE = "Mettre l’annonce en ligne"
+
+
+def _tache(annonce, auteur, titre, quand=None):
+    maison = annonce.mandat.maison
+    if not maison.taches.filter(faite_le__isnull=True, titre=titre).exists():
+        Tache.objects.create(titre=titre, maison=maison, responsable=maison.responsable or auteur,
+                             pour_le=quand or timezone.now())
+
+
+def _fermer(annonce, titre, maintenant=None):
+    annonce.mandat.maison.taches.filter(faite_le__isnull=True, titre=titre).update(faite_le=maintenant or timezone.now())
 
 
 def _l_annonce_a_change(maison, auteur, quoi):
-    """Tout changement de ce que le vendeur a vu fait tomber son accord : il revoit l'annonce avant qu'elle parte."""
-    annonce = annonce_de(maison, auteur, creer=False)
+    """Tout changement de ce que le vendeur a vu fait tomber son accord : il revoit l'annonce avant qu'elle parte.
+
+    Si l'annonce est déjà diffusée, les sites gardent la version validée tant qu'il n'a pas redit oui : la tâche
+    entre dans la liste du jour.
+    """
+    annonce = Annonce.objects.filter(mandat__maison=maison).exclude(etat=Annonce.Etat.RETIREE).order_by("-pk").first()
     if annonce is None:
         return
     if annonce.validee_par_le_vendeur_le and annonce.empreinte_validee != empreinte(annonce):
@@ -350,6 +488,13 @@ def _l_annonce_a_change(maison, auteur, quoi):
                                     "envoyee_au_vendeur_le"])
         Journal.objects.create(auteur=auteur, par_ia=False, action="accord du vendeur à redemander",
                                objet=f"Annonce {annonce.pk}", detail=quoi[:200])
+        if annonce.etat != Annonce.Etat.PREPARATION:
+            _tache(annonce, auteur, A_REVOIR)
+
+
+def a_revoir(annonce):
+    """Diffusée, mais plus conforme à ce que le vendeur a validé."""
+    return annonce.etat != Annonce.Etat.PREPARATION and annonce.etat != Annonce.Etat.RETIREE and not accord_valable(annonce)
 
 
 def avant_l_accord(annonce):
@@ -370,27 +515,52 @@ def avant_l_accord(annonce):
     return manques
 
 
+def suite_annoncee(annonce):
+    """Ce qui est dit au vendeur de la suite : trois jours d'avant-première s'il y a des acheteurs inscrits pour
+    cette maison, sinon la mise en ligne directe. Le logiciel tient ensuite ce qui a été dit."""
+    if acheteurs_en_avant_premiere(annonce):
+        return (f"Ensuite : pendant {AVANT_PREMIERE_JOURS} jours ouvrés, je présente l’annonce d’abord aux acheteurs déjà "
+                "inscrits chez nous dont la recherche correspond. Elle est ensuite mise en ligne. Je vous écris à "
+                "chaque étape, avec la date.")
+    return "Ensuite : dès votre accord, je mets l’annonce en ligne et je vous envoie les liens le jour même."
+
+
 def message_d_accord(annonce, agent=None, maintenant=None):
     """Ce que le vendeur reçoit : son annonce telle qu'elle paraîtra, et ce qui se passe ensuite."""
     maison = annonce.mandat.maison
-    if avant_l_accord(annonce) or accord_valable(annonce):
+    if avant_l_accord(annonce) or accord_valable(annonce) or not mandat_en_cours(annonce):
         return ""
     nombre = maison.photos.count()
-    return "\n\n".join([
-        pieces._salut(maison),
-        "Voici l’annonce de votre maison, telle qu’elle paraîtra. Rien n’est diffusé sans votre accord.",
-        f"{annonce.titre}\n{_milliers(annonce.prix_affiche)} € (honoraires à la charge du vendeur, compris dans ce prix)",
+    dites = []
+    if maison.classe_energie and maison.classe_climat:
+        dites.append(f"classe énergie {maison.classe_energie}, classe climat {maison.classe_climat}")
+    if maison.dpe_depense_min and maison.dpe_depense_max:
+        dites.append(f"dépense d’énergie estimée entre {_milliers(maison.dpe_depense_min)} € et "
+                     f"{_milliers(maison.dpe_depense_max)} € par an")
+    if maison.debroussaillement:
+        dites.append("obligation de débroussaillement")
+    dites.append("renvoi au site public des risques (Géorisques)")
+    debut = ("Voici l’annonce de votre maison, telle qu’elle paraîtra. Rien n’est diffusé sans votre accord."
+             if annonce.etat == Annonce.Etat.PREPARATION else
+             "J’ai modifié l’annonce de votre maison. Voici la nouvelle version : les sites gardent l’ancienne tant "
+             "que vous ne m’avez pas donné votre accord.")
+    return "\n\n".join(morceau for morceau in [
+        pieces._salut(maison), debut,
+        f"{annonce.titre}\n{_milliers(annonce.prix_affiche)} € (honoraires à la charge du vendeur, compris dans ce prix)\n"
+        + composition(maison)[0].upper() + composition(maison)[1:] + ".",
         annonce.texte,
-        f"Avec {nombre} photos, que je vous envoie en pièces jointes dans l’ordre où elles paraîtront, et les "
-        "mentions obligatoires (performance énergétique, risques).",
+        f"Avec {nombre} photos, que je vous envoie en pièces jointes dans l’ordre où elles paraîtront.",
+        "Sous le texte figurent les mentions obligatoires, tirées de vos diagnostics : " + pieces._liste(dites) + ".",
+        f"Votre adresse n’apparaît nulle part : l’annonce dit seulement « {maison.commune} »." if maison.commune else "",
         "Si tout vous convient, répondez simplement « d’accord » à ce message. Sinon, dites-moi ce qu’il faut "
-        "changer : un mot, une photo à retirer, un détail à ne pas montrer.",
-        f"Ensuite : pendant {AVANT_PREMIERE_JOURS} jours, l’annonce est montrée d’abord aux acheteurs déjà inscrits "
-        "chez nous, puis elle est mise en ligne. Je vous préviens à chaque étape.",
-        pieces._signature(agent)])
+        "changer : un mot, une photo à retirer, un détail à ne pas montrer. Rien ne part tant que vous n’avez pas "
+        "répondu, et vous pourrez toujours me demander une correction ensuite.",
+        suite_annoncee(annonce) if annonce.etat == Annonce.Etat.PREPARATION else "",
+        pieces._signature(agent)] if morceau)
 
 
 def noter_l_envoi(annonce, auteur, maintenant=None):
+    _modifiable(annonce)
     if avant_l_accord(annonce):
         raise ValidationError("L’annonce n’est pas prête à être montrée au vendeur.")
     annonce.envoyee_au_vendeur_le = maintenant or timezone.now()
@@ -401,17 +571,24 @@ def noter_l_envoi(annonce, auteur, maintenant=None):
 def noter_l_accord(annonce, auteur, comment, maintenant=None):
     """Le vendeur a dit oui, par écrit : on garde quand, comment, et sur quelle version exactement."""
     pieces._verrouiller(annonce.mandat.maison)
+    annonce.refresh_from_db()
+    _modifiable(annonce)
     manques = avant_l_accord(annonce)
     if manques:
         raise ValidationError("Avant l’accord du vendeur, il manque : " + pieces._liste(manques) + ".")
     comment = " ".join(comment.replace("\x00", "").split())[:120]
     if not comment:
         raise ValidationError("Notez comment le vendeur a donné son accord : « par SMS », « par courriel »…")
-    annonce.validee_par_le_vendeur_le, annonce.accord_comment = maintenant or timezone.now(), comment
+    maintenant = maintenant or timezone.now()
+    annonce.validee_par_le_vendeur_le, annonce.accord_comment = maintenant, comment
+    annonce.envoyee_au_vendeur_le = annonce.envoyee_au_vendeur_le or maintenant
     annonce.empreinte_validee = empreinte(annonce)
-    annonce.save(update_fields=["validee_par_le_vendeur_le", "accord_comment", "empreinte_validee"])
+    annonce.save(update_fields=["validee_par_le_vendeur_le", "accord_comment", "empreinte_validee", "envoyee_au_vendeur_le"])
     Journal.objects.create(auteur=auteur, par_ia=False, action="annonce validée par le vendeur",
                            objet=f"Annonce {annonce.pk}", detail=comment)
+    _fermer(annonce, A_REVOIR, maintenant)
+    if annonce.etat != Annonce.Etat.PREPARATION and annonce.parutions.filter(retiree_le__isnull=True).exists():
+        _tache(annonce, auteur, A_REPORTER, maintenant)
 
 
 # Où en est l'annonce
@@ -449,16 +626,34 @@ def points(annonce):
     ]
 
 
-def acheteurs_en_avant_premiere(annonce):
-    """Les acheteurs déjà inscrits dont le budget permet cette maison : ils la voient avant tout le monde."""
-    prix = annonce.prix_affiche or 0
-    actifs = Recherche.objects.exclude(etat__in=(Recherche.Etat.A_ACHETE, Recherche.Etat.DESINSCRIT)).select_related("personne")
-    return [r for r in actifs if r.budget_max is None or r.budget_max >= prix * 0.95]
+def acheteurs_en_avant_premiere(annonce, utilisateur=None):
+    """Les acheteurs déjà inscrits pour qui cette maison est possible : budget connu et suffisant, commune cherchée.
+
+    Sans utilisateur : toute l'agence (pour savoir s'il y a une avant-première à faire). Avec : ceux qu'il suit.
+    """
+    from .parcours import a_lui
+    prix, commune = annonce.prix_affiche or 0, _sans_accent(annonce.mandat.maison.commune or "")
+    actifs = Recherche.objects.exclude(etat__in=(Recherche.Etat.A_ACHETE, Recherche.Etat.DESINSCRIT)).filter(
+        budget_max__gte=prix * 0.95, budget_max__lte=prix * 1.5).select_related("personne")
+    if utilisateur is not None:
+        actifs = a_lui(actifs, utilisateur, "personne__responsable")
+    return [r for r in actifs if not r.communes.strip() or (commune and commune in _sans_accent(r.communes))]
+
+
+def fin_de_l_avant_premiere(annonce):
+    """Le jour annoncé au vendeur pour la mise en ligne."""
+    if not annonce.avant_premiere_le:
+        return None
+    return pieces._jour_ouvre(timezone.localdate(annonce.avant_premiere_le) + timedelta(days=AVANT_PREMIERE_JOURS))
 
 
 def _verrou(annonce, maintenant):
-    if annonce.validee_par_le_vendeur_le and not accord_valable(annonce):
-        raise ValidationError("L’annonce ne peut pas partir : elle a changé depuis l’accord du vendeur, il doit la revoir.")
+    if not mandat_en_cours(annonce):
+        raise ValidationError("L’annonce ne peut pas partir : le mandat n’est plus en cours.")
+    if not accord_valable(annonce):
+        raise ValidationError("L’annonce ne peut pas partir : elle a changé depuis l’accord du vendeur, il doit la revoir."
+                              if annonce.envoyee_au_vendeur_le or annonce.etat != Annonce.Etat.PREPARATION else
+                              "L’annonce ne peut pas partir sans l’accord écrit du vendeur.")
     try:
         verrous.verifier_mise_en_ligne(annonce, maintenant=maintenant)
     except verrous.Verrou as refus:
@@ -473,56 +668,105 @@ def lancer_l_avant_premiere(annonce, auteur, maintenant=None):
     maintenant = maintenant or timezone.now()
     pieces._verrouiller(annonce.mandat.maison)
     annonce.refresh_from_db()
+    if annonce.etat != Annonce.Etat.PREPARATION:
+        raise ValidationError("L’avant-première est déjà lancée.")
     _verrou(annonce, maintenant)
     etats.changer_etat(annonce, Annonce.Etat.AVANT_PREMIERE, auteur)
     annonce.avant_premiere_le = maintenant
     annonce.save(update_fields=["avant_premiere_le"])
-    jour = pieces._jour_ouvre(timezone.localdate(maintenant) + timedelta(days=AVANT_PREMIERE_JOURS))
-    Tache.objects.create(titre="Mettre l’annonce en ligne"[:200], maison=annonce.mandat.maison,
-                         responsable=annonce.mandat.maison.responsable or auteur,
-                         pour_le=timezone.make_aware(datetime.combine(jour, time(9, 0))))
+    _tache(annonce, auteur, A_METTRE_EN_LIGNE,
+           timezone.make_aware(datetime.combine(fin_de_l_avant_premiere(annonce), time(9, 0))))
     return annonce
 
 
 @transaction.atomic
 def mettre_en_ligne(annonce, auteur, maintenant=None):
+    """La mise en ligne tient ce qui a été dit au vendeur : pas avant la fin de l'avant-première, et pas sans
+    avant-première quand des acheteurs inscrits attendent une maison comme celle-ci."""
     maintenant = maintenant or timezone.now()
     pieces._verrouiller(annonce.mandat.maison)
     annonce.refresh_from_db()
+    if annonce.etat == Annonce.Etat.EN_LIGNE:
+        raise ValidationError("L’annonce est déjà en ligne.")
+    if annonce.etat == Annonce.Etat.RETIREE:
+        raise ValidationError("Cette annonce est retirée.")
     _verrou(annonce, maintenant)
+    if annonce.etat == Annonce.Etat.PREPARATION and acheteurs_en_avant_premiere(annonce):
+        raise ValidationError("Des acheteurs inscrits cherchent une maison comme celle-ci : lancez d’abord "
+                              "l’avant-première, c’est ce qui a été dit au vendeur.")
+    fin = fin_de_l_avant_premiere(annonce)
+    if annonce.etat == Annonce.Etat.AVANT_PREMIERE and timezone.localdate(maintenant) < fin:
+        raise ValidationError(f"L’avant-première dure jusqu’au {pieces._jour_long(fin)} : c’est la date donnée au vendeur.")
     etats.changer_etat(annonce, Annonce.Etat.EN_LIGNE, auteur)
     if not annonce.en_ligne_le:
         annonce.en_ligne_le = maintenant
         annonce.save(update_fields=["en_ligne_le"])
-    annonce.mandat.maison.taches.filter(faite_le__isnull=True, titre="Mettre l’annonce en ligne").update(faite_le=maintenant)
+    _fermer(annonce, A_METTRE_EN_LIGNE, maintenant)
     return annonce
+
+
+def _sites(annonce):
+    return [parution.site for parution in annonce.parutions.filter(retiree_le__isnull=True).order_by("pk")]
 
 
 @transaction.atomic
 def suspendre(annonce, auteur, motif):
+    if not diffusee(annonce):
+        raise ValidationError("Cette annonce n’est pas diffusée.")
     etats.changer_etat(annonce, Annonce.Etat.SUSPENDUE, auteur, motif.replace("\x00", "")[:200])
-    Tache.objects.create(titre="Annonce suspendue : la retirer des sites où elle est parue", maison=annonce.mandat.maison,
-                         responsable=annonce.mandat.maison.responsable or auteur, pour_le=timezone.now())
+    _fermer(annonce, A_METTRE_EN_LIGNE)
+    if _sites(annonce):
+        _tache(annonce, auteur, A_ENLEVER)
 
 
 @transaction.atomic
 def retirer(annonce, auteur, motif):
+    """L'annonce s'arrête. Chaque site où elle est parue reste noté tant qu'elle n'en a pas été enlevée."""
+    if annonce.etat == Annonce.Etat.PREPARATION:
+        raise ValidationError("Cette annonce n’a pas été diffusée : il n’y a rien à retirer.")
+    if annonce.etat == Annonce.Etat.RETIREE:
+        raise ValidationError("Cette annonce est déjà retirée.")
     etats.changer_etat(annonce, Annonce.Etat.RETIREE, auteur, motif.replace("\x00", "")[:200])
-    annonce.parutions.filter(retiree_le__isnull=True).update(retiree_le=timezone.localdate())
+    for titre in (A_METTRE_EN_LIGNE, A_REVOIR, A_REPORTER):
+        _fermer(annonce, titre)
+    if _sites(annonce):
+        _tache(annonce, auteur, A_ENLEVER)
+
+
+def quand_le_mandat_cesse(mandat, auteur):
+    """Rétractation, fin sans vente, vente : plus de mandat, plus d'annonce. Ce qui a paru est à enlever des sites."""
+    annonce = Annonce.objects.filter(mandat=mandat).first()
+    if annonce is None or annonce.etat == Annonce.Etat.RETIREE:
+        return
+    etats.changer_etat(annonce, Annonce.Etat.RETIREE, auteur, f"Mandat : {mandat.get_etat_display().lower()}"[:200])
+    for titre in (A_METTRE_EN_LIGNE, A_REVOIR, A_REPORTER):
+        _fermer(annonce, titre)
+    if _sites(annonce):
+        _tache(annonce, auteur, A_ENLEVER)
 
 
 @transaction.atomic
+def _lien_propre(lien):
+    lien = lien.replace("\x00", "").strip()
+    if not lien:
+        return ""
+    if not re.fullmatch(r"https://[a-z0-9][a-z0-9.\-]*\.[a-z]{2,}(/[^\s]*)?", lien, re.I) or len(lien) > 200:
+        raise ValidationError("Le lien doit commencer par https:// (copiez-le depuis la page de l’annonce).")
+    return lien
+
+
 def noter_une_parution(annonce, auteur, site, lien="", maintenant=None):
     """Mise en ligne à la main : on note où l'annonce est parue, quand, à quel prix, avec son lien."""
     if annonce.etat != Annonce.Etat.EN_LIGNE:
         raise ValidationError("Notez une parution une fois l’annonce en ligne.")
+    if not accord_valable(annonce):
+        raise ValidationError("L’annonce a changé depuis l’accord du vendeur : il la revoit avant toute nouvelle parution.")
     site = " ".join(site.replace("\x00", "").split())[:60]
-    lien = lien.replace("\x00", "").strip()
+    lien = _lien_propre(lien)
     if not site:
         raise ValidationError("Sur quel site l’annonce est-elle parue ?")
-    if lien and not (lien.startswith("https://") and len(lien) <= 200 and " " not in lien):
-        raise ValidationError("Le lien doit commencer par https:// (copiez-le depuis la page de l’annonce).")
-    if annonce.parutions.filter(site__iexact=site, retiree_le__isnull=True).exists():
+    cle = lambda nom: re.sub(r"[\W_]+", "", _sans_accent(nom))
+    if any(cle(nom) == cle(site) for nom in _sites(annonce)):
         raise ValidationError("Cette parution est déjà notée.")
     return Parution.objects.create(annonce=annonce, site=site, lien=lien, parue_le=timezone.localdate(maintenant),
                                    prix_affiche=annonce.prix_affiche)
@@ -534,23 +778,32 @@ def retirer_une_parution(annonce, parution_pk, maintenant=None):
         raise ValidationError("Cette parution est déjà retirée.")
     trouvee.retiree_le = timezone.localdate(maintenant)
     trouvee.save(update_fields=["retiree_le"])
+    if not _sites(annonce):
+        _fermer(annonce, A_ENLEVER)
 
 
 def message_en_ligne(annonce, agent=None):
-    """Le vendeur apprend que son annonce est partie, où, et ce qu'il va recevoir ensuite."""
-    if annonce.etat not in (Annonce.Etat.AVANT_PREMIERE, Annonce.Etat.EN_LIGNE):
+    """Le vendeur apprend où en est son annonce : la date de l'avant-première, puis les liens une fois en ligne.
+
+    Rien n'est proposé tant que ce serait faux : accord tombé, ou aucune parution encore notée.
+    """
+    if not diffusee(annonce) or not accord_valable(annonce):
         return ""
     maison = annonce.mandat.maison
     if annonce.etat == Annonce.Etat.AVANT_PREMIERE:
-        nombre = len(acheteurs_en_avant_premiere(annonce))
-        corps = ("Votre annonce est prête. Pendant trois jours, je la présente d’abord aux acheteurs déjà inscrits chez "
-                 "nous" + (f" ({nombre} correspond{'ent' if nombre > 1 else ''} à votre maison)" if nombre else "")
-                 + ". Elle sera ensuite mise en ligne, et je vous envoie les liens ce jour-là.")
+        fin = pieces._jour_long(fin_de_l_avant_premiere(annonce))
+        corps = (f"Votre annonce est prête. Jusqu’au {fin}, je la présente d’abord aux acheteurs déjà inscrits chez nous "
+                 "dont la recherche correspond : elle n’est encore visible sur aucun site. Elle sera mise en ligne le "
+                 f"{fin}, et je vous envoie les liens ce jour-là.")
     else:
-        liens = [f"• {p.site}" + (f" : {p.lien}" if p.lien else "") for p in annonce.parutions.filter(retiree_le__isnull=True)]
-        corps = "Votre annonce est en ligne." + ("\n" + "\n".join(liens) if liens else "")
-        corps += ("\n\nChaque demande de visite passe par moi : je vérifie le projet et le financement de l’acheteur "
-                  "avant de vous proposer un créneau. Vous recevrez un compte rendu chaque semaine.")
+        parutions = list(annonce.parutions.filter(retiree_le__isnull=True).order_by("pk"))
+        if not parutions:
+            return ""
+        liens = [f"• {p.site}" + (f" : {p.lien}" if p.lien else " (je vous envoie le lien dès qu’il est disponible)")
+                 for p in parutions]
+        corps = "Votre annonce est en ligne.\n" + "\n".join(liens)
+        corps += ("\n\nRegardez-la : si un mot ou une photo vous gêne, répondez à ce message et je corrige. "
+                  "Chaque demande de visite passe par moi, et vous recevrez un compte rendu chaque semaine.")
     return "\n\n".join([pieces._salut(maison), corps, pieces._signature(agent)])
 
 

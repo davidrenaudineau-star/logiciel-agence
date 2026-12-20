@@ -10,15 +10,17 @@
 <p class="guide guide--petit">{% if manque %}Encore {{ manque }} photo{{ manque|pluralize }} au moins. {% endif %}La première est celle que l’acheteur voit dans la liste : choisissez la plus belle vue d’ensemble.</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
-{% if accord %}<p class="note note--alerte">Le vendeur a validé ces photos. Si vous en ajoutez ou en retirez, il devra revoir l’annonce.</p>{% endif %}
+{% if accord %}<p class="note note--alerte note--bloc">Le vendeur a validé ces photos. Si vous en ajoutez ou en retirez, il devra revoir l’annonce.</p>{% endif %}
 {% if photos %}<ul class="photos">{% for photo in photos %}
-<li class="photos__une{% if forloop.first %} photos__une--premiere{% endif %}"><img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }}" loading="lazy">
-{% if forloop.first %}<span class="pastille pastille--etat photos__marque">Photo principale</span>{% endif %}
-<form method="post" class="photos__gestes">{% csrf_token %}<input type="hidden" name="photo" value="{{ photo.pk }}">
-{% if not forloop.first %}<button type="submit" name="action" value="premiere">Mettre en premier</button>{% endif %}
-<button type="submit" name="action" value="retirer" aria-label="Retirer la photo {{ forloop.counter }}">Retirer</button></form></li>{% endfor %}</ul>{% endif %}
+<li class="photos__une{% if forloop.first %} photos__une--premiere{% endif %}"><a href="{% url 'annonce_photo' maison.pk forloop.counter %}" aria-label="Ouvrir la photo {{ forloop.counter }} en grand"><img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }}" loading="lazy"></a>
+{% if forloop.first %}<span class="pastille pastille--etat photos__marque">Photo principale</span>{% else %}<span class="photos__rang">{{ forloop.counter }}</span>{% endif %}
+<details class="photos__retrait"><summary aria-label="Retirer la photo {{ forloop.counter }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="photo" value="{{ photo.pk }}"><span>Retirer cette photo ?</span><button type="submit" name="action" value="retirer">Oui, la retirer</button></form></details>
+{% if not forloop.first %}<form method="post" class="photos__gestes">{% csrf_token %}<input type="hidden" name="photo" value="{{ photo.pk }}">
+<button type="submit" name="action" value="premiere">En premier</button>{% if forloop.counter > 2 %}<button type="submit" name="action" value="avancer" aria-label="Avancer la photo {{ forloop.counter }} d’une place">Avancer</button>{% endif %}</form>{% endif %}</li>{% endfor %}</ul>
+<p class="note note--sous-photos">Touchez une photo pour l’ouvrir en grand, puis l’enregistrer ou la partager.</p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="saisie saisie--piece" novalidate>{% csrf_token %}
-<div class="depot"><label for="id_fichier"><b>{% if photos %}Ajouter des photos{% else %}Les photos{% endif %}</b><span>{{ conseillees }} à 20 photos, en largeur, prises de jour, pièces rangées. JPEG ou PNG, 15 Mo au plus chacune.</span></label>
+<div class="depot"><label for="id_fichier"><b>{% if photos %}Ajouter des photos{% else %}Les photos{% endif %}</b><span>{{ conseillees }} à 20 photos, en largeur, prises de jour, pièces rangées. JPEG ou PNG. Elles sont allégées et leur lieu de prise de vue est effacé.</span></label>
 <input id="id_fichier" name="fichier" type="file" multiple accept="image/jpeg,image/png">
 <label for="id_fichier" class="depot__bouton" hidden>Choisir les photos</label><p class="depot__noms" hidden aria-live="polite"></p></div>
 <div class="actions actions--collees"><button type="submit" name="action" value="ajouter" class="bouton bouton--plein">Ajouter à l’annonce</button></div>

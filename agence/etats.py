@@ -66,6 +66,9 @@ def changer_etat(fiche, nouvel_etat, auteur, motif=""):
         objet=f"{type(fiche).__name__} {fiche.pk}",
         detail=f"{ancien} → {nouvel_etat}. {motif}".strip(),
     )
+    if isinstance(fiche, Mandat) and ancien == M.SIGNE and nouvel_etat != M.SIGNE:
+        from . import annonces  # ici pour éviter un import en rond
+        annonces.quand_le_mandat_cesse(fiche, auteur)
     return fiche
 
 

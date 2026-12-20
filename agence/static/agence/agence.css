@@ -573,26 +573,25 @@ a.bouton{text-decoration:none}
 /* Annonce */
 .chiffres__mot{font:500 22px/28px var(--titre)}
 .photos{list-style:none;margin:0 0 20px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.photos__une{position:relative;background:var(--carte);border:1px solid var(--filet);border-radius:14px;overflow:hidden}
+.photos__une{position:relative;display:flex;flex-direction:column;background:var(--carte);border:1px solid var(--filet);border-radius:14px;overflow:hidden}
 .photos__une--premiere{grid-column:1 / -1}
 .photos__une img{display:block;width:100%;aspect-ratio:4 / 3;object-fit:cover;background:var(--filet)}
 .photos__une--premiere img{aspect-ratio:16 / 10}
 .photos__marque{position:absolute;top:10px;left:10px}
-.photos__gestes{display:flex;border-top:1px solid var(--filet)}
-.photos__gestes button{flex:1;min-height:44px;padding:0 6px;border:0;background:none;font:500 13px/16px var(--texte);color:var(--action);cursor:pointer}
+.photos__gestes{display:flex;margin-top:auto;border-top:1px solid var(--filet)}
+.photos__gestes button{flex:1;min-height:44px;padding:0 4px;white-space:nowrap;border:0;background:none;font:500 13px/16px var(--texte);color:var(--action);cursor:pointer}
 .photos__gestes button + button{border-left:1px solid var(--filet)}
-.photos__gestes button[value="retirer"]{color:var(--second)}
 .feuilles__seul{display:flex;flex:1;min-width:0;padding:12px 0}
 .feuilles__seul span{display:grid}
 .vitrine{margin-top:6px}
-.vitrine__photos{display:flex;gap:8px;margin:0 0 8px;border-radius:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.vitrine__photos{display:flex;gap:8px;margin:0 0 8px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 .vitrine__photos::-webkit-scrollbar{display:none}
-.vitrine__photos img{flex:none;width:86%;aspect-ratio:4 / 3;object-fit:cover;border-radius:16px;scroll-snap-align:center;background:var(--filet)}
+.vitrine__photos img{flex:none;width:88%;aspect-ratio:4 / 3;object-fit:cover;border-radius:16px;scroll-snap-align:start;background:var(--filet)}
 .vitrine__photos img:only-child{width:100%}
 .vitrine__compte{margin:0 0 18px;font-size:13px;line-height:18px;color:var(--second)}
 .vitrine__vide{display:grid;place-items:center;aspect-ratio:4 / 3;margin-bottom:18px;border:1px dashed var(--champ);border-radius:16px;color:var(--second);font-size:15px}
-.vitrine h1{margin-bottom:6px}
-.vitrine__prix{margin:0 0 18px;font:500 28px/34px var(--titre);color:var(--encre)}
+.vitrine h1{margin-bottom:6px;text-wrap:balance}
+.vitrine__prix{margin:0 0 2px;font:500 28px/34px var(--titre);color:var(--encre)}
 .vitrine__texte{margin:20px 0}
 .vitrine__texte p{margin:0 0 12px;font-size:16px;line-height:25px}
 .vitrine__dpe{display:grid;gap:12px;margin:0 0 20px;padding:14px;background:var(--carte);border:1px solid var(--filet);border-radius:16px}
@@ -600,10 +599,61 @@ a.bouton{text-decoration:none}
 .echelle{list-style:none;display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:0;padding:0}
 .echelle li{display:grid;place-items:center;height:30px;border-radius:8px;background:#F1EEE7;color:var(--second);font:600 13px/1 var(--texte)}
 .echelle .echelle__la{height:38px;margin-top:-4px;background:var(--encre);color:#fff;font-size:16px}
-.vitrine__mentions{padding-top:14px;border-top:1px solid var(--filet)}
+/* Les couleurs officielles des étiquettes, sur la seule classe du bien : l'acheteur lit « bon » ou « mauvais » d'un coup d'œil. */
+.echelle .echelle__la.echelle__a{background:#00A06D}.echelle .echelle__la.echelle__b{background:#52B153}
+.echelle .echelle__la.echelle__c{background:#A5CC74;color:var(--encre)}.echelle .echelle__la.echelle__d{background:#F4E70F;color:var(--encre)}
+.echelle .echelle__la.echelle__e{background:#F0B50F;color:var(--encre)}.echelle .echelle__la.echelle__f{background:#EB8235;color:var(--encre)}
+.echelle .echelle__la.echelle__g{background:#D7221F}
+.echelle--climat .echelle__la.echelle__a{background:#A4DBF8;color:var(--encre)}.echelle--climat .echelle__la.echelle__b{background:#8CB4D3;color:var(--encre)}
+.echelle--climat .echelle__la.echelle__c{background:#7792B1;color:#fff}.echelle--climat .echelle__la.echelle__d{background:#606F8F;color:#fff}
+.echelle--climat .echelle__la.echelle__e{background:#4D5271;color:#fff}.echelle--climat .echelle__la.echelle__f{background:#393551;color:#fff}
+.echelle--climat .echelle__la.echelle__g{background:#281B35;color:#fff}
+.vitrine__mentions{padding:14px 0 calc(28px + env(safe-area-inset-bottom));border-top:1px solid var(--filet)}
 .vitrine__mentions p{margin:0 0 6px;font-size:13px;line-height:19px;color:var(--second)}
 .note--avant-section{margin-bottom:28px}
 .feuilles__seul b{font:600 16px/22px var(--texte)}
 .feuilles__seul i{font:400 13px/18px var(--texte);font-style:normal;color:var(--second)}
 button.bouton--lien{width:100%}
 .sans-barre .page > .note--alerte:last-child{padding-bottom:12px}
+
+/* Annonce, après la première relecture */
+.bouton--texte{background:none;color:var(--action);min-height:44px}
+.apres-tete{margin-top:20px}
+.note--bloc{margin:0 0 16px}
+.note--centre{margin:0 0 10px;text-align:center}
+.depart{margin-top:24px}
+.gestes-liste{display:grid;padding:0 14px;background:var(--carte);border:1px solid var(--filet);border-radius:16px}
+.gestes-liste > *{display:flex;align-items:center;min-height:52px;padding:0;border:0;background:none;font:600 16px/22px var(--texte);color:var(--action);text-align:left;text-decoration:none;cursor:pointer}
+.gestes-liste > * + *{border-top:1px solid var(--filet)}
+.feuilles--sobres a b{color:var(--encre)}
+.feuilles--sobres a i,.feuilles--sobres .feuilles__seul i{white-space:normal;overflow:visible}
+.feuilles__retirer--fort{color:var(--action);font-weight:600}
+.photos__une > a{display:block;aspect-ratio:4 / 3;background:var(--filet)}
+.photos__une--premiere > a{aspect-ratio:16 / 10}
+.photos__une > a img{height:100%;aspect-ratio:auto}
+.photos__rang{position:absolute;top:8px;left:8px;display:grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:rgba(255,255,255,.92);font:600 13px/1 var(--texte);color:var(--encre)}
+.photos__retrait{position:absolute;top:0;right:0}
+.photos__retrait summary{display:grid;place-items:center;width:44px;height:44px;list-style:none;cursor:pointer}
+.photos__retrait summary::-webkit-details-marker{display:none}
+.photos__retrait summary .icone{width:28px;height:28px;padding:6px;border-radius:14px;background:rgba(255,255,255,.92);color:var(--encre)}
+.photos__retrait[open]{left:0;bottom:0;display:grid;align-content:center;justify-items:center;background:rgba(250,248,244,.94)}
+.photos__retrait[open] summary{position:absolute;top:0;right:0}
+.photos__retrait form{display:grid;gap:8px;justify-items:center;padding:0 10px;text-align:center;font:500 14px/19px var(--texte);color:var(--encre)}
+.photos__retrait form button{min-height:40px;padding:0 14px;border:0;border-radius:20px;background:var(--retard-fond);font:600 14px/1 var(--texte);color:var(--retard);cursor:pointer}
+.note--alerte + .photos{margin-top:0}
+.note--sous-photos{margin:-10px 0 20px}
+.valide{display:flex;align-items:center;gap:12px;padding:12px;background:var(--carte);border:1px solid var(--filet);border-radius:16px;color:inherit;text-decoration:none}
+.valide img{flex:none;width:76px;height:76px;border-radius:12px;object-fit:cover;background:var(--filet)}
+.valide > span{display:grid;gap:2px;min-width:0}
+.valide b{font:600 16px/21px var(--texte)}
+.valide span span{font-size:14px;line-height:19px;color:var(--second)}
+.vitrine__repere{margin:14px 0 10px}
+.vitrine__frais{margin:0 0 18px;font-size:15px;line-height:21px;color:var(--second)}
+.vitrine__suite{display:grid;gap:2px;margin:0 0 20px;padding:14px;background:var(--action-fond);border-radius:16px}
+.vitrine__suite b{font:600 16px/22px var(--texte)}
+.vitrine__suite span{font-size:14px;line-height:19px;color:var(--second)}
+.champ textarea.js-grandit{field-sizing:content;overflow:hidden}
+.champ #id_titre{min-height:52px}
+.champ #id_texte{min-height:220px}
+.js-compte--court{color:var(--retard)}
+@media (max-width:359px){.photos__gestes button{font-size:12px}}

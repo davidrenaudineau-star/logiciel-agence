@@ -1721,8 +1721,13 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         self.chiffres = reverse("annonce_chiffres", args=[self.maison.pk])
         self.accord = reverse("annonce_accord", args=[self.maison.pk])
 
-    def _photo(self, rang):
-        return self._fichier(self.JPEG + str(rang).encode(), f"photo-{rang}.jpg")
+    def _photo(self, rang, cote=(64, 48)):
+        """Une vraie image, différente à chaque rang : les photos sont rouvertes et refaites à l'ajout."""
+        import io
+        from PIL import Image
+        tampon = io.BytesIO()
+        Image.new("RGB", cote, (20 + 9 * rang, 90, 160)).save(tampon, "JPEG")
+        return self._fichier(tampon.getvalue(), f"photo-{rang}.jpg")
 
     def _pret(self, photos=5):
         """Mandat signé depuis vingt jours, diagnostics de l'annonce reçus, photos, chiffres et texte."""
@@ -1744,6 +1749,18 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
                                          "etat": "bon", "debroussaillement": "non"})
         self.client.post(self.texte, {"titre": "Maison familiale avec jardin à Éguilles", "texte": self.TEXTE})
         return annonces.annonce_de(self.maison)
+
+    def _acheteur(self, budget=950000, communes="Éguilles, Ventabren", responsable=None, nom="Jourdan"):
+        from agence.models import Personne, Recherche
+        personne = Personne.objects.create(nom=nom, prenom="Marc", responsable=responsable or self.titulaire)
+        return Recherche.objects.create(personne=personne, budget_max=budget, communes=communes)
+
+    def _plus_tard(self, jours=7):
+        """L'avant-première est finie : on avance sa date de départ, comme si les jours avaient passé."""
+        from agence.models import Annonce
+        fiche = Annonce.objects.get(mandat__maison=self.maison)
+        fiche.avant_premiere_le -= timedelta(days=jours)
+        fiche.save(update_fields=["avant_premiere_le"])
 
     def test_l_annonce_attend_le_mandat_signe(self):
         self.assertContains(self.client.get(self.annonce), "une fois le mandat signé")
@@ -1771,15 +1788,19 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         self.assertEqual(self.client.get(reverse("annonce_photo", args=[self.maison.pk, 9])).status_code, 404)
         # Les mentions obligatoires viennent du dossier, pas de la saisie.
         mentions = "\n".join(annonces.mentions(fiche))
-        for attendu in ("Prix : 895\u202f000 €. Honoraires à la charge du vendeur.", "Classe énergie C (148 kWh/m²/an)",
+        for attendu in ("Prix : 895\u202f000 €, frais d’agence compris. Honoraires à la charge du vendeur.",
+                        "165 m² habitables, 6 pièces dont 4 chambres, terrain de 1\u202f800 m².", "Référence M",
+                        "Classe énergie C (148 kWh/m²/an)",
                         "classe climat B (9 kg CO₂/m²/an)", "entre 1\u202f850 € et 2\u202f550 € par an",
                         "indexés sur l’année 2023", "georisques.gouv.fr"):
             self.assertIn(attendu, mentions)
         self.assertNotIn("consommation énergétique excessive", mentions)
         # Rien ne part sans l'accord du vendeur.
         page = self.client.get(self.annonce)
-        self.assertContains(page, "il reste : accord du vendeur")
+        self.assertContains(page, "il ne manque que l’accord du vendeur")
+        self.assertContains(page, "Demander l’accord du vendeur")
         self.assertNotContains(page, "Lancer l’avant-première")
+        self._acheteur()
         self.assertContains(self.client.post(self.annonce, {"action": "avant_premiere"}), "ne peut pas partir")
         self.assertContains(self.client.post(self.accord, {"action": "accord", "comment": ""}), "Notez comment")
         self.client.post(self.accord, {"action": "envoyee"})
@@ -1794,7 +1815,13 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         tache = Tache.objects.get(maison=self.maison, titre="Mettre l’annonce en ligne")
         self.assertGreaterEqual((tache.pour_le.date() - timezone.localdate()).days, 3)
         self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": "Site"}), "une fois l’annonce en ligne")
+        # La date donnée au vendeur est tenue : pas de mise en ligne avant, ni de bouton pour la faire.
+        self.assertNotContains(self.client.get(self.annonce), 'value="en_ligne"')
+        self.assertContains(self.client.post(self.annonce, {"action": "en_ligne"}), "L’avant-première dure jusqu’au")
+        self.assertContains(self.client.post(self.annonce, {"action": "avant_premiere"}), "déjà lancée")
+        self._plus_tard()
         self.client.post(self.annonce, {"action": "en_ligne"})
+        self.assertContains(self.client.post(self.annonce, {"action": "en_ligne"}), "déjà en ligne")
         fiche.refresh_from_db()
         tache.refresh_from_db()
         self.assertEqual((fiche.etat, tache.faite_le is not None), (Annonce.Etat.EN_LIGNE, True))
@@ -1805,21 +1832,32 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": "site de l’agence"}), "déjà notée")
         page = self.client.get(self.annonce)
         self.assertContains(page, "Où elle est parue")
-        self.assertContains(page, "Copier le texte")
+        self.assertContains(page, "Copier le titre")
+        self.assertContains(page, "Copier le texte et les mentions")
         # Les photos en un fichier, dans l'ordre.
         import io
         import zipfile
         archive = zipfile.ZipFile(io.BytesIO(self.client.get(reverse("annonce_photos_zip", args=[self.maison.pk])).content))
         self.assertEqual(archive.namelist(), ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg"])
-        # Suspendre demande un motif et crée la tâche de retrait ; retirer ferme les parutions.
+        # Suspendre demande un motif et crée la tâche de retrait des sites.
         self.assertContains(self.client.post(self.annonce, {"action": "suspendre", "motif": ""}), "motif")
         self.client.post(self.annonce, {"action": "suspendre", "motif": "Offre acceptée"})
-        self.assertTrue(Tache.objects.filter(maison=self.maison, titre__startswith="Annonce suspendue").exists())
+        a_enlever = Tache.objects.filter(maison=self.maison, titre=annonces.A_ENLEVER, faite_le__isnull=True)
+        self.assertEqual(a_enlever.count(), 1)
         self.client.post(self.annonce, {"action": "en_ligne"})
+        # Retirer : l'annonce s'arrête, mais chaque site reste noté tant qu'elle n'en a pas été enlevée.
         self.client.post(self.annonce, {"action": "retirer", "motif": "Vendue"})
         fiche.refresh_from_db()
-        self.assertEqual((fiche.etat, fiche.parutions.filter(retiree_le__isnull=True).count()), (Annonce.Etat.RETIREE, 0))
+        self.assertEqual((fiche.etat, fiche.parutions.filter(retiree_le__isnull=True).count()), (Annonce.Etat.RETIREE, 1))
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "encore sur 1 site")
+        self.assertContains(page, "C’est enlevé")
+        self.assertEqual(a_enlever.count(), 1)
+        self.client.post(self.annonce, {"action": "retirer_parution", "parution": fiche.parutions.get().pk})
+        self.assertEqual(a_enlever.count(), 0)
+        self.assertContains(self.client.get(self.annonce), "plus sur aucun site")
         self.assertContains(self.client.post(self.texte, {"titre": "Autre", "texte": self.TEXTE}), "ne se modifie plus")
+        self.assertContains(self.client.post(self.annonce, {"action": "retirer", "motif": "Encore"}), "déjà retirée")
         self.assertEqual(self.client.post(self.annonce, {"action": "inconnue"}).status_code, 200)
 
     def test_ce_que_le_vendeur_valide_est_ce_qui_part(self):
@@ -1831,8 +1869,18 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         # Il voit son annonce entière, le prix, et ce qui se passe ensuite ; rien n'est diffusé sans lui.
         for attendu in ("Bonjour Madame Durand,", "Rien n’est diffusé sans votre accord", "Maison familiale avec jardin à Éguilles",
                         "895\u202f000 €", "honoraires à la charge du vendeur", self.TEXTE, "5 photos",
-                        "répondez simplement « d’accord »", "une photo à retirer", "pendant 3 jours", "Je vous préviens à chaque étape"):
+                        "répondez simplement « d’accord »", "une photo à retirer",
+                        # tout ce qui paraît lui est montré, et son adresse ne paraît pas
+                        "165 m² habitables, 6 pièces dont 4 chambres, terrain de 1\u202f800 m².",
+                        "classe énergie C, classe climat B", "entre 1\u202f850 € et 2\u202f550 € par an",
+                        "Votre adresse n’apparaît nulle part : l’annonce dit seulement « Éguilles ».",
+                        # aucun acheteur inscrit : pas de promesse d'avant-première
+                        "dès votre accord, je mets l’annonce en ligne"):
             self.assertIn(attendu, message)
+        self.assertNotIn("jours ouvrés", message)
+        self._acheteur()
+        self.assertIn("pendant 3 jours ouvrés, je présente l’annonce d’abord aux acheteurs déjà inscrits",
+                      annonces.message_d_accord(fiche, self.titulaire))
         for jargon in ("DPE", "ERP", "mandat", "avenant", "verrou"):
             self.assertNotIn(jargon, message)
         self.client.post(self.accord, {"action": "accord", "comment": "par courriel"})
@@ -1862,12 +1910,21 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         # En avant-première puis en ligne, il est prévenu ; les liens lui sont donnés.
         self.client.post(self.annonce, {"action": "avant_premiere"})
         fiche.refresh_from_db()
-        self.assertIn("je la présente d’abord aux acheteurs déjà inscrits", annonces.message_en_ligne(fiche))
+        fin = pieces._jour_long(annonces.fin_de_l_avant_premiere(fiche))
+        prete = annonces.message_en_ligne(fiche)
+        for attendu in (f"Jusqu’au {fin}, je la présente d’abord aux acheteurs déjà inscrits", "visible sur aucun site",
+                        f"mise en ligne le {fin}"):
+            self.assertIn(attendu, prete)
+        self.assertNotIn("correspond à votre maison", prete)  # pas de chiffre qui déçoit
+        self._plus_tard()
         self.client.post(self.annonce, {"action": "en_ligne"})
-        self.client.post(self.annonce, {"action": "parution", "site": "Site de l’agence", "lien": "https://exemple.fr/a/1"})
         fiche.refresh_from_db()
+        self.assertEqual(annonces.message_en_ligne(fiche), "")  # rien à annoncer tant qu'aucun site n'est noté
+        self.client.post(self.annonce, {"action": "parution", "site": "Site de l’agence", "lien": "https://exemple.fr/a/1"})
+        self.client.post(self.annonce, {"action": "parution", "site": "Portail"})
         en_ligne = annonces.message_en_ligne(fiche, self.titulaire)
         for attendu in ("Votre annonce est en ligne.", "• Site de l’agence : https://exemple.fr/a/1",
+                        "• Portail (je vous envoie le lien dès qu’il est disponible)", "répondez à ce message et je corrige",
                         "Chaque demande de visite passe par moi", "compte rendu chaque semaine"):
             self.assertIn(attendu, en_ligne)
         # Une personne protégée ne reçoit rien en direct : l'écran nomme son représentant.
@@ -1886,6 +1943,14 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         self.assertContains(self.client.post(self.texte, {"titre": "", "texte": self.TEXTE}), "Donnez un titre")
         self.assertContains(self.client.post(self.texte, {"titre": "x" * 91, "texte": self.TEXTE}), "trop long")
         self.assertIn("À éviter", annonces.alertes_du_texte("Maison", self.TEXTE + " Idéal jeune couple, à saisir !")[0])
+        self.assertEqual(annonces.alertes_du_texte("Maison", self.TEXTE + " On y vient rarement à pied."), [])
+        # Un contact déguisé, un crochet seul, un mot qui choisit l'acheteur, l'adresse du vendeur : refusés.
+        for ajout, refus in ((" Tél 06-12-34-56-78.", "Retirez le téléphone"), (" agence(at)exemple.fr", "Retirez le téléphone"),
+                             (" Voir exemple.fr/maison", "Retirez le téléphone"), (" [à compléter", "entre crochets"),
+                             (" Pas d'étrangers.", "ne choisit pas l’acheteur"),
+                             (" Au 12 Chemin des Oliviers.", "Retirez l’adresse de la maison")):
+            self.assertContains(self.client.post(self.texte, {"titre": "Maison", "texte": self.TEXTE + ajout}), refus,
+                                msg_prefix=ajout)
         # Les chiffres : nombres entiers, cohérents ; le débroussaillement doit avoir une réponse.
         refus = self.client.post(self.chiffres, {"surface": "cent", "pieces": "6", "etat": "bon"})
         self.assertContains(refus, "Surface habitable : écrivez un nombre entier.")
@@ -1910,8 +1975,103 @@ class AnnonceDeLaMaison(PiecesEtDiagnostics):
         self.assertContains(self.client.post(self.chiffres, donnees), "Nombre de lots")
         self.client.post(self.chiffres, dict(donnees, lots="12", charges="1 400", procedure="non"))
         fiche.refresh_from_db()
-        self.assertIn("Bien en copropriété : 12 lots. Charges annuelles : 1\u202f400 €. Pas de procédure en cours dans la "
-                      "copropriété.", annonces.mentions(fiche))
+        self.assertIn("Bien en copropriété : 12 lots. Montant moyen annuel de la quote-part du budget prévisionnel à la "
+                      "charge du vendeur : 1\u202f400 €. Le syndicat des copropriétaires ne fait l’objet d’aucune procédure.",
+                      annonces.mentions(fiche))
+        self.assertIn("Ce bien est soumis à une obligation légale de débroussaillement.", annonces.mentions(fiche))
+
+    def test_ce_que_la_premiere_relecture_de_l_annonce_a_trouve(self):
+        from agence import annonces, pieces
+        from agence.etats import changer_etat
+        from agence.models import Annonce, Mandat, Photo, Tache
+        fiche = self._pret(photos=6)
+        # L'ordre des photos : en premier, avancer, autant de fois qu'on veut (une erreur de base au second appui).
+        ordre = lambda: list(Photo.objects.filter(maison=self.maison).values_list("pk", flat=True))
+        depart = ordre()
+        for _ in range(3):
+            self.assertEqual(self.client.post(self.photos, {"action": "premiere", "photo": ordre()[-1]}).status_code, 302)
+        self.assertEqual(ordre(), depart[3:] + depart[:3])
+        self.client.post(self.photos, {"action": "avancer", "photo": ordre()[2]})
+        self.assertEqual(ordre()[:3], [depart[3], depart[5], depart[4]])
+        # La photo est refaite : allégée, sans données de prise de vue ; un faux JPEG est refusé.
+        self.assertContains(self.client.post(self.photos, {"action": "ajouter", "fichier": self._fichier(self.JPEG + b"<script>", "x.jpg")}),
+                            "ne s’ouvre pas")
+        self.client.post(self.photos, {"action": "ajouter", "fichier": self._photo(30, cote=(5000, 3000))})
+        from PIL import Image
+        import io
+        reponse = self.client.get(reverse("annonce_photo", args=[self.maison.pk, 7]))
+        image = Image.open(io.BytesIO(b"".join(reponse.streaming_content)))
+        self.assertEqual((image.size, dict(image.getexif())), ((2400, 1440), {}))
+        # L'accord couvre tout ce qui paraît : un chiffre ou un diagnostic qui change le fait tomber.
+        self.client.post(self.accord, {"action": "accord", "comment": "par SMS"})
+        fiche.refresh_from_db()
+        self.assertIsNotNone(fiche.envoyee_au_vendeur_le)
+        self.client.post(self.chiffres, {"surface": "265", "terrain": "1 800", "pieces": "6", "chambres": "4", "etat": "bon",
+                                         "debroussaillement": "non"})
+        fiche.refresh_from_db()
+        self.assertFalse(annonces.accord_valable(fiche))
+        self.client.post(self.accord, {"action": "accord", "comment": "par SMS"})
+        self.maison.refresh_from_db()
+        pieces.recevoir(self.maison, "dpe", self.titulaire, fichier=self._fichier(self.PDF + b"dpe2"),
+                        fait_le=timezone.localdate() - timedelta(days=2),
+                        dpe={"energie": "D", "climat": "B", "consommation": "190", "emissions": "9",
+                             "depense_min": "2100", "depense_max": "2900", "annee_prix": "2023", "numero": ""})
+        fiche.refresh_from_db()
+        self.assertFalse(annonces.accord_valable(fiche))
+        self.assertContains(self.client.post(self.annonce, {"action": "en_ligne"}), "ne peut pas partir")
+        # Sans acheteur inscrit, l'annonce part en ligne directement ; avec, l'avant-première est due.
+        self.client.post(self.accord, {"action": "accord", "comment": "par SMS"})
+        self._acheteur(budget=None, nom="Sans budget")
+        self._acheteur(communes="Lille", nom="Ailleurs")
+        self._acheteur(budget=3000000, nom="Trop grand")
+        self.assertContains(self.client.get(self.annonce), "part directement en ligne")
+        self._acheteur(responsable=self.nego, nom="Collegue")
+        self.assertContains(self.client.post(self.annonce, {"action": "en_ligne"}), "lancez d’abord")
+        self.client.post(self.annonce, {"action": "avant_premiere"})
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "Collegue")  # la titulaire voit tous les acheteurs
+        self.client.force_login(self.nego)
+        self.maison.responsable = self.nego
+        self.maison.save()
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "Collegue")
+        self.maison.responsable = self.titulaire
+        self.maison.save()
+        self.client.force_login(self.titulaire)
+        self._plus_tard()
+        self.client.post(self.annonce, {"action": "en_ligne"})
+        self.client.post(self.annonce, {"action": "parution", "site": "Se Loger", "lien": "https://exemple.fr/a/1"})
+        for site, lien, refus in (("SeLoger", "", "déjà notée"), ("Autre", "https://", "https://"),
+                                  ("Autre", "https://moi:secret@exemple.fr", "https://")):
+            self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": site, "lien": lien}), refus)
+        # En ligne, l'annonce garde ses cinq photos ; modifiée, elle le dit, et la tâche entre dans la liste du jour.
+        for _ in range(2):
+            self.client.post(self.photos, {"action": "retirer", "photo": ordre()[-1]})
+        self.assertContains(self.client.post(self.photos, {"action": "retirer", "photo": ordre()[-1]}), "garde au moins 5 photos")
+        self.client.post(self.accord, {"action": "accord", "comment": "par SMS"})
+        self.client.post(self.texte, {"titre": "Maison familiale avec jardin à Éguilles", "texte": self.TEXTE + " Vue dégagée."})
+        fiche.refresh_from_db()
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "L’annonce a changé depuis l’accord du vendeur")
+        self.assertNotContains(page, "Votre annonce est en ligne")
+        self.assertNotContains(page, "Noter une parution")
+        self.assertContains(self.client.post(self.annonce, {"action": "parution", "site": "Nouveau"}), "a changé depuis l’accord")
+        self.assertTrue(Tache.objects.filter(maison=self.maison, titre=annonces.A_REVOIR, faite_le__isnull=True).exists())
+        self.assertIn("J’ai modifié l’annonce de votre maison", annonces.message_d_accord(fiche))
+        self.client.post(self.accord, {"action": "accord", "comment": "par courriel"})
+        self.assertFalse(Tache.objects.filter(maison=self.maison, titre=annonces.A_REVOIR, faite_le__isnull=True).exists())
+        self.assertTrue(Tache.objects.filter(maison=self.maison, titre=annonces.A_REPORTER, faite_le__isnull=True).exists())
+        # Le mandat cesse : l'annonce est retirée d'office, et ce qui a paru est à enlever des sites.
+        mandat = Mandat.objects.get(maison=self.maison, etat=Mandat.Etat.SIGNE)
+        changer_etat(mandat, Mandat.Etat.TERMINE, self.titulaire, "Fin du mandat")
+        fiche.refresh_from_db()
+        self.assertEqual(fiche.etat, Annonce.Etat.RETIREE)
+        page = self.client.get(self.annonce)
+        self.assertContains(page, "Le mandat n’est plus en cours.")
+        self.assertContains(page, "C’est enlevé")
+        self.assertTrue(Tache.objects.filter(maison=self.maison, titre=annonces.A_ENLEVER, faite_le__isnull=True).exists())
+        self.client.post(self.annonce, {"action": "retirer_parution", "parution": fiche.parutions.get(retiree_le__isnull=True).pk})
+        self.assertContains(self.client.get(self.annonce), "une fois le mandat signé")
 
     def test_cloisonnement_de_l_annonce(self):
         self._pret()

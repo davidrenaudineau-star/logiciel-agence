@@ -295,12 +295,14 @@ class Command(BaseCommand):
                                     "bon", False)
         annonces.ecrire(
             maisons[0], agent, f"Maison familiale avec jardin et piscine à {maisons[0].commune}",
-            f"À {maisons[0].commune}, dans un quartier calme à cinq minutes du village, maison de "
-            f"{maisons[0].surface_m2} m² sur un jardin plat et arboré.\n\n"
-            "La pièce de vie traversante ouvre au sud sur la terrasse et la piscine : le soleil y entre du matin au "
-            "soir. Quatre chambres, dont une de plain-pied avec sa salle d’eau, et un bureau au calme côté jardin.\n\n"
-            "Construite en 1986 et bien entretenue, elle est habitable tout de suite ; la cuisine et une salle d’eau "
-            "pourront être refaites au goût de chacun. Écoles et commerces à pied, Aix à un quart d’heure.")
+            f"À {maisons[0].commune}, dans un quartier calme à dix minutes à pied du village, maison de "
+            f"{maisons[0].surface_m2} m² sur un jardin plat et arboré, avec piscine de 9 m sur 4, clôturée.\n\n"
+            "La pièce de vie ouvre au sud sur la terrasse et la piscine, avec des fenêtres des deux côtés. Quatre "
+            "chambres, dont une de plain-pied avec sa salle d’eau, et un bureau côté jardin. Garage et deux places "
+            "dans la cour. Chauffage par pompe à chaleur, posée en 2019.\n\n"
+            "Construite en 1986 et bien entretenue, elle est habitable tout de suite. La cuisine et la salle d’eau de "
+            "l’étage sont d’origine : à prévoir. École et commerces à dix minutes à pied, centre d’Aix à quinze "
+            "minutes en voiture hors heures de pointe.")
         fiche = annonces.annonce_de(maisons[0], agent)
         annonces.noter_l_envoi(fiche, agent, maintenant - timedelta(days=22))
         annonces.noter_l_accord(fiche, agent, "par SMS", maintenant - timedelta(days=21))

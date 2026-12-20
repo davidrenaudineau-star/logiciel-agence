@@ -89,3 +89,18 @@ document.querySelectorAll(".js-copier").forEach(function (bouton) {
     zone.remove();
   });
 });
+
+// 9. Un champ de texte qui grandit avec ce qu'on écrit (là où le navigateur ne le fait pas seul), et son compteur.
+document.querySelectorAll("textarea.js-grandit").forEach(function (zone) {
+  var seul = window.CSS && CSS.supports && CSS.supports("field-sizing", "content");
+  var compte = document.querySelector('.js-compte[data-pour="' + zone.id + '"]');
+  var minimum = parseInt(zone.getAttribute("data-minimum") || "0", 10), maximum = zone.maxLength;
+  var ajuster = function () {
+    if (!seul) { zone.style.height = "auto"; zone.style.height = (zone.scrollHeight + 2) + "px"; }
+    if (!compte) { return; }
+    var n = zone.value.replace(/\r\n/g, "\n").trim().length;
+    compte.textContent = minimum && n < minimum ? n + " sur " + minimum + " au moins" : n + " sur " + maximum;
+    compte.classList.toggle("js-compte--court", !!minimum && n < minimum);
+  };
+  zone.addEventListener("input", ajuster); ajuster();
+});

@@ -660,7 +660,14 @@ def _inscrire(maison, ligne, piece, auteur, ranges, fait_le, resultat, note, val
     Journal.objects.create(auteur=auteur, par_ia=False, action="pièce reçue", objet=f"Maison {maison.pk}",
                            detail=ligne.nom)
     _effacer_apres(anciens)
+    _prevenir_l_annonce(maison, auteur)
     return piece
+
+
+def _prevenir_l_annonce(maison, auteur):
+    """Un diagnostic qui change, ce sont des mentions de l'annonce qui changent : le vendeur la revoit."""
+    from . import annonces  # ici pour éviter un import en rond
+    annonces._l_annonce_a_change(maison, auteur, "pièce du dossier")
 
 
 def recevoir(maison, cle, auteur, fichier=None, fait_le=None, resultat="", note="", dpe=None, maintenant=None):
@@ -753,6 +760,7 @@ def retirer(maison, cle, auteur):
                            detail=ligne.nom)
     _effacer_apres(chemins)
     _relance(maison, auteur, timezone.now())
+    _prevenir_l_annonce(maison, auteur)
 
 
 @transaction.atomic

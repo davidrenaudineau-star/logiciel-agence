@@ -4,6 +4,7 @@
 {% block barre %}{% endblock %}
 {% block contenu %}
 <a class="retour" href="{% url 'annonce' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Annonce</a>
+<p class="etiquette vitrine__repere">Ce que voit l’acheteur</p>
 {% if manques %}<p class="note note--alerte note--haut">Aperçu incomplet : il manque {{ manques|join:", " }}.</p>{% endif %}
 <article class="vitrine">
 {% if photos %}<div class="vitrine__photos" tabindex="0" aria-label="Photos de la maison">{% for photo in photos %}<img src="{% url 'annonce_photo' maison.pk forloop.counter %}" alt="Photo {{ forloop.counter }} sur {{ photos|length }}"{% if not forloop.first %} loading="lazy"{% endif %}>{% endfor %}</div>
@@ -12,6 +13,7 @@
 <p class="etiquette">{{ maison.commune }}</p>
 <h1>{{ annonce.titre|default:"Titre à écrire" }}</h1>
 <p class="vitrine__prix">{{ annonce.prix_affiche|milliers }}&nbsp;€</p>
+<p class="vitrine__frais">Frais d’agence compris : rien à ajouter, hors frais de notaire.</p>
 <dl class="chiffres chiffres--ligne chiffres--egales">
 {% if maison.surface_m2 %}<div><dt>Surface</dt><dd>{{ maison.surface_m2 }} <small>m²</small></dd></div>{% endif %}
 {% if maison.nombre_pieces %}<div><dt>Pièces</dt><dd>{{ maison.nombre_pieces }}{% if maison.chambres %} <small>dont {{ maison.chambres }} ch.</small>{% endif %}</dd></div>{% endif %}
@@ -22,6 +24,7 @@
 <div><span>Énergie</span><ol class="echelle" aria-label="Classe énergie {{ maison.classe_energie }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_energie|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
 <div><span>Climat</span><ol class="echelle echelle--climat" aria-label="Classe climat {{ maison.classe_climat }}">{% for lettre in lettres %}<li class="echelle__{{ lettre|lower }}{% if lettre == maison.classe_climat|upper %} echelle__la{% endif %}">{{ lettre }}</li>{% endfor %}</ol></div>
 </div>{% endif %}
+<p class="vitrine__suite"><b>Visites sur rendez-vous avec l’agence</b><span>Référence {{ reference }}</span></p>
 <div class="vitrine__mentions">{% for mention in mentions %}<p>{{ mention }}</p>{% endfor %}</div>
 </article>
 {% endblock %}
