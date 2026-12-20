@@ -28,7 +28,7 @@
 {% if tel %}<a class="bouton {% if mel %}bouton--doux{% else %}bouton--plein{% endif %} bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={{ message|urlencode:'' }}">Envoyer par SMS</a>{% endif %}
 <button type="button" class="js-copier bouton {% if mel or tel %}bouton--doux{% else %}bouton--plein{% endif %} bouton--lien" data-texte="{{ message }}" data-fait="Texte copié">Copier le texte</button>
 </div>
-{% if not sans_destinataire %}<form method="post">{% csrf_token %}<button type="submit" name="action" value="envoye" class="bouton bouton--attente bouton--large envoi__fait">C’est envoyé au vendeur</button></form>{% endif %}
+{% if not sans_destinataire %}<form method="post">{% csrf_token %}<button type="submit" name="action" value="envoye" class="bouton bouton--doux bouton--attente bouton--large envoi__fait">C’est envoyé au vendeur</button></form>{% endif %}
 <form method="post">{% csrf_token %}<button type="submit" name="action" value="rouvrir" class="bouton bouton--texte bouton--large a-gauche">Rouvrir pour corriger</button></form>
 <p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} {{ cr.valide_le|jour_long }}{% endif %}. Une fois noté comme envoyé, le texte est gardé tel quel et ne change plus.</p>
 {% endif %}
