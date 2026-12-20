@@ -327,7 +327,10 @@ class Agenda(test_ecrans.AcheteursEtVisites):
         rappel = Tache.objects.get(genre="appel", personne=self.personne, faite_le__isnull=True)
         from agence import pieces
         texte = courriers.brouillon(self.personne, self.titulaire, "rendez_vous_annule")
-        self.assertIn(f"au plus tard {pieces._jour_long(timezone.localdate(rappel.pour_le))}", texte)
+        if (timezone.localdate(rappel.pour_le) - timezone.localdate()).days > 1:
+            self.assertIn(f"au plus tard {pieces._jour_long(timezone.localdate(rappel.pour_le))}", texte)
+        else:
+            self.assertTrue("d’ici ce soir" in texte or "au plus tard demain, " in texte)
         self.assertNotIn("demain soir", texte)
 
     def test_annuler_un_rendez_vous(self):

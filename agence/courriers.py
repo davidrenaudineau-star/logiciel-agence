@@ -82,8 +82,9 @@ def modeles(personne, utilisateur, maintenant=None):
             lieu = f", {lieu}"
         titre = rendez_vous.titre.lower()
         estimation = "estimation" in titre
-        objet = (" pour l’estimation de votre maison" if estimation
-                 else " pour la signature du mandat" if "mandat" in titre else "")
+        objet = ("pour l’estimation de votre maison" if estimation
+                 else "pour la signature du mandat" if "mandat" in titre else "")
+        objet = f"{', ' if lieu else ' '}{objet}" if objet else ""
         sortie = ("Si ce moment ne vous convient plus, ou si vous préférez y renoncer, un simple message suffit"
                   + (" : cela ne vous engage à rien." if estimation else "."))
         deplace = agenda.dernier_deplacement(rendez_vous)
@@ -115,10 +116,13 @@ def modeles(personne, utilisateur, maintenant=None):
         du = annule.texte.split(" annulé ")[0].replace("Rendez-vous du ", "")
         rappel = Tache.objects.filter(personne=personne, genre="appel", faite_le__isnull=True,
                                       titre__endswith="pour un nouveau rendez-vous").order_by("pour_le").first()
-        promis = pieces._jour_long(timezone.localdate(rappel.pour_le if rappel else agenda.rappel_au_plus_tard(annule.quand)))
+        jour = timezone.localdate(rappel.pour_le if rappel else agenda.rappel_au_plus_tard(annule.quand))
+        ecart = (jour - timezone.localdate(maintenant)).days
+        promis = ("d’ici ce soir" if ecart <= 0 else f"au plus tard demain, {pieces._jour_long(jour)}," if ecart == 1
+                  else f"au plus tard {pieces._jour_long(jour)}")
         liste.append(("rendez_vous_annule", "Rendez-vous annulé",
                       f"Je dois annuler notre rendez-vous du {du}, et je vous prie de m’en excuser. Je vous rappelle "
-                      f"au plus tard {promis} pour convenir d’un autre moment ; si vous préférez me proposer une date "
+                      f"{promis} pour convenir d’un autre moment ; si vous préférez me proposer une date "
                       "par écrit, répondez simplement à ce message."))
     from django.db.models import Q
     from .models import Maison
