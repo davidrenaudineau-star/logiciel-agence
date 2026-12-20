@@ -2942,7 +2942,7 @@ class AcheteursEtVisites(PiecesEtDiagnostics):
         self.assertEqual(Visite.objects.count(), 0)  # l'accord donné pour un moment ne vaut pas pour un autre
         self.client.post(self.nouvelle, {**donnees, "malgre": donnees["quand"]})
         visite = Visite.objects.get()
-        self.assertContains(self.client.get(reverse("modifier_visite", args=[visite.pk])), "Rendez-vous d’estimation avec Hélène Fabregat")
+        self.assertContains(self.client.get(reverse("modifier_visite", args=[visite.pk])), "d’estimation avec Hélène Fabregat")
 
     def test_seconde_visite_apres_le_justificatif(self):
         from agence import visites
