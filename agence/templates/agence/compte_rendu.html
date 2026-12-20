@@ -23,12 +23,19 @@
 {% if sans_destinataire %}<p class="note note--alerte note--bloc">Personne à qui écrire pour ce vendeur : notez son représentant sur le mandat, puis revenez envoyer ce point.</p>
 {% elif representant %}<p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : remettez ce point à {{ representant }}, qui le représente.</p>{% endif %}
 <article class="lettre">{{ message|linebreaks }}</article>
+{% if not mel and not representant and not sans_destinataire %}<p class="note">Pas de courriel sur la fiche de ce vendeur : demandez-le-lui, le point de la semaine se garde mieux par écrit.</p>{% endif %}
 <div class="envoi">
 {% if mel %}<a class="bouton bouton--plein bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ titre_du_message|urlencode:'' }}&amp;body={{ message|urlencode:'' }}">Envoyer par courriel</a>{% endif %}
 {% if tel %}<a class="bouton {% if mel %}bouton--doux{% else %}bouton--plein{% endif %} bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={{ message|urlencode:'' }}">Envoyer par SMS</a>{% endif %}
 <button type="button" class="js-copier bouton {% if mel or tel %}bouton--doux{% else %}bouton--plein{% endif %} bouton--lien" data-texte="{{ message }}" data-fait="Texte copié">Copier le texte</button>
 </div>
-{% if not sans_destinataire %}<form method="post">{% csrf_token %}<button type="submit" name="action" value="envoye" class="bouton bouton--doux bouton--attente bouton--large envoi__fait">C’est envoyé au vendeur</button></form>{% endif %}
+{% if not sans_destinataire %}<form method="post" class="envoi__note">{% csrf_token %}<input type="hidden" name="vu" value="{{ vu }}">
+{% if mel and tel %}<fieldset class="choix"><legend>Il est parti</legend>
+<div class="choix__options choix__options--deux">
+<label><input type="radio" name="canal" value="courriel" checked><span>Par courriel</span></label>
+<label><input type="radio" name="canal" value="sms"><span>Par SMS</span></label>
+</div></fieldset>{% else %}<input type="hidden" name="canal" value="{% if mel %}courriel{% elif tel %}sms{% endif %}">{% endif %}
+<button type="submit" name="action" value="envoye" class="bouton bouton--doux bouton--attente bouton--large envoi__fait">C’est envoyé au vendeur</button></form>{% endif %}
 <form method="post">{% csrf_token %}<button type="submit" name="action" value="rouvrir" class="bouton bouton--texte bouton--large a-gauche">Rouvrir pour corriger</button></form>
 <p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} {{ cr.valide_le|jour_long }}{% endif %}. Une fois noté comme envoyé, le texte est gardé tel quel et ne change plus.</p>
 {% endif %}
@@ -39,6 +46,7 @@
 {% if cr.mandat.maison.photo %}<img src="{% static cr.mandat.maison.photo %}" alt="" width="72" height="72">{% endif %}
 <p><b>{{ cr.mandat.maison.adresse }}</b>{% if cr.mandat.maison.commune %}<br>{{ cr.mandat.maison.commune }}{% endif %}</p>
 </div>
+<input type="hidden" name="vu" value="{{ vu }}">
 <input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule">
 {% if cr.chiffres %}<dl class="chiffres">
 {% for nom, valeur in chiffres %}<div><dt>{{ nom|capfirst }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}
@@ -54,9 +62,9 @@
 <ul>
 <li>Prix du mandat : {% if sources.prix %}{{ sources.prix|milliers }} €{% else %}pas encore fixé{% endif %}</li>
 {% if sources.jours != None %}<li>En vente depuis {{ sources.jours }} jour{{ sources.jours|pluralize }}</li>{% endif %}
-<li>Visites : {{ sources.visites }} enregistrée{{ sources.visites|pluralize }} dans le logiciel cette semaine</li>
+<li>Visites : {{ sources.visites }} enregistrée{{ sources.visites|pluralize }} dans le logiciel pour cette semaine-là</li>
 {% if cr.chiffres.demandes != None or cr.chiffres.vues != None %}<li>{% if sources.chiffres_saisis %}Demandes et vues : saisies par vous.{% else %}Demandes et vues : pas encore relevées par le logiciel. Mettez les chiffres des sites d’annonces avec « Corriger ».{% endif %}</li>{% endif %}
-{% for visite in sources.retours %}<li>Visite du {{ visite.creneau|jour_long }}{% if visite.interet %} (intérêt {{ visite.interet }}{% if visite.avis_prix == "cher" %}, prix jugé trop élevé{% elif visite.avis_prix == "correct" %}, prix jugé correct{% endif %}){% endif %} : « {{ visite.retour }} »</li>{% empty %}<li>Aucun retour de visite saisi cette semaine</li>{% endfor %}
+{% for visite in sources.retours %}<li>Visite du {{ visite.creneau|jour_long }}{% if visite.interet %} (intérêt {{ visite.interet }}{% if visite.avis_prix == "cher" %}, prix jugé trop élevé{% elif visite.avis_prix == "correct" %}, prix jugé correct{% endif %}){% endif %} : « {{ visite.retour }} »</li>{% empty %}<li>Aucun retour de visite saisi pour cette semaine-là</li>{% endfor %}
 </ul></details>
 {% if not cr.ecrit_par_ia %}<p class="note">Texte préparé par le logiciel d’après ce qui est enregistré : annonce, visites, retours. Ajoutez votre avis avec « Corriger » ; rien ne part au vendeur sans votre validation.</p>{% endif %}
 {% if cr.ecrit_par_ia %}<p class="note">Texte rédigé par l’IA à partir des visites et des chiffres de la semaine. Rien ne part au vendeur sans votre validation.</p>{% endif %}

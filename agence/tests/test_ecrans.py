@@ -762,7 +762,7 @@ class CeQueLExpertAttendait(Base):
                                         texte="Ils ont apprécié la vue.", chiffres={"visites": 1, "vues": 40})
         adresse = reverse("compte_rendu", args=[cr.pk])
         reponse = self.client.get(adresse)
-        self.assertContains(reponse, "Aucun retour de visite n’est saisi cette semaine")
+        self.assertContains(reponse, "Aucun retour de visite n’est saisi pour cette semaine-là")
         self.assertContains(reponse, "mettez vos chiffres")  # des vues affichées sans origine : alerte aussi
         visite.visiteurs.add(self.personne)
         self.assertContains(self.client.get(reverse("fiche_personne", args=[self.personne.pk])),
@@ -771,7 +771,7 @@ class CeQueLExpertAttendait(Base):
                          {"retour": "Aiment la vue.", "interet": "moyen", "avis_prix": "cher", "suite": "sans_suite",
                           "freins": ["prix"]})
         reponse = self.client.get(adresse)
-        self.assertNotContains(reponse, "Aucun retour de visite n’est saisi cette semaine")
+        self.assertNotContains(reponse, "Aucun retour de visite n’est saisi pour cette semaine-là")
         self.assertContains(reponse, "prix jugé trop élevé")
         self.assertContains(reponse, "le texte ne le dit pas au vendeur")
         self.client.post(adresse, {"corriger": "1", "texte": "Une visite. Ils trouvent le prix élevé.", "demandes": "3",

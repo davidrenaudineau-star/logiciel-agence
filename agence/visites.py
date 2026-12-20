@@ -43,7 +43,10 @@ MOTS_COURANTS = {"petit", "grand", "blanc", "noir", "brun", "roux", "long", "cou
                  "bois", "roche", "fontaine", "moulin", "chemin", "riviere", "marchand", "boulanger", "meunier",
                  "berger", "vieux", "jeune", "doux", "fort", "leger", "haut", "bas", "joli", "beau", "neuf", "rose",
                  "olive", "jean", "aime", "clement", "constant", "parfait", "prix", "toit", "mur", "cour", "pre",
-                 "champ", "mas", "lac", "pont", "port", "rue", "place", "ville", "village", "terrain", "route"}
+                 "champ", "mas", "lac", "pont", "port", "rue", "place", "ville", "village", "terrain", "route",
+                 "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "janvier", "fevrier", "mars",
+                 "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre", "visite",
+                 "point", "semaine", "annonce", "retour", "vente", "offre", "travaux", "cuisine", "salon", "chambre"}
 PAS_DES_NOMS = {"son", "sa", "ses", "leur", "leurs", "avec", "monsieur", "madame", "mademoiselle", "mme", "mlle",
                 "et", "un", "une", "le", "la", "les", "de", "du", "des", "deux", "trois", "quatre", "maitre", "dr",
                 "docteur", "ou", "puis", "famille", "enfants", "parents", "artisan", "architecte", "macon"}
@@ -598,7 +601,15 @@ def _lettres(texte):
     return annonces._sans_accent(texte or "").lower()
 
 
-def alerte_du_retour(visite, texte):
+def a_taire_dit(visite, texte):
+    """Ce que le visiteur a demandé de taire ne s'écrit pas au vendeur, même repris mot pour mot par mégarde."""
+    serre = " ".join(_lettres(visite.a_taire).split())
+    if len(serre) >= 8 and serre in " ".join(_lettres(texte).split()):
+        return f"Les visiteurs ont demandé de ne pas transmettre « {visite.a_taire.strip()} » : retirez-le de ce texte."
+    return ""
+
+
+def alerte_du_retour(visite, texte, connus=frozenset()):
     """Ce que le vendeur lira ne doit nommer ni le visiteur ni ceux qui l'accompagnent : nom, prénom, téléphone, courriel.
 
     Un nom est reconnu avec ou sans accents, en majuscules, au pluriel. Un prénom, un nom très court ou un nom qui est
@@ -632,6 +643,10 @@ def alerte_du_retour(visite, texte):
         mot = trouve.group(0)
         formes = {_lettres(mot)}
         formes |= {forme[:-1] for forme in formes if len(forme) > 2 and forme[-1] in "sx"}
+        if formes & connus:  # un mot que le logiciel écrit lui-même : arrêté seulement avec une majuscule en pleine phrase
+            avant = texte[:trouve.start()].rstrip(" \t")
+            if not mot[:1].isupper() or not avant or avant[-1] in ".!?…:\n(":
+                continue
         if formes & partout or (mot[:1].isupper() and formes & en_majuscule):
             return (f"Le vendeur ne doit pas lire le nom du visiteur ni de ceux qui l’accompagnent : retirez « {mot} » "
                     "de ce texte, ou tournez la phrase autrement.")
@@ -641,8 +656,15 @@ def alerte_du_retour(visite, texte):
         if len(fin) >= 9 and fin in chiffres:
             return "Le vendeur ne doit pas lire le téléphone du visiteur : retirez-le de ce texte."
     recherche = visiteur.recherches.order_by("-pk").first()
-    if recherche and recherche.budget_max and str(recherche.budget_max) in chiffres:
-        return "Le vendeur ne doit pas lire le budget du visiteur : retirez-le de ce texte."
+    if recherche and recherche.budget_max:
+        budget = int(recherche.budget_max)
+        ecrits = [str(budget) in chiffres]
+        if budget % 1000 == 0:  # « 950 k€ », « 950 mille », « 0,95 M€ »
+            ecrits.append(re.search(rf"(?<!\d){budget // 1000}\s?(k\b|k€|mille)", texte, re.I))
+            million = f"{budget / 1_000_000:.3f}".rstrip("0").rstrip(".")
+            ecrits.append(re.search(rf"(?<!\d){million.replace('.', '[.,]')}\s?(m\b|m€|million)", texte, re.I))
+        if any(ecrits):
+            return "Le vendeur ne doit pas lire le budget du visiteur : retirez-le de ce texte."
     serre = "".join(texte.lower().split())
     if visiteur.courriel and "".join(visiteur.courriel.lower().split()) in serre:
         return "Le vendeur ne doit pas lire le courriel du visiteur : retirez-le de ce texte."

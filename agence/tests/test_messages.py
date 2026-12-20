@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 
-from agence import comptes_rendus, courriers, visites
+from agence import comptes_rendus, courriers, parcours, visites
 from agence.models import CompteRendu, Echange, Mandat, Personne, Visite
 
 from . import test_ecrans
@@ -43,7 +43,7 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         for attendu in ("2 visites ont eu lieu la semaine dernière", "Ont aimé le jardin, hésitent sur la cuisine.",
                         "Ils sont très intéressés et trouvent le prix élevé. Ils souhaitent revenir.",
                         "Je vous écris le retour des visiteurs au plus tard dans le prochain point", "Votre annonce est",
-                        "Prochain point en début de semaine prochaine"):
+                        "Prochain point lundi"):
             self.assertIn(attendu, cr.texte)
         for interdit in ("Jourdan", "Morel", "950", "06 39"):  # ni nom, ni budget, ni téléphone des visiteurs
             self.assertNotIn(interdit, cr.texte)
@@ -197,7 +197,7 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
                                                         "vues": "412", "demandes": "7"}), adresse)
         page = self.client.get(adresse)
         for attendu in ("Bonjour Madame Durand,", "Mon avis : gardons le prix.", "C’est envoyé au vendeur",
-                        "Sur les sites d’annonces la semaine dernière : 412 vues et 7 demandes."):
+                        "Sur les sites d’annonces, la même semaine : 412 vues et 7 demandes."):
             self.assertContains(page, attendu)
         self.assertContains(self.client.get(reverse("aujourd_hui")), "À envoyer au vendeur")
         # Validé, il ne se réécrit plus.
@@ -265,7 +265,7 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         for attendu in ("Message libre", "Je n’ai pas pu vous joindre", "Où en est sa recherche", "Bonjour Monsieur Jourdan,"):
             self.assertContains(page, attendu)
         self.assertNotContains(page, "Après l’estimation")  # il n'a pas reçu d'estimation
-        self.assertContains(self.client.get(ecrire + "?modele=recherche"), "Où en est votre recherche ?")
+        self.assertContains(self.client.get(ecrire + "?modele=recherche"), "où en est votre recherche")
         self.assertEqual(self.client.get(ecrire + "?modele=n-existe-pas").status_code, 200)
         # Une page blanche ne part pas.
         vide = courriers.brouillon(acheteur, self.titulaire)
@@ -296,6 +296,146 @@ class MessagesEtCompteRendu(test_ecrans.AcheteursEtVisites):
         self.assertEqual(self.client.post(reverse("ecrire", args=[autre.pk]), {"action": "envoye", "canal": "sms",
                                                                               "texte": "Bonjour,\n\nUn mot.\n\nBien à vous"}).status_code, 404)
         self.assertEqual(Echange.objects.filter(canal="message").count(), 0)
+
+
+    # Troisième tour : ce qui est validé est ce qui a été lu, ce qui est gardé est ce qui est parti.
+
+    def test_on_ne_valide_que_le_texte_qu_on_a_lu(self):
+        lundi = self._vendu_depuis()
+        visite = self._visite_de_la_semaine(lundi, self._acheteur().personne)
+        cr = comptes_rendus.preparer()[0]
+        adresse = reverse("compte_rendu", args=[cr.pk])
+        lu = comptes_rendus.empreinte(cr.texte)
+        self.assertContains(self.client.get(adresse), f'name="vu" value="{lu}"')
+        # Pendant la lecture, un retour est saisi : le texte change, la validation attend une nouvelle lecture.
+        Visite.objects.filter(pk=visite.pk).update(retour="Ils ont aimé la terrasse.", retour_saisi_le=timezone.now())
+        page = self.client.post(adresse, {"vu": lu, "verifie": "1"})
+        self.assertContains(page, "Le texte a changé pendant que vous le lisiez")
+        cr.refresh_from_db()
+        self.assertIsNone(cr.valide_par)
+        self.assertIn("Ils ont aimé la terrasse.", cr.texte)
+        self.assertRedirects(self.client.post(adresse, {"vu": comptes_rendus.empreinte(cr.texte), "verifie": "1"}), adresse)
+
+    def test_le_texte_garde_est_celui_que_l_ecran_montrait(self):
+        lundi = self._vendu_depuis()
+        self._visite_de_la_semaine(lundi, self._acheteur().personne, retour="Ils ont aimé le jardin.",
+                                   retour_saisi_le=timezone.now())
+        Personne.objects.filter(pk=self.personne.pk).update(courriel="durand@exemple.fr")
+        cr = comptes_rendus.preparer()[0]
+        adresse = reverse("compte_rendu", args=[cr.pk])
+        parcours.valider_compte_rendu(cr, self.titulaire)
+        vu = comptes_rendus.empreinte(comptes_rendus.message(cr, self.titulaire))
+        page = self.client.get(adresse)
+        self.assertContains(page, f'name="vu" value="{vu}"')
+        self.assertContains(page, "Il est parti")  # téléphone et courriel : on dit par où
+        # Ailleurs, le point est rouvert, corrigé et revalidé : l'ancien écran ne peut plus noter l'envoi.
+        comptes_rendus.rouvrir(cr, self.titulaire)
+        cr.refresh_from_db()
+        parcours.corriger_compte_rendu(cr, self.titulaire, cr.texte + "\n\nMon avis : attendons.")
+        parcours.valider_compte_rendu(cr, self.titulaire)
+        self.assertContains(self.client.post(adresse, {"action": "envoye", "vu": vu, "canal": "courriel"}),
+                            "Le texte a changé depuis l’affichage")
+        self.assertEqual(Echange.objects.filter(canal="message").count(), 0)
+        cr.refresh_from_db()
+        vu = comptes_rendus.empreinte(comptes_rendus.message(cr, self.titulaire))
+        self.assertRedirects(self.client.post(adresse, {"action": "envoye", "vu": vu, "canal": "courriel"}),
+                             reverse("aujourd_hui"))
+        garde = Echange.objects.get(canal="message")
+        self.assertTrue(garde.suite.endswith(", par courriel"))
+        self.assertIn("Mon avis : attendons.", garde.texte)
+        self.assertEqual(comptes_rendus.parti(cr), garde.texte)
+
+    def test_un_montant_ne_se_coupe_pas_et_un_texte_trop_long_est_refuse(self):
+        lundi = self._vendu_depuis()
+        cr = comptes_rendus.preparer()[0]
+        parcours.corriger_compte_rendu(cr, self.titulaire, cr.texte + "\r\n\r\nGardons 895 000 € jusqu’à 14 h 30.")
+        cr.refresh_from_db()
+        self.assertNotIn("\r", cr.texte)
+        message = comptes_rendus.message(cr, self.titulaire)
+        self.assertIn("895\u202f000\u00a0€", message)
+        self.assertIn("14\u00a0h\u00a030", message)
+        with self.assertRaises(ValidationError):
+            parcours.corriger_compte_rendu(cr, self.titulaire, "x" * 4001)
+        page = self.client.post(reverse("compte_rendu", args=[cr.pk]), {"corriger": "1", "texte": "Bonjour. " * 600})
+        self.assertContains(page, "trop long")
+        cr.refresh_from_db()
+        self.assertIsNone(cr.valide_par)
+
+    def test_le_point_ne_compte_que_ce_que_le_vendeur_a_accepte_et_dit_les_freins(self):
+        lundi = self._vendu_depuis()
+        for rang, nom in enumerate(("Morel", "Blanchard", "Teissier")):
+            self._visite_de_la_semaine(lundi, self._acheteur(nom=nom).personne, jour=rang, vendeur_d_accord_le=None,
+                                       connu_vendeur=None, retour="Trop cher pour eux.", retour_saisi_le=timezone.now(),
+                                       avis_prix="cher")
+        mandat = Mandat.objects.get(maison=self.maison)
+        self.assertNotIn("jugent le prix élevé", comptes_rendus.rediger(mandat, lundi)[1])
+        visite = self._visite_de_la_semaine(lundi, self._acheteur(nom="Arnaud").personne, jour=4, suite="sans_suite",
+                                            retour="Ils ont trouvé la maison lumineuse.", retour_saisi_le=timezone.now(),
+                                            freins="travaux,prix")
+        texte = comptes_rendus.rediger(mandat, lundi)[1]
+        self.assertIn("Ce qui les a arrêtés : les travaux et le prix.", texte)
+        self.assertIn("Ils ne donnent pas suite.", texte)
+        self.assertIn(visite.retour, texte)
+
+    def test_un_visiteur_qui_s_appelle_dimanche_ne_bloque_pas_le_point(self):
+        lundi = self._vendu_depuis()
+        for jour, nom in enumerate(("Dimanche", "Avril", "Point", "Visite", "Lundi")):
+            self._visite_de_la_semaine(lundi, self._acheteur(nom=nom).personne, jour=jour,
+                                       retour="Ils ont aimé le jardin.", retour_saisi_le=timezone.now())
+        cr = comptes_rendus.preparer()[0]
+        self.assertEqual(comptes_rendus.controle(cr), "")
+        # Écrit comme un nom, en pleine phrase, il est toujours arrêté.
+        self.assertIn("Dimanche", comptes_rendus.controle(cr, cr.texte + "\n\nJ’ai rappelé Monsieur Dimanche hier."))
+
+    def test_ce_qu_il_faut_taire_et_le_budget_ne_partent_pas(self):
+        lundi = self._vendu_depuis()
+        self._visite_de_la_semaine(lundi, self._acheteur(budget=950000).personne, retour="Ils ont aimé le jardin.",
+                                   retour_saisi_le=timezone.now(), a_taire="Ils divorcent bientôt")
+        cr = comptes_rendus.preparer()[0]
+        self.assertIn("ne pas transmettre", comptes_rendus.controle(cr, cr.texte + "\n\nÀ savoir : ils divorcent  bientôt."))
+        for ecrit in ("950 k€", "950k", "950 mille euros", "0,95 M€", "950 000 €"):
+            self.assertIn("budget", comptes_rendus.controle(cr, cr.texte + f"\n\nIls peuvent monter à {ecrit}."), ecrit)
+        self.assertEqual(comptes_rendus.controle(cr, cr.texte + "\n\nGardons 895 000 €."), "")
+        # Même chose dans un message libre au vendeur.
+        libre = "Bonjour Madame Durand,\n\nPour information : ils divorcent bientôt.\n\nBien cordialement,\nL’agence"
+        self.assertIn("ne pas transmettre", courriers.refus(self.personne, libre))
+
+    def test_le_point_suivant_ne_repete_pas_la_liste_et_dit_qui_est_revenu(self):
+        lundi = self._vendu_depuis(jours=28)
+        acheteur = self._acheteur().personne
+        self._visite_de_la_semaine(lundi - timedelta(days=7), acheteur, jour=1, retour="Ils ont aimé le jardin.",
+                                   retour_saisi_le=timezone.now())
+        mandat = Mandat.objects.get(maison=self.maison)
+        premier = CompteRendu.objects.create(mandat=mandat, semaine_du=lundi - timedelta(days=7), ecrit_par_ia=False,
+                                             texte=comptes_rendus.rediger(mandat, lundi - timedelta(days=7))[1])
+        self.assertIn("il me manque encore de votre côté", premier.texte)
+        self.assertIn("rien n’est commandé sans votre accord sur le devis", premier.texte)
+        self.assertIn("cette semaine-là", premier.texte)  # un point rattrapé ne dit pas « la semaine dernière »
+        parcours.valider_compte_rendu(premier, self.titulaire)
+        comptes_rendus.noter_l_envoi(premier, self.titulaire)
+        self._visite_de_la_semaine(lundi, acheteur, jour=3)
+        texte = comptes_rendus.rediger(mandat, lundi)[1]
+        self.assertNotIn("il me manque encore de votre côté", texte)
+        self.assertIn("rien de nouveau depuis le dernier point", texte)
+        self.assertRegex(texte, r"les acheteurs venus mardi \S+ \w+ sont revenus pour une nouvelle visite")
+        self.assertRegex(texte, r"Prochain point (lundi|mardi) \d+ ")
+        cr = comptes_rendus.preparer()[0]
+        self.assertTrue(any("appelez ces acheteurs avant d’envoyer" in alerte for alerte in comptes_rendus.alertes(cr)))
+
+    def test_pas_deux_relances_dans_le_mois(self):
+        acheteur = self._acheteur().personne
+        ecrire = reverse("ecrire", args=[acheteur.pk])
+        texte = courriers.brouillon(acheteur, self.titulaire, "recherche")
+        self.assertIn("j’arrête", texte)
+        self.assertIn("dites-le-moi", courriers.brouillon(acheteur, self.titulaire, "pas_joint"))
+        courriers.noter_l_envoi(acheteur, self.titulaire, texte, "sms", "recherche")
+        page = self.client.get(ecrire)
+        self.assertNotContains(page, "?modele=recherche")
+        self.assertContains(page, "pas de nouvelle relance avant un mois")
+        dans_un_mois = timezone.now() + timedelta(days=31)
+        self.assertIn("recherche", [cle for cle, _, _ in courriers.modeles(acheteur, self.titulaire, dans_un_mois)])
+        # Pour un vendeur, le sujet de l'appel manqué est déjà écrit.
+        self.assertIn("au sujet de la vente de votre maison", courriers.brouillon(self.personne, self.titulaire, "pas_joint"))
 
 
 # Les essais hérités des étapes précédentes tournent déjà dans leur propre fichier : ici, seulement ceux de cette étape.

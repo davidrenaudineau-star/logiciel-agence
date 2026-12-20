@@ -1,4 +1,4 @@
-{% extends "agence/base.html" %}
+{% extends "agence/base.html" %}{% load affichage %}
 {% block titre %}Écrire{% endblock %}
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
@@ -30,6 +30,7 @@
 {% else %}
 {% if representant %}<p class="note note--alerte note--bloc">On n’écrit pas en direct à cette personne : adressez-vous à {{ representant }}, qui la représente.</p>{% endif %}
 {% if sans_relance %}<p class="note note--bloc">{{ personne.prenom|default:personne }} a demandé à ne plus recevoir de propositions par message : répondez à ses questions, sans relance.</p>{% endif %}
+{% if relance_le and not sans_relance %}<p class="note note--bloc">Vous lui avez déjà demandé où en est sa recherche {{ relance_le|jour_long }} : pas de nouvelle relance avant un mois.</p>{% endif %}
 <nav class="modeles" aria-label="Partir d’un message courant">
 {% for cle, nom, corps in modeles %}<a href="{% url 'ecrire' personne.pk %}?modele={{ cle }}"{% if cle == modele %} aria-current="true"{% endif %}>{{ nom }}</a>{% endfor %}
 </nav>

@@ -156,7 +156,8 @@ def compte_rendu(request, pk):
     action = request.POST.get("action", "") if request.method == "POST" else ""
     if action == "envoye":
         try:
-            comptes_rendus.noter_l_envoi(cr, request.user)
+            comptes_rendus.noter_l_envoi(cr, request.user, vu=request.POST.get("vu"),
+                                         canal=request.POST.get("canal", ""))
         except ValidationError as non:
             refus = " ".join(non.messages)
         else:
@@ -178,7 +179,10 @@ def compte_rendu(request, pk):
         return redirect("compte_rendu", cr.pk)  # validé : il ne se réécrit plus sans être rouvert
     elif request.method == "POST":
         if request.POST.get("corriger"):
-            corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
+            try:
+                corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
+            except ValidationError as non:
+                refus = " ".join(non.messages)
             # Demandes et vues ne sont pas encore relevées par le logiciel : l'agent met les vrais chiffres.
             chiffres = dict(cr.chiffres or {})
             for nom in ("demandes", "vues"):
@@ -195,7 +199,14 @@ def compte_rendu(request, pk):
         else:
             comptes_rendus.rafraichir(cr)  # jamais repris : il suit les faits jusqu'à la validation
         # Une alerte ne bloque pas, mais elle ne se passe pas sans le dire : l'agent coche qu'il a vérifié.
-        if sources_du_compte_rendu(cr)["alertes"] and not request.POST.get("verifie"):
+        vu = request.POST.get("vu")
+        if refus:
+            pass
+        elif not request.POST.get("corriger") and vu is not None and vu != comptes_rendus.empreinte(cr.texte):
+            # Un fait enregistré pendant la lecture a changé le texte : on ne valide que ce qui a été lu.
+            refus = ("Le texte a changé pendant que vous le lisiez : un retour ou une visite vient d’être enregistré. "
+                     "Relisez-le, puis validez.")
+        elif sources_du_compte_rendu(cr)["alertes"] and not request.POST.get("verifie"):
             refus = "Des points restent à vérifier. Corrigez le texte, ou cochez « J’ai vérifié » pour valider."
         else:
             try:
@@ -218,6 +229,7 @@ def compte_rendu(request, pk):
         "tel": ",".join(v.telephone.replace(" ", "") for v in directs if v.telephone),
         "mel": ",".join(v.courriel for v in directs if v.courriel),
         "titre_du_message": comptes_rendus.titre(cr), "en_retard": comptes_rendus.en_retard(cr),
+        "vu": comptes_rendus.empreinte(comptes_rendus.message(cr, request.user) if cr.valide_par_id else cr.texte),
         "a_refaire": any("repartez du texte à jour" in alerte for alerte in sources["alertes"]),
         "representant": representant, "sans_destinataire": not a_qui})
 
@@ -830,7 +842,8 @@ def ecrire(request, pk):
     return render(request, "agence/ecrire.html", {
         "onglet": "dossiers", "personne": personne, "modeles": les_modeles, "modele": modele, "texte": texte,
         "erreur": erreur, "pret": pret, "canal": canal, "representant": courriers.represente_par(personne),
-        "sans_relance": courriers.propositions_refusees(personne), "tel": (personne.telephone or "").replace(" ", ""),
+        "sans_relance": courriers.propositions_refusees(personne),
+        "relance_le": courriers.relance_recente(personne) if personne.recherches.exists() else None, "tel": (personne.telephone or "").replace(" ", ""),
         "sujet": Reglage.valeur_de("agence_nom", "") or "Votre agence"})
 
 

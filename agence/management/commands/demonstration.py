@@ -90,7 +90,7 @@ class Command(BaseCommand):
         for prenom, nom, telephone, rang, prix, jours in vendeurs:
             vendeur = Personne.objects.create(prenom=prenom, nom=nom, telephone=telephone, origine="site",
                                               civilite="Monsieur" if prenom == "Bernard" else "Madame",
-                                              responsable=agent)
+                                              courriel=f"{prenom}.{nom}@exemple.fr".lower(), responsable=agent)
             quand = maintenant - timedelta(days=jours)
             lien = Proprietaire.objects.create(maison=maisons[rang], personne=vendeur, titre=Proprietaire.Titre.SEUL,
                                                justificatif_vu_le=quand.date())
@@ -272,8 +272,8 @@ class Command(BaseCommand):
                                  communes="Ventabren, Éguilles, Aix ouest")
         Financement.objects.create(personne=couple, type=Financement.Type.PRET, montant=700000, apport=500000)
         for jour, heure_, qui, interet, retour in [
-            (1, 11, famille, "fort", "Coup de cœur pour le jardin et la pièce de vie. Reviendront avec un artisan."),
-            (3, 15, couple, "moyen", "Aiment le quartier. La cuisine demandera des travaux."),
+            (1, 11, famille, "fort", "Ils ont eu un coup de cœur pour le jardin et la pièce de vie. Ils reviendront avec un artisan."),
+            (3, 15, couple, "moyen", "Ils aiment le quartier. Pour eux, la cuisine demandera des travaux."),
         ]:
             passee = Visite.objects.create(maison=maisons[0], responsable=agent, interet=interet, retour=retour,
                                            avis_prix="correct" if interet == "fort" else "cher",

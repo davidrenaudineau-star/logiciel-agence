@@ -16,6 +16,25 @@ from .models import CompteRendu, Journal, Mandat, Visite
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
+def _insecable(texte):
+    """Un montant, une heure ou la signature ne se coupent pas en fin de ligne : « 895 000 € », « 14 h 30 »."""
+    import re
+    texte = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", "\u202f", texte)
+    texte = re.sub(r"(?<=\d) (?=(€|h\b|%))", "\u00a0", texte)
+    texte = re.sub(r"(?<=\d\u00a0h) (?=\d\d\b)", "\u00a0", texte)
+    return re.sub(r" (?=[·?!])", "\u00a0", texte)
+
+
+def _sans_insecable(texte):
+    return (texte or "").replace("\u202f", " ").replace("\u00a0", " ")
+
+
+def empreinte(texte):
+    """De quoi savoir que le texte validé ou noté comme envoyé est bien celui que l'écran montrait."""
+    import hashlib
+    return hashlib.sha256(_sans_insecable(texte).replace("\r\n", "\n").strip().encode()).hexdigest()[:16]
+
+
 def lundi_de(jour):
     return jour - timedelta(days=jour.weekday())
 
@@ -65,17 +84,28 @@ def _lisible(visite):
     return "" if visites.alerte_du_retour(visite, visite.retour) else visite.retour.strip()
 
 
+def _visite_d_avant(visite):
+    """La visite précédente de la même maison par les mêmes acheteurs, ou rien."""
+    from . import visites
+    premier = visite.visiteurs.order_by("pk").first()
+    if premier is None:
+        return None
+    return visites._tenues(premier, visite.maison).filter(creneau__lt=visite.creneau).order_by("-creneau").first()
+
+
 def _de_la_visite(visite):
     """Une visite, en une ou deux phrases : ce que l'agent a écrit pour le vendeur, puis l'avis et la suite."""
     from . import visites
     jour = _jour(timezone.localdate(visite.creneau)).capitalize()
-    seconde = visites.rang(visite) > 1
+    avant = _visite_d_avant(visite)
+    venus = f"des acheteurs venus {_jour(timezone.localdate(avant.creneau))}" if avant else ""
     retour = _lisible(visite) if visite.retour_saisi_le else ""
     if not retour:
-        debut = f"{jour}, seconde visite d’acheteurs déjà venus." if seconde else f"{jour} : la visite a eu lieu."
+        debut = (f"{jour} : les acheteurs venus {_jour(timezone.localdate(avant.creneau))} sont revenus pour une "
+                 "nouvelle visite." if avant else f"{jour} : la visite a eu lieu.")
         return f"{debut} Je vous écris le retour des visiteurs au plus tard dans le prochain point."
-    if seconde:
-        jour += ", seconde visite d’acheteurs déjà venus"
+    if avant:
+        jour += f", nouvelle visite {venus}"
     avis = [morceau for morceau in (
         {"fort": "sont très intéressés", "moyen": "sont moyennement intéressés",
          "faible": "sont peu intéressés"}.get(visite.interet, ""),
@@ -87,8 +117,11 @@ def _de_la_visite(visite):
         suite = ""  # le retour le dit déjà
     if retour[-1] not in ".!?…":
         retour += "."
-    return " ".join(morceau for morceau in (f"{jour} : {retour}", f"Ils {' et '.join(avis)}." if avis else "", suite)
-                    if morceau)
+    freins = visites.freins_dits(visite)  # dits ici comme dans le retour envoyé seul : le vendeur ne lit pas moins
+    frein = (f"Ce qui les {'a arrêtés' if visite.suite == 'sans_suite' else 'fait hésiter'} : {pieces._liste(freins)}."
+             if freins else "")
+    return " ".join(morceau for morceau in (f"{jour} : {retour}", f"Ils {' et '.join(avis)}." if avis else "", frein,
+                                            suite) if morceau)
 
 
 def _de_l_annulation(visite):
@@ -99,8 +132,11 @@ def _de_l_annulation(visite):
     return f"La visite prévue {jour} n’a pas eu lieu : {cause}."
 
 
-def _pieces(maison):
-    """Les documents qui manquent encore pour la vente : ceux du vendeur, puis les diagnostics à faire établir."""
+def _pieces(maison, deja_dit=""):
+    """Les documents qui manquent encore pour la vente : ceux du vendeur, puis les diagnostics à faire établir.
+
+    Si le point précédent, parti chez le vendeur, donnait déjà la même liste, elle n'est pas répétée.
+    """
     toutes = pieces.lignes(maison)
     du_vendeur = [l["ligne"].cle for l in pieces._attendues_du_vendeur(toutes) if l["quand"] != "utile"]
     if {"dommages", "travaux"} <= set(du_vendeur):  # les mêmes travaux : dits une seule fois
@@ -117,8 +153,35 @@ def _pieces(maison):
         phrases.append("Pour le dossier du notaire, il me manque encore de votre côté : " + pieces._liste(noms) + ".")
     if autres:
         phrases.append(("Il reste aussi un diagnostic à faire établir : " if len(autres) == 1 else
-                        "Il reste aussi des diagnostics à faire établir : ") + pieces._liste(autres) + ".")
+                        "Il reste aussi des diagnostics à faire établir : ") + pieces._liste(autres)
+                       + ". Je m’en occupe : rien n’est commandé sans votre accord sur le devis.")
+    if phrases and all(phrase in _sans_insecable(deja_dit) for phrase in phrases):
+        restes = []
+        if noms:
+            restes.append("il me manque toujours " + ("un document" if len(noms) == 1 else f"{len(noms)} documents")
+                          + " de votre côté")
+        if autres:
+            restes.append(("un diagnostic reste" if len(autres) == 1 else f"{len(autres)} diagnostics restent")
+                          + " à faire établir")
+        return ["Dossier du notaire : rien de nouveau depuis le dernier point, " + " et ".join(restes)
+                + ". La liste est dans mon message précédent ; je vous la renvoie si vous le souhaitez."]
     return [" ".join(phrases)] if phrases else []
+
+
+def _dernier_parti(mandat, debut):
+    """Le texte du dernier point parti chez le vendeur avant cette semaine, ou rien."""
+    avant = CompteRendu.objects.filter(mandat=mandat, semaine_du__lt=debut, envoye_le__isnull=False).order_by(
+        "-semaine_du").first()
+    return (parti(avant) or avant.texte) if avant else ""
+
+
+def _prochain_point(fin, maintenant):
+    """Le jour du prochain point : le lundi qui suit, ou le premier jour ouvré après lui s'il est férié."""
+    from .horaires import est_ferie
+    jour = max(fin, lundi_de(timezone.localdate(maintenant))) + timedelta(days=7)
+    while est_ferie(jour) or jour.weekday() > 4:
+        jour += timedelta(days=1)
+    return jour
 
 
 def faits(mandat, debut, maintenant=None):
@@ -135,7 +198,8 @@ def faits(mandat, debut, maintenant=None):
         "a_venir": list(de_la_maison.filter(annulee_le__isnull=True, vendeur_d_accord_le__isnull=False,
                                             creneau__gt=maintenant, creneau__date__lt=fin + timedelta(days=14))
                         .order_by("creneau")),
-        "prix": list(de_la_maison.filter(annulee_le__isnull=True, retour_saisi_le__isnull=False, creneau__date__lt=fin)
+        "prix": list(de_la_maison.filter(annulee_le__isnull=True, retour_saisi_le__isnull=False, creneau__date__lt=fin,
+                                         vendeur_d_accord_le__isnull=False)
                      .exclude(avis_prix="").values_list("avis_prix", flat=True)),
         "proposees": Rapprochement.objects.filter(maison=mandat.maison, propose_le__date__gte=debut,
                                                   propose_le__date__lt=fin).count(),
@@ -145,9 +209,12 @@ def faits(mandat, debut, maintenant=None):
 def rediger(mandat, debut, maintenant=None):
     """Le texte de la semaine et ses chiffres, d'après ce qui est enregistré. Rien d'autre."""
     from .parcours import fin_du_mandat
+    maintenant = maintenant or timezone.now()
     f = faits(mandat, debut, maintenant)
     fin = debut + timedelta(days=7)
     dimanche = fin - timedelta(days=1)
+    # Un point rattrapé parle d'une semaine plus ancienne : il ne dit pas « la semaine dernière ».
+    quand = "la semaine dernière" if fin == lundi_de(timezone.localdate(maintenant)) else "cette semaine-là"
     lignes = [f"Voici le point de la semaine du {_jour(debut)} au {_jour(dimanche)} pour votre maison.",
               _annonce(mandat, fin)]
     tenues = f["tenues"]
@@ -155,14 +222,14 @@ def rediger(mandat, debut, maintenant=None):
     # Tant que l'annonce n'est pas montrée, l'absence de visite ne se commente pas.
     diffusee = annonce is not None and annonce.etat in ("avant_premiere", "en_ligne")
     if f["proposees"]:
-        lignes.append("La semaine dernière, j’ai proposé votre maison à "
+        lignes.append(f"{quand.capitalize()}, j’ai proposé votre maison à "
                       + ("un acheteur que nous suivons." if f["proposees"] == 1 else
                          f"{f['proposees']} acheteurs que nous suivons."))
     if tenues:
         nombre = "Une visite a eu lieu" if len(tenues) == 1 else f"{len(tenues)} visites ont eu lieu"
-        lignes.append(f"{nombre} la semaine dernière.\n" + "\n".join(_de_la_visite(v) for v in tenues))
+        lignes.append(f"{nombre} {quand}.\n" + "\n".join(_de_la_visite(v) for v in tenues))
     elif diffusee:
-        lignes.append("Il n’y a pas eu de visite la semaine dernière.")
+        lignes.append(f"Il n’y a pas eu de visite {quand}.")
     if f["annulees"]:
         lignes.append("\n".join(_de_l_annulation(v) for v in f["annulees"][:4]))
     if f["a_venir"]:
@@ -175,12 +242,12 @@ def rediger(mandat, debut, maintenant=None):
     if chers and len(f["prix"]) >= 3:  # sur un ou deux retours, le chiffre alarmerait pour rien
         lignes.append(f"Depuis le début de la vente, {chers} retour{'s' if chers > 1 else ''} sur {len(f['prix'])} "
                       f"{'jugent' if chers > 1 else 'juge'} le prix élevé.")
-    lignes += _pieces(mandat.maison)
+    lignes += _pieces(mandat.maison, _dernier_parti(mandat, debut))
     terme = fin_du_mandat(mandat)
     if terme and terme < fin:  # il n'y aura pas d'autre point : on ne le promet pas
         lignes.append(f"Votre mandat est arrivé à son terme le {_jour(terme).split(' ', 1)[1]}. Une question ? Appelez-moi.")
     else:
-        lignes.append("Prochain point en début de semaine prochaine. Une question d’ici là ? Appelez-moi.")
+        lignes.append(f"Prochain point {_jour(_prochain_point(fin, maintenant))}. Une question d’ici là ? Appelez-moi.")
     return {"visites": len(tenues)}, "\n\n".join(lignes)
 
 
@@ -215,7 +282,10 @@ def alertes(compte_rendu, maintenant=None):
     liste = []
     for visite in f["tenues"]:
         jour = _jour(timezone.localdate(visite.creneau))
-        if not visite.retour_saisi_le:
+        if not visite.retour_saisi_le and _visite_d_avant(visite):
+            liste.append(f"Nouvelle visite de {jour} sans retour saisi : appelez ces acheteurs avant d’envoyer, "
+                         "c’est ce que le vendeur attend le plus.")
+        elif not visite.retour_saisi_le:
             liste.append(f"Le retour de la visite de {jour} n’est pas saisi : le point dira seulement qu’il suivra. "
                          "Saisissez-le d’abord si vous l’avez.")
         elif not _lisible(visite):
@@ -232,12 +302,25 @@ def alertes(compte_rendu, maintenant=None):
     return liste
 
 
+def _mots_du_gabarit(compte_rendu):
+    """Les mots que le logiciel écrit lui-même (jours, mois, formules) : ils ne nomment personne, même si un visiteur
+    s'appelle Lundi, Avril ou Point. Les retours des visites n'en font pas partie."""
+    import re
+    from . import visites
+    texte = rediger(compte_rendu.mandat, compte_rendu.semaine_du)[1]
+    for retour in Visite.objects.filter(maison=compte_rendu.mandat.maison).exclude(retour="").values_list("retour", flat=True):
+        texte = texte.replace(retour.strip(), " ")
+    return frozenset(visites._lettres(mot) for mot in re.findall(r"[^\W\d_]+", texte))
+
+
 def controle(compte_rendu, texte=None):
-    """Pourquoi ce texte ne peut pas partir chez le vendeur : il nomme un visiteur, ou donne ses coordonnées ou son budget."""
+    """Pourquoi ce texte ne peut pas partir chez le vendeur : il nomme un visiteur, donne ses coordonnées ou son budget,
+    ou répète ce que le visiteur a demandé de taire."""
     from . import visites
     texte = compte_rendu.texte if texte is None else texte
+    connus = _mots_du_gabarit(compte_rendu)
     for visite in Visite.objects.filter(maison=compte_rendu.mandat.maison).prefetch_related("visiteurs"):
-        refus = visites.alerte_du_retour(visite, texte)
+        refus = visites.alerte_du_retour(visite, texte, connus) or visites.a_taire_dit(visite, texte)
         if refus:
             return refus
     return ""
@@ -284,7 +367,7 @@ def _chiffres_des_sites(compte_rendu):
         valeur = chiffres.get(cle)
         if isinstance(valeur, int):
             dits.append(f"{valeur} {un if valeur < 2 else des}")
-    return f"Sur les sites d’annonces la semaine dernière : {' et '.join(dits)}." if dits else ""
+    return f"Sur les sites d’annonces, la même semaine : {' et '.join(dits)}." if dits else ""
 
 
 def message(compte_rendu, agent=None):
@@ -301,7 +384,7 @@ def message(compte_rendu, agent=None):
         if apres is None:
             apres = len(blocs) - 2 if blocs and blocs[-1].startswith("Prochain point") else len(blocs) - 1
         blocs.insert(apres + 1, sites)
-    return "\n\n".join([pieces._salut(maison)] + blocs + [pieces._signature(agent)])
+    return _insecable("\n\n".join([pieces._salut(maison)] + blocs + [pieces._signature(agent).replace(" · ", "\n")]))
 
 
 def en_retard(compte_rendu, maintenant=None):
@@ -335,7 +418,7 @@ def rouvrir(compte_rendu, auteur):
 
 
 @transaction.atomic
-def noter_l_envoi(compte_rendu, auteur, maintenant=None):
+def noter_l_envoi(compte_rendu, auteur, maintenant=None, vu=None, canal=""):
     """« C'est envoyé au vendeur » : le texte parti est gardé dans l'historique de la maison et de chaque vendeur."""
     maintenant = maintenant or timezone.now()
     compte_rendu = CompteRendu.objects.select_for_update().select_related("mandat__maison").get(pk=compte_rendu.pk)
@@ -351,13 +434,18 @@ def noter_l_envoi(compte_rendu, auteur, maintenant=None):
     if not a_qui:
         raise ValidationError("Personne à qui écrire pour ce vendeur : notez d’abord son représentant sur le mandat.")
     parti = message(compte_rendu, auteur)
+    if vu is not None and vu != empreinte(parti):  # corrigé ailleurs depuis : ce n'est pas ce texte qui est parti
+        raise ValidationError("Le texte a changé depuis l’affichage de cet écran. Relisez-le ci-dessous : si c’est "
+                              "une autre version qui est partie, rouvrez le compte rendu pour remettre le bon texte.")
     compte_rendu.envoye_le = maintenant
     compte_rendu.save(update_fields=["envoye_le"])
-    nom = titre(compte_rendu) + (f", remis à {representant}" if representant else "")
+    nom = (titre(compte_rendu) + (f", remis à {representant}" if representant else "")
+           + (f", {courriers.CANAUX[canal]}" if canal in courriers.CANAUX else ""))
     courriers.garder(a_qui, maison, auteur, nom, parti, maintenant)
     # Les retours que le vendeur vient de lire sont dits : ils ne se réécrivent plus et ne sont plus « à envoyer ».
     for visite in faits(compte_rendu.mandat, compte_rendu.semaine_du, maintenant)["tenues"]:
-        if visite.retour_saisi_le and not visite.vendeur_informe_le and visite.retour.strip() in parti:
+        if (visite.retour_saisi_le and not visite.vendeur_informe_le
+                and _sans_insecable(_insecable(visite.retour.strip())) in _sans_insecable(parti)):
             visite.vendeur_informe_le = maintenant
             visite.save(update_fields=["vendeur_informe_le"])
     Journal.objects.create(auteur=auteur, par_ia=False, action="compte rendu envoyé",
@@ -369,5 +457,6 @@ def parti(compte_rendu):
     """Le message tel qu'il est parti : celui qui est gardé, pas un texte recalculé."""
     from .models import Echange
     garde = Echange.objects.filter(maison=compte_rendu.mandat.maison, canal=courriers.CANAL,
-                                   suite__startswith=titre(compte_rendu)).order_by("pk").first()
+                                   suite__startswith=titre(compte_rendu), quand__date__gte=compte_rendu.semaine_du,
+                                   quand__date__lt=compte_rendu.semaine_du + timedelta(days=300)).order_by("pk").first()
     return garde.texte if garde else ""

@@ -212,7 +212,9 @@ def noter_appel_sans_reponse(tache, auteur, maintenant=None):
 @transaction.atomic
 def corriger_compte_rendu(compte_rendu, auteur, texte):
     """L'agent reprend le texte écrit par l'IA avant de le valider."""
-    texte = texte.strip()[:4000]
+    texte = texte.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if len(texte) > 4000:  # couper sans le dire ferait valider un texte que l'agent n'a pas écrit
+        raise ValidationError(f"Ce texte est trop long ({len(texte)} caractères, 4 000 au plus) : raccourcissez-le.")
     if texte and texte != compte_rendu.texte and not compte_rendu.valide_par_id:
         compte_rendu.texte = texte
         if not compte_rendu.ecrit_par_ia:  # repris par l'agent : le texte ne suit plus les faits tout seul
@@ -443,7 +445,7 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
     ecart = ""
     if isinstance(annoncees, int) and annoncees != visites.count():
         ecart = (f"Le compte rendu annonce {annoncees} visite{'s' if annoncees > 1 else ''}, "
-                 f"{visites.count()} {'sont enregistrées' if visites.count() > 1 else 'est enregistrée'} cette semaine.")
+                 f"{visites.count()} {'sont enregistrées' if visites.count() > 1 else 'est enregistrée'} pour cette semaine-là.")
     jours = None
     if mandat.signe_le:
         jours = ((maintenant or timezone.now()) - mandat.signe_le).days
@@ -451,7 +453,7 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
     texte = sans_accents(compte_rendu.texte)
     alertes = [ecart] if ecart else []
     if visites.exists() and not retours.exists() and compte_rendu.texte.strip() and compte_rendu.ecrit_par_ia:
-        alertes.append("Aucun retour de visite n’est saisi cette semaine : ce que le texte dit des visiteurs ne "
+        alertes.append("Aucun retour de visite n’est saisi pour cette semaine-là : ce que le texte dit des visiteurs ne "
                        "s’appuie sur rien. Saisissez les retours, ou corrigez le texte.")
     mot = next((m for m in MOTS_ENTHOUSIASTES if sans_accents(m) in texte), "")
     if mot and not visites.filter(interet="fort").exists():

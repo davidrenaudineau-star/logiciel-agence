@@ -43,6 +43,18 @@ def propositions_refusees(personne):
     return accords.filter(retire_le__isnull=False).exists() and not accords.filter(retire_le__isnull=True).exists()
 
 
+RELANCE = "Où en est sa recherche"
+
+
+def relance_recente(personne, maintenant=None):
+    """La date de la dernière relance écrite sur sa recherche, si elle a moins de trente jours : pas deux par mois."""
+    from datetime import timedelta
+    depuis = (maintenant or timezone.now()) - timedelta(days=30)
+    dernier = Echange.objects.filter(personne=personne, canal=CANAL, suite__startswith=RELANCE,
+                                     quand__gte=depuis).order_by("-quand").first()
+    return dernier.quand if dernier else None
+
+
 def represente_par(personne):
     """Le représentant d'une personne à qui l'on n'écrit pas en direct (protégée, sous curatelle, société), ou rien."""
     from .pieces import SANS_SALUT
@@ -63,18 +75,23 @@ def modeles(personne, utilisateur, maintenant=None):
         liste.append(("rendez_vous", "Confirmer notre rendez-vous",
                       f"Je vous confirme notre rendez-vous {pieces._jour_long(quand.date())} à {heure}{lieu}. "
                       "En cas d’empêchement, un simple message suffit."))
+    from django.db.models import Q
+    from .models import Maison
+    vend = any(personne in pieces.vendeurs(maison) for maison in Maison.objects.filter(
+        Q(proprietaires__personne=personne) | Q(demandes__personne=personne)).distinct())
+    sujet = "la vente de votre maison" if vend else "[à compléter]"
     liste.append(("pas_joint", "Je n’ai pas pu vous joindre",
-                  "J’ai essayé de vous joindre aujourd’hui au sujet de [à compléter]. Dites-moi quand vous rappeler, "
-                  "ou répondez-moi simplement par écrit."))
+                  f"J’ai essayé de vous joindre aujourd’hui au sujet de {sujet}. Dites-moi quand vous rappeler, "
+                  "ou répondez-moi simplement par écrit. Si vous préférez que je ne vous rappelle pas, dites-le-moi."))
     if personne.echanges.filter(canal="estimation").exists() and not personne.proprietes.filter(
             maison__mandats__signe_le__isnull=False).exists():
         liste.append(("apres_estimation", "Après l’estimation",
                       "Je reviens vers vous après la remise de l’estimation de votre maison. Avez-vous des questions "
                       "sur le prix ou sur la suite ? Je vous rappelle au moment qui vous arrange, sans engagement de "
                       "votre part."))
-    if personne.recherches.exists() and not propositions_refusees(personne):
+    if personne.recherches.exists() and not propositions_refusees(personne) and not relance_recente(personne, maintenant):
         liste.append(("recherche", "Où en est sa recherche",
-                      "Où en est votre recherche ? Si vos critères ont changé (budget, communes, surface), dites-le-moi : "
+                      "Je reviens vers vous pour savoir où en est votre recherche. Si vos critères ont changé (budget, communes, surface), dites-le-moi : "
                       "je corrige ce que j’ai noté, pour mieux cibler ce que je vous propose. Si vous avez trouvé, ou si "
                       "vous ne souhaitez plus de messages, dites-le-moi aussi : j’arrête."))
     return liste
@@ -122,7 +139,7 @@ def refus(personne, texte, canal=None):
         Q(proprietaires__personne=personne) | Q(demandes__personne=personne)).distinct()
         if personne in pieces.vendeurs(maison)]
     for visite in Visite.objects.filter(maison__in=les_siennes).exclude(visiteurs=personne).prefetch_related("visiteurs"):
-        fuite = visites.alerte_du_retour(visite, texte)
+        fuite = visites.alerte_du_retour(visite, texte) or visites.a_taire_dit(visite, texte)
         if fuite:
             return fuite
     lignes = [ligne.strip() for ligne in texte.splitlines() if ligne.strip()]

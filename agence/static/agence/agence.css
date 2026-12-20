@@ -765,7 +765,8 @@ button.bouton--lien{width:100%}
 .fil__message summary{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font:600 14px/20px var(--texte);cursor:pointer;list-style:none}
 .fil__message summary::-webkit-details-marker{display:none}
 .fil__message[open] summary{color:var(--second)}
-.fil__message p{margin-top:4px;padding:10px 12px;background:var(--carte);border:1px solid var(--filet);border-radius:12px;font-size:15px;line-height:22px;color:var(--encre);overflow-wrap:anywhere}
+.fil__message{margin-bottom:-8px}
+.fil__message p{margin-top:4px;margin-bottom:8px;padding:10px 12px;background:var(--carte);border:1px solid var(--filet);border-radius:12px;font:400 16px/24px var(--titre);color:var(--encre);overflow-wrap:anywhere}
 .modeles{display:flex;flex-direction:column;margin:0 0 20px;background:var(--carte);border:1px solid var(--filet);border-radius:16px;overflow:hidden}
 .modeles a{display:flex;justify-content:space-between;align-items:center;min-height:52px;padding:8px 14px;color:var(--encre);font:500 16px/22px var(--texte)}
 .modeles a + a{border-top:1px solid var(--filet)}
@@ -775,5 +776,9 @@ button.bouton--lien{width:100%}
 .envoi-fait .icone{flex:none;width:20px;height:20px;margin-top:1px;color:var(--action)}
 .envoi{display:flex;flex-direction:column;gap:8px;margin:16px 0 8px}
 .envoi .bouton--lien{margin:0;width:100%}
-.envoi__fait{color:var(--encre);font-weight:600}
-.envoi + form{margin-top:8px}
+.envoi__fait{color:var(--encre);font-weight:600;background:var(--carte);box-shadow:inset 0 0 0 1px var(--filet)}
+.envoi__note{margin-top:12px}
+.envoi__note .choix{margin-bottom:8px}
+.envoi__note + form .bouton--texte{padding-left:0}
+.saisie textarea.js-grandit,.lecture--message p{font:400 17px/26px var(--titre)}
+.saisie .groupe{border-color:var(--filet)}
