@@ -935,16 +935,22 @@ def pieces(request, pk):
     papiers = [l for l in toutes if l["ligne"].groupe == "papiers"]
     attente = lambda groupe: len([l for l in groupe if l["manque"]])
     a_demander = any(l["ligne"].par == "vendeur" and l["etat"] in ("a_demander", "perimee") for l in toutes)
+    accuse = dossier.accuse_de_reception(maison, request.user)
+    # Personne à qui écrire en direct (personne protégée, société) : on écrit à son représentant.
+    representant = "" if vendeurs else next(
+        (lien.represente_par for lien in maison.proprietaires.order_by("pk") if lien.represente_par), "")
     # Un long message part par courriel ; le SMS dit seulement qu'il arrive.
     prevus = (
-        ("accuse", "Accusé de réception", dossier.accuse_de_reception(maison, request.user), "accuse",
+        ("accuse", "Accusé de réception", accuse, "accuse",
          "Vos documents sont bien arrivés", "", ""),
-        ("rapports", "Rapports des diagnostics", dossier.message_des_rapports(maison, request.user), "rapports",
+        ("rapports", "Rapports des diagnostics", dossier.message_des_rapports(maison, request.user, bool(courriels)), "rapports",
          "Les diagnostics de votre maison", "", "les rapports des diagnostics de votre maison"),
         ("passage", "Passage du diagnostiqueur", dossier.message_du_passage(maison, request.user), "passage",
          "Passage du diagnostiqueur", "", ""),
         ("demande", "Documents à réunir" if a_demander else "Rappel des documents",
-         dossier.message_au_vendeur(maison, request.user), "demander_au_vendeur" if a_demander else "",
+         # l'accusé dit déjà ce qui manque : pas de rappel le même jour
+         "" if accuse and not a_demander else dossier.message_au_vendeur(maison, request.user),
+         "demander_au_vendeur" if a_demander else "",
          "Documents pour la vente de votre maison",
          "Les pièces passent à « demandé », et une relance s’ajoute à votre liste dans une semaine." if a_demander else "",
          "la liste des documents à réunir pour le notaire"))
@@ -965,6 +971,7 @@ def pieces(request, pk):
         "a_commander_noms": "" if refus else phrase(l["ligne"].nom for l in dossier.a_commander(maison)),
         "avant_commande": phrase(dossier.questions_avant_commande(maison)),
         "cabinet": next((p.cabinet for p in commandes if p.cabinet), ""),
+        "commandes_noms": ", ".join(dossier.PAR_CLE[p.cle].nom.split(" (")[0] for p in commandes if p.cle in dossier.PAR_CLE),
         "visite_le": passage.visite_le.strftime("%d/%m/%Y") if passage else "",
         "visite_heure": passage.visite_heure.strftime("%H h %M").replace(" h 00", " h").lstrip("0")
         if passage and passage.visite_heure else "",
@@ -972,7 +979,30 @@ def pieces(request, pk):
         "a_transmettre": any(l["fait"] and l["piece"].fichier for l in toutes),
         "pour_visiteur": any(l["fait"] and l["piece"].fichier and l["ligne"].cle in ("dpe", "audit", "erp") for l in toutes),
         "courriers": courriers, "telephones": ",".join(v.telephone.replace(" ", "") for v in vendeurs if v.telephone),
-        "courriels": courriels})
+        "courriels": courriels, "representant": representant, "sans_destinataire": not vendeurs,
+        "titulaire": request.user.role == request.user.Role.TITULAIRE})
+
+
+@reserve_a_l_agence
+def reglage_termites(request):
+    """Les zones à termites se notent une fois pour toute l'agence. Seul le titulaire de la carte le fait."""
+    from . import pieces as dossier
+    if request.user.role != request.user.Role.TITULAIRE:
+        raise PermissionDenied
+    suite = request.GET.get("maison", "")
+    retour = reverse("questions_maison", args=[int(suite)]) if suite.isascii() and suite.isdigit() else reverse("aujourd_hui")
+    erreur = ""
+    if request.method == "POST":
+        try:
+            dossier.regler_les_zones_termites(request.user, request.POST.get("zones", ""))
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            messages.success(request, "Zones à termites enregistrées pour toute l’agence.")
+            return redirect(retour)
+    return render(request, "agence/reglage_termites.html", {
+        "onglet": "dossiers", "erreur": erreur, "retour": retour,
+        "zones": request.POST.get("zones", "") if erreur else dossier.zones_termites()})
 
 
 @reserve_a_l_agence
@@ -1165,4 +1195,6 @@ def questions_maison(request, pk):
     return render(request, "agence/questions_maison.html", {
         "onglet": "dossiers", "maison": maison, "erreur": erreur,
         "annee": request.POST.get("annee", "") if erreur else (maison.annee_construction or ""),
-        "au_vendeur": [q for q in questions if q[3] == "vendeur"], "a_l_agence": [q for q in questions if q[3] == "agence"]})
+        "au_vendeur": [q for q in questions if q[3] == "vendeur"], "a_l_agence": [q for q in questions if q[3] == "agence"],
+        "zone_reglee": dossier.zone_termites_connue(maison), "zones": dossier.zones_termites(),
+        "titulaire": request.user.role == request.user.Role.TITULAIRE})

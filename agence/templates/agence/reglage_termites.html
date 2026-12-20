@@ -1,0 +1,20 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Zones à termites · Réglage de l’agence{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{{ retour }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Retour</a>
+<header class="tete">
+<p class="etiquette">Réglage de l’agence</p>
+<h1>Zones à termites</h1>
+<p class="guide guide--petit">Dans ces zones, le diagnostic termites est compté d’office pour chaque maison, sans poser la question. À remplir d’après l’arrêté du préfet : c’est le titulaire de la carte qui le confirme.</p>
+</header>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<div class="groupe">
+<p class="champ"><label for="id_zones"><span>Débuts de codes postaux</span><i>séparés par des virgules</i></label><input id="id_zones" name="zones" inputmode="text" maxlength="120" value="{{ zones }}"></p>
+</div>
+<p class="note note--avant">« 13 » couvre tout le département ; « 13510 » une seule commune. Laissez vide pour reposer la question à chaque maison.</p>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+{% endblock %}

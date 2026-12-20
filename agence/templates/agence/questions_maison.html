@@ -16,8 +16,11 @@
 </div>
 {% for champ, nom, reponse, qui in au_vendeur %}{% include "agence/_question.html" %}{% endfor %}
 <h2 class="titre-groupe">À vérifier par l’agence</h2>
-{% for champ, nom, reponse, qui in a_l_agence %}{% include "agence/_question.html" %}{% endfor %}
-<p class="note note--avant">Zone à termites : ne la demandez pas au vendeur. La carte des arrêtés est sur le site de la préfecture, et le diagnostiqueur le sait.</p>
+{% if zone_reglee %}<div class="points"><p class="point point--fait"><span class="point__coche"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="point__texte"><b>Zone à termites : oui</b><i>Réglage de l’agence · codes postaux en {{ zones }}</i></span></p></div>
+{% else %}{% for champ, nom, reponse, qui in a_l_agence %}{% include "agence/_question.html" %}{% endfor %}
+<p class="note note--avant">Zone à termites : ne la demandez pas au vendeur. La carte des arrêtés est sur le site de la préfecture, et le diagnostiqueur le sait.</p>{% endif %}
+{% if titulaire %}<p class="note note--avant"><a class="lien" href="{% url 'reglage_termites' %}?maison={{ maison.pk }}">{% if zones %}Modifier les zones à termites de l’agence{% else %}Régler les zones à termites une fois pour toute l’agence{% endif %}</a></p>
+{% elif not zone_reglee %}<p class="note note--avant">Le titulaire de la carte peut noter les zones classées une fois pour toute l’agence : la question ne se posera plus.</p>{% endif %}
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>
 {% endblock %}

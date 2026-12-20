@@ -31,7 +31,7 @@
 <p class="champ"><label for="id_fait_le"><span>Fait le</span><i>la date en première page</i></label><input id="id_fait_le" name="fait_le" class="js-date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="{{ saisie.fait_le }}"></p>
 </div>{% endif %}
 {% if ligne.cle == "dpe" %}{% include "agence/_dpe.html" %}{% endif %}
-{% if resultats %}<fieldset class="choix"><legend>Conclusion</legend><div class="choix__options choix__options--pile">
+{% if resultats %}<fieldset class="choix"><legend>Conclusion</legend><div class="choix__options choix__options--deux diag__conclusion diag__conclusion--seule">
 {% for valeur, nom in resultats %}<label><input type="radio" name="resultat" value="{{ valeur }}"{% if saisie.resultat == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div></fieldset>{% endif %}
 <div class="groupe">
 <p class="champ"><label for="id_note"><span>Note</span><i>facultatif</i></label><textarea id="id_note" name="note" maxlength="200" rows="2" placeholder="{% if diagnostic %}Cabinet, points à signaler{% else %}Vue sur papier chez le vendeur{% endif %}">{{ saisie.note }}</textarea></p>

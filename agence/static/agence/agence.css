@@ -557,3 +557,13 @@ a.bouton{text-decoration:none}
 .choix__options--sept{grid-template-columns:repeat(7,1fr);gap:6px}
 .choix__options--sept span{min-height:48px}
 @media (max-width:359px){.choix__options--sept{grid-template-columns:repeat(4,1fr);gap:8px}}
+/* Troisième relecture : coupures de ligne, libellés du DPE, pied de page */
+.etat--piece{text-wrap:wrap}
+.diag__dpe .champ label{flex-wrap:wrap;row-gap:2px}
+.diag__dpe .champ label i{flex-basis:100%;text-align:left}
+.diag__dpe .champ input{min-height:34px}
+.sans-barre .page > .apres-vide:last-child,.sans-barre .page > .replie:last-child,.sans-barre .page > .note:last-child{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
+.diag__conclusion--seule{margin-top:0}
+@media (max-width:359px){.choix__options--sept{grid-template-columns:repeat(7,1fr);gap:4px}.choix__options--sept span{font-size:15px;padding:0}}
+.diag__conclusion--seule{margin-left:0;padding-left:0;border-left:0}
+.replie--bouton > summary{text-align:center}

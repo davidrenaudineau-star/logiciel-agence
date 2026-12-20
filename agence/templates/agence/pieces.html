@@ -21,7 +21,7 @@
 {% for l in diagnostics %}{% include "agence/_ligne_piece.html" %}{% endfor %}
 </div>
 {% if a_commander and avant_commande %}<p class="note note--alerte">Avant de commander, il reste à trancher : {{ avant_commande }}. <a href="{% url 'questions_maison' maison.pk %}">Répondre aux questions</a></p>
-{% elif a_commander or commandes %}<details class="replie replie--bouton"{% if saisie.action == "commander" %} open{% endif %}><summary class="bouton bouton--doux{% if not a_commander %} bouton--attente{% endif %} bouton--large">{% if a_commander %}Commander {{ a_commander|length|pluralize:"le,les" }} {{ a_commander|length }} diagnostic{{ a_commander|pluralize }}{% elif visite_le %}Changer le jour de passage{% else %}Noter le jour de passage{% endif %}</summary>
+{% elif a_commander or commandes %}<details class="replie replie--bouton"{% if saisie.action == "commander" %} open{% endif %}><summary class="bouton bouton--doux{% if not a_commander %} bouton--attente{% endif %} bouton--large">{% if a_commander %}Commander {{ a_commander|length|pluralize:"le,les" }} {{ a_commander|length }} diagnostic{{ a_commander|pluralize }}{% elif visite_le %}{{ commandes_noms }} : changer le jour de passage{% else %}{{ commandes_noms }} : noter le jour de passage{% endif %}</summary>
 <form method="post" class="saisie saisie--courte">{% csrf_token %}
 <div class="groupe">
 <p class="champ"><label for="id_cabinet"><span>Cabinet</span><i>facultatif</i></label><input id="id_cabinet" name="cabinet" maxlength="80" placeholder="Nom du diagnostiqueur" value="{{ saisie.cabinet|default:cabinet }}"></p>
@@ -42,6 +42,7 @@
 
 {% if courriers %}<section aria-labelledby="t-courriers"><h2 id="t-courriers">À écrire au vendeur</h2>
 {% for c in courriers %}<details class="courrier"{% if forloop.first %} open{% endif %}><summary><b>{{ c.titre }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+{% if sans_destinataire %}<p class="note note--alerte">{% if representant %}Ce vendeur ne reçoit pas de message en direct : écrivez à {{ representant }}, qui le représente.{% else %}Personne à qui écrire pour l’instant : notez le représentant du vendeur sur le mandat.{% endif %}</p>{% endif %}
 <div class="ligne-deux ligne-deux--haut">
 <a class="bouton bouton--doux bouton--lien" href="sms:{{ telephones|urlencode:',+' }}?&amp;body={{ c.sms|urlencode:'' }}">Par SMS</a>
 <a class="bouton bouton--doux bouton--lien" href="mailto:{{ courriels|urlencode:',@' }}?subject={{ c.objet|urlencode:'' }}&amp;body={{ c.texte|urlencode:'' }}">Par courriel</a>
