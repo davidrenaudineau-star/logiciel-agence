@@ -6,7 +6,7 @@ from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from . import annonces, pieces
+from . import annonces, courriers, pieces
 from .models import Annonce, Journal, Maison, Reglage
 from .parcours import a_lui
 from .views import _propre, reserve_a_l_agence
@@ -226,7 +226,9 @@ def annonce_accord(request, pk):
         action = request.POST.get("action", "")
         try:
             if action == "envoyee":
+                parti = annonces.message_d_accord(fiche, request.user)
                 annonces.noter_l_envoi(fiche, request.user)
+                courriers.garder(pieces.vendeurs(maison), maison, request.user, "Annonce à valider", parti)
             elif action == "accord":
                 annonces.noter_l_accord(fiche, request.user, request.POST.get("comment", ""))
             else:

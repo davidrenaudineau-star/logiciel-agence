@@ -134,7 +134,7 @@ class CompteRenduAValider(Base):
         cr.refresh_from_db()
         self.assertIsNone(cr.valide_par)
         self.assertRedirects(self.client.post(adresse, {"texte": "Texte repris.", "corriger": "1", "verifie": "1"}),
-                             reverse("aujourd_hui"))
+                             adresse)  # validé : l'écran propose aussitôt l'envoi au vendeur
         cr.refresh_from_db()
         self.assertEqual(cr.valide_par, self.titulaire)
         self.assertIsNotNone(cr.valide_le)

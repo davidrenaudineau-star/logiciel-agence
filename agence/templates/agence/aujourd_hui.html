@@ -21,6 +21,18 @@
 </section>
 {% endif %}
 
+{% if liste.comptes_rendus_a_envoyer %}
+<section aria-labelledby="t-envoyer">
+<h2 id="t-envoyer">À envoyer au vendeur</h2>
+<ul class="liste">
+{% for cr in liste.comptes_rendus_a_envoyer %}<li><a href="{% url 'compte_rendu' cr.pk %}">
+{% include "agence/_vignette.html" with maison=cr.mandat.maison %}
+<span class="liste__texte">{% if cr.en_retard %}<span class="pastille pastille--retard">Promis pour lundi : en retard</span>{% endif %}<b>{{ cr.mandat.maison.lieu }}</b><span>Point de la semaine, validé</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+
 {% if liste.echeances %}
 <section aria-labelledby="t-termes">
 <h2 id="t-termes">Mandats qui arrivent à terme</h2>

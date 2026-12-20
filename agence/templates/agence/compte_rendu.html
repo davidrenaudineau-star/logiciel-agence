@@ -8,19 +8,35 @@
 <p class="etiquette">Semaine du {{ cr.semaine_du|jour_long }}</p>
 <h1>Compte rendu vendeur</h1>
 </header>
+{% if cr.valide_par %}
+<div class="relecture">
+<div class="maison">
+{% if cr.mandat.maison.photo %}<img src="{% static cr.mandat.maison.photo %}" alt="" width="72" height="72">{% endif %}
+<p><b>{{ cr.mandat.maison.adresse }}</b>{% if cr.mandat.maison.commune %}<br>{{ cr.mandat.maison.commune }}{% endif %}</p>
+</div>
+{% if refus %}<p class="erreur erreur--bloc" role="alert">{{ refus }}</p>{% endif %}
+{% if cr.envoye_le %}
+<p class="envoi-fait"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Envoyé au vendeur {{ cr.envoye_le|jour_long }}. Le texte est gardé dans l’historique de la maison.</span></p>
+<article class="lettre">{{ message|linebreaks }}</article>
+{% else %}
+{% if en_retard %}<p class="note note--alerte note--bloc">Ce point était promis au vendeur pour lundi : envoyez-le aujourd’hui.</p>{% endif %}
+{% if representant %}<p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : écrivez à {{ representant }}, qui le représente.</p>{% endif %}
+<div class="bloc-action">
+{% include "agence/_courrier.html" with titre="Au vendeur : le point de la semaine" texte=message tel=tel mel=mel sujet=titre_du_message ouvert=True geste="envoye" libelle="C’est envoyé au vendeur" plein=True mel_d_abord=True %}
+</div>
+<p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} {{ cr.valide_le|jour_long }}{% endif %}. Un texte validé ne se réécrit plus : pour ajouter un mot, écrivez au vendeur depuis sa fiche.</p>
+{% endif %}
+</div>
+{% else %}
 <form method="post" class="relecture">{% csrf_token %}
 <div class="maison">
 {% if cr.mandat.maison.photo %}<img src="{% static cr.mandat.maison.photo %}" alt="" width="72" height="72">{% endif %}
 <p><b>{{ cr.mandat.maison.adresse }}</b>{% if cr.mandat.maison.commune %}<br>{{ cr.mandat.maison.commune }}{% endif %}</p>
 </div>
-{% if not cr.valide_par %}<input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule">{% endif %}
+<input type="checkbox" id="id_corriger" name="corriger" value="1" class="bascule">
 {% if cr.chiffres %}<dl class="chiffres">
 {% for nom, valeur in chiffres %}<div><dt>{{ nom|capfirst }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}
 </dl>{% endif %}
-{% if cr.valide_par %}
-<article class="lettre">{{ cr.texte|linebreaks }}</article>
-<p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} le {{ cr.valide_le|jour_long }}{% endif %}.</p>
-{% else %}
 <article class="lettre">{{ cr.texte|linebreaks }}</article>
 <textarea class="lettre lettre--saisie" id="id_texte" name="texte" rows="12" aria-label="Votre version du compte rendu">{{ cr.texte }}</textarea>
 <div class="groupe groupe--deux correction">
@@ -36,11 +52,13 @@
 {% if cr.chiffres.demandes != None or cr.chiffres.vues != None %}<li>{% if sources.chiffres_saisis %}Demandes et vues : saisies par vous.{% else %}Demandes et vues : pas encore relevées par le logiciel. Mettez les chiffres des sites d’annonces avec « Corriger ».{% endif %}</li>{% endif %}
 {% for visite in sources.retours %}<li>Visite du {{ visite.creneau|jour_long }}{% if visite.interet %} (intérêt {{ visite.interet }}{% if visite.avis_prix == "cher" %}, prix jugé trop élevé{% elif visite.avis_prix == "correct" %}, prix jugé correct{% endif %}){% endif %} : « {{ visite.retour }} »</li>{% empty %}<li>Aucun retour de visite saisi cette semaine</li>{% endfor %}
 </ul></details>
+{% if not cr.ecrit_par_ia %}<p class="note">Texte préparé par le logiciel d’après ce qui est enregistré : annonce, visites, retours. Ajoutez votre avis avec « Corriger » ; rien ne part au vendeur sans votre validation.</p>{% endif %}
 {% if cr.ecrit_par_ia %}<p class="note">Texte rédigé par l’IA à partir des visites et des chiffres de la semaine. Rien ne part au vendeur sans votre validation.</p>{% endif %}
 <label for="id_corriger" class="bouton bouton--doux bascule__bouton"><span>Corriger le texte ou les chiffres</span><span>Annuler la correction</span></label>
 {% if sources.alertes %}{% if refus %}<p class="erreur erreur--bloc" role="alert">{{ refus }}</p>{% endif %}
 <label class="coche-simple"><input type="checkbox" name="verifie" value="1"><span>J’ai vérifié {% if sources.alertes|length > 1 %}ces {{ sources.alertes|length }} points{% else %}ce point{% endif %}</span></label>{% endif %}
+{% if refus and not sources.alertes %}<p class="erreur erreur--bloc" role="alert">{{ refus }}</p>{% endif %}
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Valider ce compte rendu</button></div>
-{% endif %}
 </form>
+{% endif %}
 {% endblock %}

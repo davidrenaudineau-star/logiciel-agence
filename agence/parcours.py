@@ -114,7 +114,10 @@ def liste_du_jour(utilisateur, maintenant=None):
             echeances.append({"mandat": mandat, "maison": mandat.maison, "jours": restant, "fin": fin_du_mandat(mandat)})
     echeances.sort(key=lambda e: e["jours"])
     a_valider = a_lui(CompteRendu.objects.filter(valide_par__isnull=True), utilisateur, "mandat__responsable")
+    a_envoyer = a_lui(CompteRendu.objects.filter(valide_par__isnull=False, envoye_le__isnull=True), utilisateur,
+                      "mandat__responsable")
     return {
+        "comptes_rendus_a_envoyer": list(a_envoyer.select_related("mandat__maison").order_by("semaine_du")),
         "echeances": echeances,
         "a_valider": list(a_valider.select_related("mandat__maison").order_by("semaine_du")),
         "en_retard": [t for t in taches if t.pour_le < maintenant],
@@ -152,9 +155,11 @@ def cocher_tache(tache, auteur, maintenant=None):
 
 @transaction.atomic
 def valider_compte_rendu(compte_rendu, auteur):
-    """L'agent a lu le compte rendu écrit par l'IA et l'approuve. L'envoi au vendeur se fait ensuite."""
+    """L'agent a lu le compte rendu et l'approuve. L'envoi au vendeur se fait ensuite."""
     if compte_rendu.valide_par_id:
         return compte_rendu
+    if not compte_rendu.texte.strip():
+        raise ValidationError("Ce compte rendu est vide : écrivez-le avant de le valider.")
     compte_rendu.valide_par = auteur
     compte_rendu.valide_le = timezone.now()
     compte_rendu.save(update_fields=["valide_par", "valide_le"])
@@ -369,6 +374,11 @@ def historique(personne=None, maison=None, utilisateur=None):
                        "detail": f"{qui}reçue par {d.canal}", "texte": d.texte})
     for e in echanges.select_related("personne"):
         qui = "" if personne is not None else f" · {e.personne}"
+        if e.canal == "message":  # un message parti : gardé mot pour mot, replié dans l'historique
+            a_qui = "" if personne is not None else f" à {e.personne}"
+            lignes.append({"quand": e.quand, "genre": "message", "titre": f"Message envoyé{a_qui}", "detail": e.suite,
+                           "texte": "", "message": e.texte})
+            continue
         titre = {"note": "Note", "estimation": "Estimation remise"}.get(
             e.canal, "Appel sans réponse" if e.suite == "Pas de réponse" else "Appel")
         detail = "" if e.suite == "Pas de réponse" else e.suite
@@ -401,7 +411,8 @@ def historique(personne=None, maison=None, utilisateur=None):
             fin = fin_du_mandat(mandat)
             lignes.append({"quand": mandat.signe_le, "genre": "mandat", "titre": "Mandat exclusif signé", "texte": "",
                            "detail": f"Jusqu’au {fin.day} {_mois(fin)} {fin.year}" if fin else ""})
-        for cr in CompteRendu.objects.filter(mandat__maison=maison, valide_le__isnull=False):
+        # Envoyé, le compte rendu figure déjà dans l'historique comme message, avec son texte.
+        for cr in CompteRendu.objects.filter(mandat__maison=maison, valide_le__isnull=False, envoye_le__isnull=True):
             lignes.append({"quand": cr.valide_le, "genre": "compte_rendu", "titre": "Compte rendu validé",
                            "detail": "", "texte": ""})
     return sorted(lignes, key=lambda ligne: ligne["quand"], reverse=True)

@@ -72,6 +72,8 @@ def phrase_du_jour(liste):
     retours = len(liste.get("retours_a_saisir", []))
     if liste["a_valider"]:
         urgent.append(f"{len(liste['a_valider'])} à valider")
+    if liste.get("comptes_rendus_a_envoyer"):
+        urgent.append(_accord(len(liste["comptes_rendus_a_envoyer"]), "compte rendu à envoyer", "comptes rendus à envoyer"))
     if liste["en_retard"]:
         urgent.append(f"{len(liste['en_retard'])} en retard")
     if retours:
@@ -88,8 +90,12 @@ def phrase_du_jour(liste):
 
 @reserve_a_l_agence
 def aujourd_hui(request):
+    from . import comptes_rendus
     maintenant = timezone.now()
+    comptes_rendus.preparer(maintenant)  # chaque lundi, le point de la semaine écoulée attend sa relecture
     liste = liste_du_jour(request.user, maintenant)
+    for cr in liste["comptes_rendus_a_envoyer"]:
+        cr.en_retard = comptes_rendus.en_retard(cr, maintenant)
     # Tâches et visites du jour sur une seule ligne de temps.
     programme = [{"quand": t.pour_le, "tache": t} for t in liste["aujourd_hui"]]
     from .vues_visites import geste_du_jour, statut
@@ -145,7 +151,19 @@ def compte_rendu(request, pk):
     visibles = a_lui(CompteRendu.objects.select_related("mandat__maison"), request.user, "mandat__responsable")
     cr = get_object_or_404(visibles, pk=pk)
     refus = ""
-    if request.method == "POST":
+    from . import comptes_rendus, pieces as dossier
+    _propre(request)
+    if request.method == "POST" and request.POST.get("action") == "envoye":
+        try:
+            comptes_rendus.noter_l_envoi(cr, request.user)
+        except ValidationError as non:
+            refus = " ".join(non.messages)
+        else:
+            messages.success(request, "Noté : le vendeur a reçu le point de la semaine. Le texte est gardé dans l’historique.")
+            return redirect("aujourd_hui")
+    elif request.method == "POST" and cr.valide_par_id:
+        return redirect("compte_rendu", cr.pk)  # déjà validé : il ne se réécrit plus
+    elif request.method == "POST":
         if request.POST.get("corriger"):
             corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
             # Demandes et vues ne sont pas encore relevées par le logiciel : l'agent met les vrais chiffres.
@@ -165,13 +183,23 @@ def compte_rendu(request, pk):
         if sources_du_compte_rendu(cr)["alertes"] and not request.POST.get("verifie"):
             refus = "Des points restent à vérifier. Corrigez le texte, ou cochez « J’ai vérifié » pour valider."
         else:
-            valider_compte_rendu(cr, request.user)
-            messages.success(request, "Compte rendu validé. L’envoi au vendeur n’est pas encore branché.")
-            return redirect("aujourd_hui")
+            try:
+                valider_compte_rendu(cr, request.user)
+            except ValidationError as non:
+                refus = " ".join(non.messages)
+            else:
+                messages.success(request, "Compte rendu validé. Il reste à l’envoyer au vendeur : le message est prêt.")
+                return redirect("compte_rendu", cr.pk)
     chiffres = [(nom, valeur) for nom, valeur in (cr.chiffres or {}).items() if nom != "saisis"]
+    vendeurs = dossier.vendeurs(cr.mandat.maison)
     return render(request, "agence/compte_rendu.html", {
         "cr": cr, "onglet": "aujourd_hui", "sources": sources_du_compte_rendu(cr), "refus": refus,
-        "chiffres": chiffres})
+        "chiffres": chiffres, "message": comptes_rendus.message(cr, request.user) if cr.valide_par_id else "",
+        "tel": ",".join(v.telephone.replace(" ", "") for v in vendeurs if v.telephone),
+        "mel": ",".join(v.courriel for v in vendeurs if v.courriel),
+        "titre_du_message": comptes_rendus.titre(cr), "en_retard": comptes_rendus.en_retard(cr),
+        "representant": "" if vendeurs else next(
+            (lien.represente_par for lien in cr.mandat.maison.proprietaires.order_by("pk") if lien.represente_par), "")})
 
 
 @reserve_a_l_agence
@@ -748,6 +776,43 @@ def noter(request, pk):
     return render(request, "agence/noter.html", {"personne": personne, "erreur": erreur, "onglet": "dossiers"})
 
 
+@reserve_a_l_agence
+def ecrire(request, pk):
+    """Écrire à une personne depuis sa fiche : un message courant ou libre, envoyé du téléphone, puis gardé."""
+    from . import courriers
+    from .models import Personne
+    _propre(request)
+    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
+    les_modeles = courriers.modeles(personne, request.user)
+    cles = [cle for cle, _, _ in les_modeles]
+    modele = request.POST.get("modele") or request.GET.get("modele") or "libre"
+    modele = modele if modele in cles else "libre"
+    texte, erreur, pret, canal = courriers.brouillon(personne, request.user, modele), "", False, ""
+    if request.method == "POST":
+        texte = request.POST.get("texte", "").replace("\r\n", "\n").strip()[:courriers.LONGUEUR + 200]
+        action, canal = request.POST.get("action"), request.POST.get("canal", "")
+        if action == "corriger":
+            pass
+        elif action == "envoye":
+            # La maison du message : celle dont il est propriétaire, s'il n'y en a qu'une dans les dossiers de l'agent.
+            siennes = list(a_lui(Maison.objects.filter(proprietaires__personne=personne), request.user).distinct()[:2])
+            try:
+                courriers.noter_l_envoi(personne, request.user, texte, canal, modele,
+                                        maison=siennes[0] if len(siennes) == 1 else None)
+            except ValidationError as refus:
+                erreur, pret = " ".join(refus.messages), True
+            else:
+                messages.success(request, "Noté : le message est gardé dans l’historique.")
+                return redirect("fiche_personne", personne.pk)
+        else:
+            erreur = courriers.refus(personne, texte)
+            pret = not erreur
+    return render(request, "agence/ecrire.html", {
+        "onglet": "dossiers", "personne": personne, "modeles": les_modeles, "modele": modele, "texte": texte,
+        "erreur": erreur, "pret": pret, "canal": canal, "tel": (personne.telephone or "").replace(" ", ""),
+        "sujet": Reglage.valeur_de("agence_nom", "") or "Votre agence"})
+
+
 def _propre(request):
     """Retire des envois l'octet nul, que la base refuse."""
     if request.method == "POST" and any("\x00" in valeur for liste in request.POST.lists() for valeur in liste[1]):
@@ -960,6 +1025,13 @@ def pieces(request, pk):
     erreur = ""
     if request.method == "POST":
         action = request.POST.get("action", "")
+        from . import courriers as les_courriers
+        a_garder = {"demander_au_vendeur": ("Documents à réunir", lambda: dossier.message_au_vendeur(maison, request.user)),
+                    "accuse": ("Accusé de réception", lambda: dossier.accuse_de_reception(maison, request.user)),
+                    "passage": ("Passage du diagnostiqueur", lambda: dossier.message_du_passage(maison, request.user)),
+                    "rapports": ("Rapports des diagnostics", lambda: dossier.message_des_rapports(
+                        maison, request.user, any(v.courriel for v in dossier.vendeurs(maison))))}.get(action)
+        parti = (a_garder[0], a_garder[1]()) if a_garder else None  # tel qu'il s'affiche avant l'appui
         try:
             if action == "demander_au_vendeur":
                 faites = dossier.demander_au_vendeur(maison, request.user)
@@ -983,6 +1055,8 @@ def pieces(request, pk):
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
+            if parti:
+                les_courriers.garder(dossier.vendeurs(maison), maison, request.user, *parti)
             return redirect("pieces", maison.pk)
     toutes = dossier.lignes(maison)
     vendeurs = dossier.vendeurs(maison)

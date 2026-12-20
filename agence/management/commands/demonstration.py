@@ -206,15 +206,6 @@ class Command(BaseCommand):
 
         lundi = (matin - timedelta(days=matin.weekday() + 7)).date()  # la semaine passée
         CompteRendu.objects.create(
-            mandat=maisons[0].mandats.first(), semaine_du=lundi,
-            chiffres={"visites": 2, "demandes": 7, "vues": 412},
-            texte="Bonjour,\n\nDeux visites ont eu lieu cette semaine. Une famille a eu un coup de cœur pour le "
-                  "jardin et la pièce de vie. Une remarque est revenue : la cuisine demandera des travaux, "
-                  "et ce second visiteur trouve le prix élevé.\n\n"
-                  "Cette famille souhaite revenir avec un artisan la semaine prochaine. "
-                  "Nous vous proposons de garder le prix actuel et de refaire le point après cette seconde visite.",
-        )
-        CompteRendu.objects.create(
             mandat=maisons[2].mandats.first(), semaine_du=lundi,
             chiffres={"visites": 1, "demandes": 4, "vues": 268},
             texte="Bonjour,\n\nUne visite cette semaine, avec un acheteur qui cherche à Ventabren depuis six mois. "
@@ -363,4 +354,11 @@ class Command(BaseCommand):
         for approuvee in Visite.objects.filter(bon_de_visite_signe_le__isnull=False, bon_texte=""):
             approuvee.bon_texte = les_visites.texte_du_bon(approuvee)
             approuvee.save(update_fields=["bon_texte"])
+        # Le point de la semaine de la première maison : préparé par le logiciel d'après les visites enregistrées.
+        from agence import comptes_rendus
+        lundi = (maintenant - timedelta(days=maintenant.weekday() + 7)).date()
+        le_mandat = maisons[0].mandats.first()
+        chiffres, texte = comptes_rendus.rediger(le_mandat, lundi, maintenant)
+        CompteRendu.objects.get_or_create(mandat=le_mandat, semaine_du=lundi,
+                                          defaults={"chiffres": chiffres, "texte": texte, "ecrit_par_ia": False})
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

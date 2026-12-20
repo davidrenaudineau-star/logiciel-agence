@@ -8,7 +8,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from . import annonces, pieces, visites
+from . import annonces, courriers, pieces, visites
 from .models import Demande, Maison, Personne, Recherche, Visite
 from .parcours import QUI_ANNULE, a_lui, recevoir_demande
 from .views import _entier, _propre, _quand, projet_d_achat, reserve_a_l_agence
@@ -83,6 +83,33 @@ def _dit(refus):
     return " ".join(refus.messages)
 
 
+def _messages_du_geste(visite, agent, geste):
+    """Les messages que ce geste note comme envoyés, tels qu'ils s'affichent avant l'appui : (à qui, titre, texte)."""
+    vendeurs, visiteur = pieces.vendeurs(visite.maison), visite.visiteurs.order_by("pk").first()
+    le_visiteur = [visiteur] if visiteur else []
+    if geste == "vendeur":
+        return [(vendeurs, "Visite : le moment proposé", visites.message_au_vendeur(visite, agent))]
+    if geste == "visiteur":
+        return [(le_visiteur, "Visite : le rendez-vous, à approuver", visites.message_au_visiteur(visite, agent))]
+    if geste == "bon_envoye":
+        return [(le_visiteur, "Reconnaissance de visite", visites.message_du_bon(visite, agent))]
+    if geste == "vendeur_confirme":
+        return [(vendeurs, "Visite confirmée", visites.message_de_confirmation(visite, agent))]
+    if geste == "rappel":
+        au_vendeur, au_visiteur = visites.messages_de_rappel(visite, agent)
+        return [(vendeurs, "Rappel de la veille", au_vendeur), (le_visiteur, "Rappel de la veille", au_visiteur)]
+    if geste == "retour":
+        return [(vendeurs, "Retour de visite", visites.message_du_retour(visite, agent))]
+    if geste == "merci":
+        return [(le_visiteur, "Après la visite", visites.message_de_merci(visite, agent))]
+    if geste == "annulation":
+        a_dire = visites.annulation_a_dire(visite)
+        return [(vendeurs if qui == "vendeur" else le_visiteur, "Visite annulée",
+                 visites.message_au_vendeur(visite, agent) if qui == "vendeur" else visites.message_au_visiteur(visite, agent))
+                for qui in a_dire]
+    return []
+
+
 @reserve_a_l_agence
 def visite(request, pk):
     """Une visite, du rendez-vous pris au retour donné au vendeur : chaque message, et ce qui est parti."""
@@ -113,9 +140,14 @@ def visite(request, pk):
                     raise
                 messages.success(request, "Financement noté.")
                 return redirect("visite", la_visite.pk)
-            fait = visites.noter(la_visite, request.user, request.POST.get("action", ""),
-                                 comment=request.POST.get("comment", ""), reponse=request.POST.get("reponse", ""),
-                                 vu=request.POST.get("empreinte"))
+            partis = _messages_du_geste(la_visite, request.user, request.POST.get("action", ""))
+            with transaction.atomic():
+                fait = visites.noter(la_visite, request.user, request.POST.get("action", ""),
+                                     comment=request.POST.get("comment", ""), reponse=request.POST.get("reponse", ""),
+                                     vu=request.POST.get("empreinte"))
+                if fait:  # ce qui vient d'être noté comme envoyé est gardé, mot pour mot, dans l'historique
+                    for personnes, titre, texte in partis:
+                        courriers.garder(personnes, la_visite.maison, request.user, titre, texte)
         except ValidationError as refus:
             erreur = _dit(refus)
         else:

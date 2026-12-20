@@ -1,0 +1,45 @@
+{% extends "agence/base.html" %}
+{% block titre %}Écrire{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_personne' personne.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ personne }}</a>
+<header class="tete">
+<p class="etiquette">{{ personne }}</p>
+<h1>{% if pret %}Envoyer le message{% else %}Écrire un message{% endif %}</h1>
+</header>
+{% if pret %}
+<div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>
+<p class="courrier__envoi">Ouvrir sur votre téléphone, prêt à envoyer</p>
+<div class="ligne-deux ligne-deux--haut{% if not personne.telephone or not personne.courriel %} ligne-deux--seule{% endif %}">
+{% if personne.telephone %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={{ texte|urlencode:'' }}">Par SMS</a>{% endif %}
+{% if personne.courriel %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ personne.courriel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}
+</div>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<input type="hidden" name="texte" value="{{ texte }}"><input type="hidden" name="modele" value="{{ modele }}">
+{% if personne.telephone and personne.courriel %}<fieldset class="choix{% if erreur %} choix--erreur{% endif %}"><legend>Il est parti</legend>
+<div class="choix__options choix__options--deux">
+<label><input type="radio" name="canal" value="sms"{% if canal == "sms" %} checked{% endif %}><span>Par SMS</span></label>
+<label><input type="radio" name="canal" value="courriel"{% if canal == "courriel" %} checked{% endif %}><span>Par courriel</span></label>
+</div></fieldset>{% else %}<input type="hidden" name="canal" value="{% if personne.telephone %}sms{% else %}courriel{% endif %}">{% endif %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<p class="note">Une fois noté, le message est gardé mot pour mot dans l’historique de {{ personne.prenom|default:personne }}.</p>
+<div class="actions actions--collees"><button type="submit" name="action" value="envoye" class="bouton bouton--plein">C’est envoyé</button></div>
+<button type="submit" name="action" value="corriger" class="bouton bouton--texte bouton--large a-gauche">Corriger le message</button>
+</form>
+{% else %}
+<nav class="modeles" aria-label="Partir d’un message courant">
+{% for cle, nom, corps in modeles %}<a href="{% url 'ecrire' personne.pk %}?modele={{ cle }}"{% if cle == modele %} aria-current="true"{% endif %}>{{ nom }}</a>{% endfor %}
+</nav>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<input type="hidden" name="modele" value="{{ modele }}">
+<div class="groupe">
+<p class="champ{% if erreur %} champ--erreur{% endif %}"><label for="id_texte"><span>Votre message</span><i>dictée possible</i></label>
+<textarea id="id_texte" name="texte" rows="11" maxlength="1500" class="js-grandit">{{ texte }}</textarea>
+{% if erreur %}<span class="erreur">{{ erreur }}</span>{% endif %}</p>
+</div>
+<p class="note">Le message part de votre téléphone, par SMS ou par courriel. L’écran suivant l’ouvre prêt à envoyer.</p>
+<div class="actions actions--collees"><button type="submit" name="action" value="preparer" class="bouton bouton--plein">Préparer l’envoi</button></div>
+</form>
+{% endif %}
+{% endblock %}
