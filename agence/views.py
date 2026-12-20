@@ -148,12 +148,13 @@ def pas_joint(request, pk):
 
 @reserve_a_l_agence
 def compte_rendu(request, pk):
-    visibles = a_lui(CompteRendu.objects.select_related("mandat__maison"), request.user, "mandat__responsable")
-    cr = get_object_or_404(visibles, pk=pk)
-    refus = ""
-    from . import comptes_rendus, pieces as dossier
+    from . import comptes_rendus
+    from .parcours import comptes_rendus_de
     _propre(request)
-    if request.method == "POST" and request.POST.get("action") == "envoye":
+    cr = get_object_or_404(comptes_rendus_de(request.user).select_related("mandat__maison"), pk=pk)
+    refus = ""
+    action = request.POST.get("action", "") if request.method == "POST" else ""
+    if action == "envoye":
         try:
             comptes_rendus.noter_l_envoi(cr, request.user)
         except ValidationError as non:
@@ -161,8 +162,20 @@ def compte_rendu(request, pk):
         else:
             messages.success(request, "Noté : le vendeur a reçu le point de la semaine. Le texte est gardé dans l’historique.")
             return redirect("aujourd_hui")
+    elif action == "rouvrir":
+        try:
+            comptes_rendus.rouvrir(cr, request.user)
+        except ValidationError as non:
+            refus = " ".join(non.messages)
+        else:
+            return redirect("compte_rendu", cr.pk)
+    elif action == "refaire" and not cr.valide_par_id:
+        cr.chiffres = {cle: valeur for cle, valeur in (cr.chiffres or {}).items() if cle not in ("repris", "base")}
+        comptes_rendus.rafraichir(cr, force=True)
+        messages.success(request, "Le texte repart de ce qui est enregistré aujourd’hui.")
+        return redirect("compte_rendu", cr.pk)
     elif request.method == "POST" and cr.valide_par_id:
-        return redirect("compte_rendu", cr.pk)  # déjà validé : il ne se réécrit plus
+        return redirect("compte_rendu", cr.pk)  # validé : il ne se réécrit plus sans être rouvert
     elif request.method == "POST":
         if request.POST.get("corriger"):
             corriger_compte_rendu(cr, request.user, request.POST.get("texte", ""))
@@ -179,6 +192,8 @@ def compte_rendu(request, pk):
                 chiffres["saisis"] = True
                 cr.chiffres = chiffres
                 cr.save(update_fields=["chiffres"])
+        else:
+            comptes_rendus.rafraichir(cr)  # jamais repris : il suit les faits jusqu'à la validation
         # Une alerte ne bloque pas, mais elle ne se passe pas sans le dire : l'agent coche qu'il a vérifié.
         if sources_du_compte_rendu(cr)["alertes"] and not request.POST.get("verifie"):
             refus = "Des points restent à vérifier. Corrigez le texte, ou cochez « J’ai vérifié » pour valider."
@@ -190,16 +205,21 @@ def compte_rendu(request, pk):
             else:
                 messages.success(request, "Compte rendu validé. Il reste à l’envoyer au vendeur : le message est prêt.")
                 return redirect("compte_rendu", cr.pk)
-    chiffres = [(nom, valeur) for nom, valeur in (cr.chiffres or {}).items() if nom != "saisis"]
-    vendeurs = dossier.vendeurs(cr.mandat.maison)
+    else:
+        comptes_rendus.rafraichir(cr)
+    chiffres = [(nom, valeur) for nom, valeur in (cr.chiffres or {}).items() if nom in ("visites", "demandes", "vues")]
+    a_qui, representant = comptes_rendus.destinataires(cr.mandat.maison)
+    directs = [] if representant else a_qui
+    sources = sources_du_compte_rendu(cr)
     return render(request, "agence/compte_rendu.html", {
-        "cr": cr, "onglet": "aujourd_hui", "sources": sources_du_compte_rendu(cr), "refus": refus,
-        "chiffres": chiffres, "message": comptes_rendus.message(cr, request.user) if cr.valide_par_id else "",
-        "tel": ",".join(v.telephone.replace(" ", "") for v in vendeurs if v.telephone),
-        "mel": ",".join(v.courriel for v in vendeurs if v.courriel),
+        "cr": cr, "onglet": "aujourd_hui", "sources": sources, "refus": refus, "chiffres": chiffres,
+        "message": (comptes_rendus.parti(cr) if cr.envoye_le else "") or (
+            comptes_rendus.message(cr, request.user) if cr.valide_par_id else ""),
+        "tel": ",".join(v.telephone.replace(" ", "") for v in directs if v.telephone),
+        "mel": ",".join(v.courriel for v in directs if v.courriel),
         "titre_du_message": comptes_rendus.titre(cr), "en_retard": comptes_rendus.en_retard(cr),
-        "representant": "" if vendeurs else next(
-            (lien.represente_par for lien in cr.mandat.maison.proprietaires.order_by("pk") if lien.represente_par), "")})
+        "a_refaire": any("repartez du texte à jour" in alerte for alerte in sources["alertes"]),
+        "representant": representant, "sans_destinataire": not a_qui})
 
 
 @reserve_a_l_agence
@@ -809,7 +829,8 @@ def ecrire(request, pk):
             pret = not erreur
     return render(request, "agence/ecrire.html", {
         "onglet": "dossiers", "personne": personne, "modeles": les_modeles, "modele": modele, "texte": texte,
-        "erreur": erreur, "pret": pret, "canal": canal, "tel": (personne.telephone or "").replace(" ", ""),
+        "erreur": erreur, "pret": pret, "canal": canal, "representant": courriers.represente_par(personne),
+        "sans_relance": courriers.propositions_refusees(personne), "tel": (personne.telephone or "").replace(" ", ""),
         "sujet": Reglage.valeur_de("agence_nom", "") or "Votre agence"})
 
 

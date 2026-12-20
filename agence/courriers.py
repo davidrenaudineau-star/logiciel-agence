@@ -36,6 +36,20 @@ def _rendez_vous(personne, utilisateur, maintenant):
                                       pour_le__gt=maintenant), utilisateur).order_by("pour_le").first()
 
 
+def propositions_refusees(personne):
+    """Vrai si cette personne a retiré son accord aux propositions par message : on ne la relance pas par écrit."""
+    from .models import Accord
+    accords = Accord.objects.filter(personne=personne, finalite="alertes")
+    return accords.filter(retire_le__isnull=False).exists() and not accords.filter(retire_le__isnull=True).exists()
+
+
+def represente_par(personne):
+    """Le représentant d'une personne à qui l'on n'écrit pas en direct (protégée, sous curatelle, société), ou rien."""
+    from .pieces import SANS_SALUT
+    lien = personne.proprietes.filter(titre__in=SANS_SALUT).order_by("pk").first()
+    return (lien.represente_par or "son représentant") if lien else ""
+
+
 def modeles(personne, utilisateur, maintenant=None):
     """Les messages courants proposés pour cette personne : (clé, nom, corps). Le premier est une page blanche."""
     from . import pieces
@@ -50,18 +64,19 @@ def modeles(personne, utilisateur, maintenant=None):
                       f"Je vous confirme notre rendez-vous {pieces._jour_long(quand.date())} à {heure}{lieu}. "
                       "En cas d’empêchement, un simple message suffit."))
     liste.append(("pas_joint", "Je n’ai pas pu vous joindre",
-                  "J’ai essayé de vous joindre aujourd’hui, sans succès. Quel moment vous arrange pour que je vous "
-                  "rappelle ?"))
+                  "J’ai essayé de vous joindre aujourd’hui au sujet de [à compléter]. Dites-moi quand vous rappeler, "
+                  "ou répondez-moi simplement par écrit."))
     if personne.echanges.filter(canal="estimation").exists() and not personne.proprietes.filter(
             maison__mandats__signe_le__isnull=False).exists():
         liste.append(("apres_estimation", "Après l’estimation",
                       "Je reviens vers vous après la remise de l’estimation de votre maison. Avez-vous des questions "
                       "sur le prix ou sur la suite ? Je vous rappelle au moment qui vous arrange, sans engagement de "
                       "votre part."))
-    if personne.recherches.exists():
+    if personne.recherches.exists() and not propositions_refusees(personne):
         liste.append(("recherche", "Où en est sa recherche",
                       "Où en est votre recherche ? Si vos critères ont changé (budget, communes, surface), dites-le-moi : "
-                      "je mets votre fiche à jour pour ne vous proposer que ce qui vous correspond."))
+                      "je corrige ce que j’ai noté, pour mieux cibler ce que je vous propose. Si vous avez trouvé, ou si "
+                      "vous ne souhaitez plus de messages, dites-le-moi aussi : j’arrête."))
     return liste
 
 
@@ -94,6 +109,22 @@ def refus(personne, texte, canal=None):
         return "Écrivez le message avant de noter l’envoi."
     if len(texte) > LONGUEUR:
         return f"Ce message est trop long ({len(texte)} caractères, {LONGUEUR} au plus) : raccourcissez-le."
+    representant = represente_par(personne)
+    if representant:
+        return f"On n’écrit pas en direct à cette personne : adressez-vous à {representant}, qui la représente."
+    if "[" in texte or "]" in texte:
+        return "Il reste un passage entre crochets : complétez-le avant d’envoyer."
+    # Un vendeur ne lit pas le nom ni les coordonnées de ceux qui ont visité sa maison, même dans un message libre.
+    from django.db.models import Q
+    from . import pieces, visites
+    from .models import Maison, Visite
+    les_siennes = [maison for maison in Maison.objects.filter(
+        Q(proprietaires__personne=personne) | Q(demandes__personne=personne)).distinct()
+        if personne in pieces.vendeurs(maison)]
+    for visite in Visite.objects.filter(maison__in=les_siennes).exclude(visiteurs=personne).prefetch_related("visiteurs"):
+        fuite = visites.alerte_du_retour(visite, texte)
+        if fuite:
+            return fuite
     lignes = [ligne.strip() for ligne in texte.splitlines() if ligne.strip()]
     if len(lignes) < 2 or lignes[1].startswith("Bien cordialement"):
         return "Le message est encore vide entre le bonjour et la signature : écrivez-le."
@@ -107,6 +138,10 @@ def noter_l_envoi(personne, auteur, texte, canal, cle="libre", maison=None, main
     if probleme:
         raise ValidationError(probleme)
     titre = f"{nom_du_modele(personne, auteur, cle, maintenant)}, {CANAUX[canal]}"
+    from datetime import timedelta
+    recent = (maintenant or timezone.now()) - timedelta(minutes=10)
+    if Echange.objects.filter(personne=personne, canal=CANAL, texte=texte.strip(), quand__gte=recent).exists():
+        raise ValidationError("Ce message vient d’être noté comme envoyé : il est déjà dans l’historique.")
     echange = garder([personne], maison, auteur, titre, texte, maintenant)[0]
     Journal.objects.create(auteur=auteur, par_ia=False, action="message envoyé", objet=f"Personne {personne.pk}",
                            detail=titre[:200])

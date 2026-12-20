@@ -762,7 +762,7 @@ button.bouton--lien{width:100%}
 
 /* Messages et compte rendu envoyé */
 .fil__message{margin-top:4px}
-.fil__message summary{display:inline-flex;align-items:center;min-height:32px;color:var(--action);font:600 14px/20px var(--texte);cursor:pointer;list-style:none}
+.fil__message summary{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font:600 14px/20px var(--texte);cursor:pointer;list-style:none}
 .fil__message summary::-webkit-details-marker{display:none}
 .fil__message[open] summary{color:var(--second)}
 .fil__message p{margin-top:4px;padding:10px 12px;background:var(--carte);border:1px solid var(--filet);border-radius:12px;font-size:15px;line-height:22px;color:var(--encre);overflow-wrap:anywhere}
@@ -773,3 +773,7 @@ button.bouton--lien{width:100%}
 .modeles a[aria-current]::after{content:"";flex:none;width:7px;height:13px;margin:0 6px 4px 12px;border-right:2px solid var(--action);border-bottom:2px solid var(--action);transform:rotate(45deg)}
 .envoi-fait{display:flex;gap:10px;align-items:flex-start;margin:0 0 16px;padding:12px 14px;background:var(--action-fond);border-radius:12px;color:var(--encre);font-size:15px;line-height:21px}
 .envoi-fait .icone{flex:none;width:20px;height:20px;margin-top:1px;color:var(--action)}
+.envoi{display:flex;flex-direction:column;gap:8px;margin:16px 0 8px}
+.envoi .bouton--lien{margin:0;width:100%}
+.envoi__fait{color:var(--encre);font-weight:600}
+.envoi + form{margin-top:8px}

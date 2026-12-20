@@ -19,12 +19,18 @@
 <p class="envoi-fait"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Envoyé au vendeur {{ cr.envoye_le|jour_long }}. Le texte est gardé dans l’historique de la maison.</span></p>
 <article class="lettre">{{ message|linebreaks }}</article>
 {% else %}
-{% if en_retard %}<p class="note note--alerte note--bloc">Ce point était promis au vendeur pour lundi : envoyez-le aujourd’hui.</p>{% endif %}
-{% if representant %}<p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : écrivez à {{ representant }}, qui le représente.</p>{% endif %}
-<div class="bloc-action">
-{% include "agence/_courrier.html" with titre="Au vendeur : le point de la semaine" texte=message tel=tel mel=mel sujet=titre_du_message ouvert=True geste="envoye" libelle="C’est envoyé au vendeur" plein=True mel_d_abord=True %}
+{% if en_retard %}<p class="note note--alerte note--bloc">Ce point était promis au vendeur pour le début de la semaine : envoyez-le aujourd’hui.</p>{% endif %}
+{% if sans_destinataire %}<p class="note note--alerte note--bloc">Personne à qui écrire pour ce vendeur : notez son représentant sur le mandat, puis revenez envoyer ce point.</p>
+{% elif representant %}<p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : remettez ce point à {{ representant }}, qui le représente.</p>{% endif %}
+<article class="lettre">{{ message|linebreaks }}</article>
+<div class="envoi">
+{% if mel %}<a class="bouton bouton--plein bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ titre_du_message|urlencode:'' }}&amp;body={{ message|urlencode:'' }}">Envoyer par courriel</a>{% endif %}
+{% if tel %}<a class="bouton {% if mel %}bouton--doux{% else %}bouton--plein{% endif %} bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={{ message|urlencode:'' }}">Envoyer par SMS</a>{% endif %}
+<button type="button" class="js-copier bouton {% if mel or tel %}bouton--doux{% else %}bouton--plein{% endif %} bouton--lien" data-texte="{{ message }}" data-fait="Texte copié">Copier le texte</button>
 </div>
-<p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} {{ cr.valide_le|jour_long }}{% endif %}. Un texte validé ne se réécrit plus : pour ajouter un mot, écrivez au vendeur depuis sa fiche.</p>
+{% if not sans_destinataire %}<form method="post">{% csrf_token %}<button type="submit" name="action" value="envoye" class="bouton bouton--attente bouton--large envoi__fait">C’est envoyé au vendeur</button></form>{% endif %}
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="rouvrir" class="bouton bouton--texte bouton--large a-gauche">Rouvrir pour corriger</button></form>
+<p class="vide">Validé par {{ cr.valide_par.get_full_name|default:cr.valide_par.username }}{% if cr.valide_le %} {{ cr.valide_le|jour_long }}{% endif %}. Une fois noté comme envoyé, le texte est gardé tel quel et ne change plus.</p>
 {% endif %}
 </div>
 {% else %}
@@ -54,6 +60,7 @@
 </ul></details>
 {% if not cr.ecrit_par_ia %}<p class="note">Texte préparé par le logiciel d’après ce qui est enregistré : annonce, visites, retours. Ajoutez votre avis avec « Corriger » ; rien ne part au vendeur sans votre validation.</p>{% endif %}
 {% if cr.ecrit_par_ia %}<p class="note">Texte rédigé par l’IA à partir des visites et des chiffres de la semaine. Rien ne part au vendeur sans votre validation.</p>{% endif %}
+{% if a_refaire %}<button type="submit" name="action" value="refaire" class="bouton bouton--texte bouton--large a-gauche">Repartir du texte à jour</button>{% endif %}
 <label for="id_corriger" class="bouton bouton--doux bascule__bouton"><span>Corriger le texte ou les chiffres</span><span>Annuler la correction</span></label>
 {% if sources.alertes %}{% if refus %}<p class="erreur erreur--bloc" role="alert">{{ refus }}</p>{% endif %}
 <label class="coche-simple"><input type="checkbox" name="verifie" value="1"><span>J’ai vérifié {% if sources.alertes|length > 1 %}ces {{ sources.alertes|length }} points{% else %}ce point{% endif %}</span></label>{% endif %}

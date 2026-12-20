@@ -89,6 +89,12 @@ def a_lui(requete, utilisateur, champ="responsable"):
     return requete.filter(Q(**{champ: utilisateur}) | Q(**{f"{champ}__isnull": True}))
 
 
+def comptes_rendus_de(utilisateur):
+    """Les comptes rendus qu'il peut lire : ceux des maisons qu'il peut ouvrir, et dont le mandat est à lui ou à personne."""
+    return a_lui(a_lui(CompteRendu.objects.all(), utilisateur, "mandat__responsable"), utilisateur,
+                 "mandat__maison__responsable")
+
+
 def demandes_sans_reponse(utilisateur):
     return a_lui(Demande.objects.filter(traitee_le__isnull=True), utilisateur).select_related(
         "personne", "maison").order_by("recue_le")
@@ -113,9 +119,8 @@ def liste_du_jour(utilisateur, maintenant=None):
         if restant <= 30 and not point_prevu:
             echeances.append({"mandat": mandat, "maison": mandat.maison, "jours": restant, "fin": fin_du_mandat(mandat)})
     echeances.sort(key=lambda e: e["jours"])
-    a_valider = a_lui(CompteRendu.objects.filter(valide_par__isnull=True), utilisateur, "mandat__responsable")
-    a_envoyer = a_lui(CompteRendu.objects.filter(valide_par__isnull=False, envoye_le__isnull=True), utilisateur,
-                      "mandat__responsable")
+    a_valider = comptes_rendus_de(utilisateur).filter(valide_par__isnull=True)
+    a_envoyer = comptes_rendus_de(utilisateur).filter(valide_par__isnull=False, envoye_le__isnull=True)
     return {
         "comptes_rendus_a_envoyer": list(a_envoyer.select_related("mandat__maison").order_by("semaine_du")),
         "echeances": echeances,
@@ -160,6 +165,10 @@ def valider_compte_rendu(compte_rendu, auteur):
         return compte_rendu
     if not compte_rendu.texte.strip():
         raise ValidationError("Ce compte rendu est vide : écrivez-le avant de le valider.")
+    from . import comptes_rendus
+    refus = comptes_rendus.controle(compte_rendu)
+    if refus:
+        raise ValidationError(refus)
     compte_rendu.valide_par = auteur
     compte_rendu.valide_le = timezone.now()
     compte_rendu.save(update_fields=["valide_par", "valide_le"])
@@ -203,10 +212,14 @@ def noter_appel_sans_reponse(tache, auteur, maintenant=None):
 @transaction.atomic
 def corriger_compte_rendu(compte_rendu, auteur, texte):
     """L'agent reprend le texte écrit par l'IA avant de le valider."""
-    texte = texte.strip()
+    texte = texte.strip()[:4000]
     if texte and texte != compte_rendu.texte and not compte_rendu.valide_par_id:
         compte_rendu.texte = texte
-        compte_rendu.save(update_fields=["texte"])
+        if not compte_rendu.ecrit_par_ia:  # repris par l'agent : le texte ne suit plus les faits tout seul
+            from . import comptes_rendus
+            compte_rendu.chiffres = dict(compte_rendu.chiffres or {}, repris=True,
+                                         base=comptes_rendus.empreinte_des_faits(compte_rendu))
+        compte_rendu.save(update_fields=["texte", "chiffres"])
         Journal.objects.create(auteur=auteur, par_ia=False, action="compte rendu corrigé",
                                objet=f"Compte rendu {compte_rendu.pk}", detail=str(compte_rendu.mandat.maison))
     return compte_rendu
@@ -437,7 +450,7 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
     # Chaque contrôle donne sa propre alerte : l'agent les voit toutes avant de valider.
     texte = sans_accents(compte_rendu.texte)
     alertes = [ecart] if ecart else []
-    if visites.exists() and not retours.exists() and compte_rendu.texte.strip():
+    if visites.exists() and not retours.exists() and compte_rendu.texte.strip() and compte_rendu.ecrit_par_ia:
         alertes.append("Aucun retour de visite n’est saisi cette semaine : ce que le texte dit des visiteurs ne "
                        "s’appuie sur rien. Saisissez les retours, ou corrigez le texte.")
     mot = next((m for m in MOTS_ENTHOUSIASTES if sans_accents(m) in texte), "")
@@ -454,6 +467,8 @@ def sources_du_compte_rendu(compte_rendu, maintenant=None):
             compte_rendu.chiffres.get("demandes") is not None or compte_rendu.chiffres.get("vues") is not None):
         alertes.append("Les demandes et les vues ne sont pas encore relevées par le logiciel : mettez vos chiffres "
                        "avec « Corriger », ou vérifiez ceux-ci.")
+    from . import comptes_rendus
+    alertes += comptes_rendus.alertes(compte_rendu, maintenant)
     return {"prix": mandat.prix, "jours": jours, "retours": list(retours.order_by("creneau")), "ecart": ecart,
             "alertes": alertes, "visites": visites.count(), "chiffres_saisis": saisis}
 
