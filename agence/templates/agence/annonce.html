@@ -7,7 +7,7 @@
 <header class="tete">
 <p class="etiquette">{{ maison.commune|default:"Maison" }}</p>
 <h1>Annonce</h1>
-{% if not annonce %}<p class="guide guide--petit">L’annonce se prépare une fois le mandat signé.</p>
+{% if not annonce %}<p class="guide guide--petit">L’annonce se prépare une fois le mandat signé.</p><p><a class="bouton bouton--doux bouton--lien" href="{% url 'mandat' maison.pk %}">Voir le mandat</a></p>
 {% elif preparation %}<p class="guide guide--petit">{% if reste %}Avant de la diffuser, il reste : {{ reste }}.{% elif refus %}{{ refus }}{% else %}Tout est prêt : l’annonce peut partir en avant-première.{% endif %}</p>
 {% elif avant_premiere %}<p class="etat etat--tete"><span class="pastille pastille--etat">En avant-première</span>mise en ligne prévue le {{ mise_en_ligne_le|date:"l j F"|lower }}</p>
 {% elif en_ligne %}<p class="etat etat--tete"><span class="pastille pastille--etat">En ligne</span>depuis le {{ annonce.en_ligne_le|date:"j F"|lower }}</p>

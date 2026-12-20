@@ -14,7 +14,7 @@
 <p class="vitrine__prix">{{ annonce.prix_affiche|milliers }}&nbsp;€</p>
 <dl class="chiffres chiffres--ligne chiffres--egales">
 {% if maison.surface_m2 %}<div><dt>Surface</dt><dd>{{ maison.surface_m2 }} <small>m²</small></dd></div>{% endif %}
-{% if maison.nombre_pieces %}<div><dt>Pièces</dt><dd>{{ maison.nombre_pieces }}</dd>{% if maison.chambres %}<dd class="chiffres__sous">dont {{ maison.chambres }} ch.</dd>{% endif %}</div>{% endif %}
+{% if maison.nombre_pieces %}<div><dt>Pièces</dt><dd>{{ maison.nombre_pieces }}{% if maison.chambres %} <small>dont {{ maison.chambres }} ch.</small>{% endif %}</dd></div>{% endif %}
 {% if maison.terrain_m2 %}<div><dt>Terrain</dt><dd>{{ maison.terrain_m2|milliers }} <small>m²</small></dd></div>{% endif %}
 </dl>
 <div class="vitrine__texte">{{ annonce.texte|default:"Texte à écrire."|linebreaks }}</div>

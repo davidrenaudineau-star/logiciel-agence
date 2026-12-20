@@ -444,7 +444,8 @@ def points(annonce):
         {"cle": "accord", "nom": "Accord du vendeur", "fait": accord,
          "detail": f"Donné {annonce.accord_comment} le {pieces._jour(timezone.localdate(annonce.validee_par_le_vendeur_le))}"
          if accord else "Envoyée le " + pieces._jour(timezone.localdate(annonce.envoyee_au_vendeur_le)) + " · réponse attendue"
-         if annonce.envoyee_au_vendeur_le else "À demander quand le reste est prêt"},
+         if annonce.envoyee_au_vendeur_le else "À demander maintenant : l’annonce est prête" if not avant_l_accord(annonce)
+         else "À demander quand le reste est prêt"},
     ]
 
 
@@ -543,7 +544,7 @@ def message_en_ligne(annonce, agent=None):
     if annonce.etat == Annonce.Etat.AVANT_PREMIERE:
         nombre = len(acheteurs_en_avant_premiere(annonce))
         corps = ("Votre annonce est prête. Pendant trois jours, je la présente d’abord aux acheteurs déjà inscrits chez "
-                 "nous" + (f" ({nombre} correspondent à votre maison)" if nombre else "")
+                 "nous" + (f" ({nombre} correspond{'ent' if nombre > 1 else ''} à votre maison)" if nombre else "")
                  + ". Elle sera ensuite mise en ligne, et je vous envoie les liens ce jour-là.")
     else:
         liens = [f"• {p.site}" + (f" : {p.lien}" if p.lien else "") for p in annonce.parutions.filter(retiree_le__isnull=True)]

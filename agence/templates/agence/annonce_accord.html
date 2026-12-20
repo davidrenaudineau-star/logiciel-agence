@@ -18,7 +18,7 @@
 <details class="courrier"{% if not annonce.envoyee_au_vendeur_le %} open{% endif %}><summary><b>Votre annonce, à valider</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
 {% if sans_destinataire %}<p class="note note--alerte">{% if representant %}Ce vendeur ne reçoit pas de message en direct : écrivez à {{ representant }}, qui le représente.{% else %}Personne à qui écrire pour l’instant : notez le représentant du vendeur sur le mandat.{% endif %}</p>{% endif %}
 <div class="ligne-deux ligne-deux--haut">
-<a class="bouton bouton--doux bouton--lien" href="sms:{{ telephones|urlencode:',+' }}?&amp;body={{ sms|urlencode:'' }}">Par sms</a>
+<a class="bouton bouton--doux bouton--lien" href="sms:{{ telephones|urlencode:',+' }}?&amp;body={{ sms|urlencode:'' }}">Par SMS</a>
 <a class="bouton bouton--doux bouton--lien" href="mailto:{{ courriels|urlencode:',@' }}?subject={{ "L’annonce de votre maison, à valider"|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>
 </div>
 <p class="note note--sms">Par SMS, une ligne annonce le courriel. Joignez les photos au courriel : <a href="{% url 'annonce_photos_zip' maison.pk %}">les {{ photos }} photos en un fichier</a>.</p>
