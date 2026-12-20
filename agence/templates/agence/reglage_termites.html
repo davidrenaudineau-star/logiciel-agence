@@ -12,7 +12,7 @@
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 <div class="groupe">
-<p class="champ"><label for="id_zones"><span>Débuts de codes postaux</span><i>séparés par des virgules</i></label><input id="id_zones" name="zones" inputmode="text" maxlength="120" value="{{ zones }}"></p>
+<p class="champ"><label for="id_zones"><span>Débuts de codes postaux</span><i>séparés par des virgules</i></label><input id="id_zones" name="zones" inputmode="text" maxlength="120" placeholder="13, 84120" value="{{ zones }}"></p>
 </div>
 <p class="note note--avant">« 13 » couvre tout le département ; « 13510 » une seule commune. Laissez vide pour reposer la question à chaque maison.</p>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>

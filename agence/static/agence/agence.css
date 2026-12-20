@@ -540,7 +540,6 @@ a.bouton{text-decoration:none}
 .note--alerte a{color:inherit;font-weight:600;text-decoration:underline}
 .note--sms{margin:0 0 10px}
 .point--sans .point__texte b{font-weight:400}
-.etat--piece{text-wrap:balance}
 .saisie--piece > .diag + .diag{margin-top:10px}
 .diag__dpe,.diag__conclusion{margin-left:12px;padding-left:12px;border-left:2px solid var(--action-fond)}
 .courrier .ligne-deux--haut{margin:0 0 10px}
@@ -567,3 +566,6 @@ a.bouton{text-decoration:none}
 @media (max-width:359px){.choix__options--sept{grid-template-columns:repeat(7,1fr);gap:4px}.choix__options--sept span{font-size:15px;padding:0}}
 .diag__conclusion--seule{margin-left:0;padding-left:0;border-left:0}
 .replie--bouton > summary{text-align:center}
+.diag__conclusion{align-items:stretch}
+.diag__conclusion span{height:100%}
+@media (max-width:359px){.diag__dpe,.diag__conclusion{margin-left:6px;padding-left:8px}.diag__conclusion--seule{margin-left:0;padding-left:0}}

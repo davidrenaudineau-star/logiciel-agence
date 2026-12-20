@@ -1597,8 +1597,9 @@ class PiecesEtDiagnostics(Base):
         reglage = reverse("reglage_termites")
         self.maison.code_postal = "13510"
         self.maison.save()
-        self._repondre(annee="1986", zone_termites="")
-        self.assertEqual(self._etats()["termites"], "a_preciser")
+        self._repondre(annee="1986", zone_termites="non")  # un « non » donné avant le réglage ne doit pas rester
+        self.assertEqual(self._etats()["termites"], "sans_objet")
+        self.assertContains(self.client.post(reglage, {"zones": "13 510"}), "débuts de codes postaux")
         self.assertContains(self.client.post(reglage, {"zones": "treize"}), "débuts de codes postaux")
         self.assertEqual(self.client.post(reglage + f"?maison={self.maison.pk}", {"zones": "13, 84120"}).status_code, 302)
         self.assertEqual(Reglage.valeur_de("zones_termites"), "13, 84120")
@@ -1618,6 +1619,7 @@ class PiecesEtDiagnostics(Base):
         Piece.objects.filter(maison=self.maison, etat="demandee").update(visite_le=timezone.localdate() - timedelta(days=3))
         message = pieces.message_au_vendeur(self.maison)
         self.assertIn("est passé le", message)
+        self.assertEqual(pieces.message_du_passage(self.maison), "")
         self.assertNotIn(" passe le ", message)
         # Un rapport trop ancien ne s'annonce pas au vendeur comme un bon résultat.
         ancien = (timezone.localdate() - timedelta(days=4 * 365)).strftime("%d/%m/%Y")

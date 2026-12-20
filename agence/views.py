@@ -990,7 +990,8 @@ def reglage_termites(request):
     if request.user.role != request.user.Role.TITULAIRE:
         raise PermissionDenied
     suite = request.GET.get("maison", "")
-    retour = reverse("questions_maison", args=[int(suite)]) if suite.isascii() and suite.isdigit() else reverse("aujourd_hui")
+    connue = suite.isascii() and suite.isdigit() and len(suite) < 10 and a_lui(Maison.objects.all(), request.user).filter(pk=int(suite)).exists()
+    retour = reverse("questions_maison", args=[int(suite)]) if connue else reverse("aujourd_hui")
     erreur = ""
     if request.method == "POST":
         try:
