@@ -130,7 +130,7 @@ class Command(BaseCommand):
         # Un mandat en préparation : estimation remise vendredi, un couple, la moitié des points réglés.
         from datetime import date
         paul = Personne.objects.create(prenom="Paul", nom="Vasseur", telephone="06 39 98 01 85", origine="site",
-                                       responsable=agent, ne_le=date(1971, 9, 14), ne_a="Marseille")
+                                       civilite="Monsieur", responsable=agent, ne_le=date(1971, 9, 14), ne_a="Marseille")
         irene = Personne.objects.create(prenom="Irène", nom="Vasseur", telephone="06 39 98 01 86", responsable=agent)
         vendredi = maintenant - timedelta(days=3)
         lien_paul = Proprietaire.objects.create(maison=maisons[3], personne=paul, titre=Proprietaire.Titre.EPOUX,
@@ -322,6 +322,7 @@ class Command(BaseCommand):
         Tache.objects.create(titre="Rendez-vous d’estimation chez Mme Fabregat", responsable=agent, genre="rendez_vous",
                              pour_le=matin + timedelta(days=1, hours=2),
                              personne=Personne.objects.filter(nom="Fabregat").first())
+        Personne.objects.filter(nom="Fabregat").update(civilite="Madame")
         # Pour l'agenda : un second rendez-vous dans la semaine, rattaché à une personne et à sa maison.
         Tache.objects.create(titre="Signature du mandat avec M. et Mme Vasseur", responsable=agent, genre="rendez_vous",
                              pour_le=matin + timedelta(days=2, hours=7), personne=paul, maison=maisons[3])
