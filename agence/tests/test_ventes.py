@@ -5,8 +5,8 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 
-from agence import offres, ventes
-from agence.models import Controle, Echange, Recherche, Tache, Vente
+from agence import horaires, offres, ventes
+from agence.models import Controle, Echange, Offre, Recherche, Tache, Vente
 
 from . import test_offres
 
@@ -60,6 +60,10 @@ class Ventes(_Socle):
         vente = vente or self.vente
         self._jusqu_au_compromis(vente)
         jour = timezone.localdate() - timedelta(days=jours)
+        for _ in range(3):  # jamais un dimanche ni un jour férié
+            if jour.weekday() == 6 or horaires.est_ferie(jour):
+                jour -= timedelta(days=1)
+        Offre.objects.filter(pk=vente.offre_id).update(reponse_le=timezone.now() - timedelta(days=jours + 5))
         dates = dict(dict(signe_le=jour, notifie_le=jour, pret_avant=timezone.localdate() + timedelta(days=60),
                           acte_avant=timezone.localdate() + timedelta(days=95)), **plus)
         ventes.noter(vente, self.titulaire, "signer", **dates)
@@ -91,7 +95,7 @@ class Ventes(_Socle):
         self.assertTrue(Controle.objects.get(personne=self.acheteur).valide)
         page = self.client.get(self.adresse)
         self.assertContains(page, "Le dossier est parti chez le notaire")
-        for mot in ("Au notaire : le dossier de la vente", "42\u00a0500\u00a0€", "à la charge du vendeur"):
+        for mot in ("Au notaire : le\u00a0dossier de la vente", "42\u00a0500\u00a0€", "à la charge du vendeur"):
             self.assertContains(page, mot)
         self.client.post(self.adresse, {"action": "dossier"})
         quand = (timezone.localtime() + timedelta(days=9)).replace(hour=14, minute=30, second=0, microsecond=0)
@@ -194,7 +198,7 @@ class Ventes(_Socle):
         self.assertEqual(ventes.etape(vente, apres), "acter")
         le_jour = acte + timedelta(hours=3)
         with self.assertRaises(ValidationError):  # pas avant le rendez-vous annoncé
-            ventes.noter(vente, self.titulaire, "acter", maintenant=le_jour, acte_le=acte.date() - timedelta(days=5))
+            ventes.noter(vente, self.titulaire, "acter", maintenant=acte - timedelta(hours=1), acte_le=acte.date())
         vente = ventes.noter(vente, self.titulaire, "acter", maintenant=le_jour, acte_le=acte.date())
         self.assertEqual(vente.etat, "acte")
         self.assertEqual(vente.mandat.__class__.objects.get(pk=vente.mandat_id).etat, "vendu")
@@ -381,6 +385,8 @@ class Ventes(_Socle):
 
     def _signe_apres(self, vente):
         jour = timezone.localdate() - timedelta(days=14)
+        jour -= timedelta(days=1 if jour.weekday() == 6 or horaires.est_ferie(jour) else 0)
+        Offre.objects.filter(pk=vente.offre_id).update(reponse_le=timezone.now() - timedelta(days=20))
         ventes.noter(vente, self.titulaire, "signer", signe_le=jour, acte_avant=timezone.localdate() + timedelta(days=95))
         ventes.noter(vente, self.titulaire, "remise", notifie_le=jour)
         return self._dire(vente)
@@ -400,7 +406,7 @@ class Ventes(_Socle):
         self.assertFalse(Tache.objects.filter(titre__contains="de nouveau à vendre").exists())
         texte = ventes.message(vente, "echec:vendeur", self.titulaire)[3]
         self.assertNotIn("de nouveau à vendre", texte)
-        self.assertIn("pas obligé", texte)
+        self.assertIn("prend fin", texte)
         self._dire(vente)
         self.assertNotContains(self.client.get(self.adresse), "nouvelles offres")
 
@@ -488,3 +494,59 @@ class Ventes(_Socle):
         self.assertIn("Selon l’endroit", self._messages(self.acheteur)[-1])
         self.assertTrue(Tache.objects.filter(vente=vente, titre__contains="dépôt des demandes de prêt").exists())
         self.assertEqual(Tache.objects.filter(vente=vente, titre__contains="point sur le prêt").count(), 1)
+
+    def test_troisieme_passage_du_contradicteur(self):
+        vente = self.vente
+        self._jusqu_au_compromis(vente)
+        vente = Vente.objects.get(pk=vente.pk)
+        # Le compromis ne se note pas le jour du rendez-vous avant son heure, ni avant l'accord, ni un dimanche.
+        if timezone.localdate(vente.compromis_prevu_le) == timezone.localdate():
+            with self.assertRaises(ValidationError):
+                ventes.noter(vente, self.titulaire, "signer", signe_le=timezone.localdate(),
+                             pret_avant=timezone.localdate() + timedelta(days=60), acte_avant=timezone.localdate() + timedelta(days=95))
+        with self.assertRaises(ValidationError):
+            ventes.noter(vente, self.titulaire, "signer", signe_le=timezone.localdate() - timedelta(days=40),
+                         pret_avant=timezone.localdate() + timedelta(days=60), acte_avant=timezone.localdate() + timedelta(days=95))
+        vente = self._signe(vente, jours=14)
+        # Avant la confirmation du notaire, l'acheteur ne lit pas « l'achat vous engage désormais ».
+        self.assertNotIn("désormais", self._messages(self.acheteur)[-1])
+        self.assertIn("vous pouviez vous rétracter", self._messages(self.acheteur)[-1])
+        # Un appel « aujourd'hui » ne se promet pas à 22 h 30.
+        tard = timezone.localtime().replace(hour=22, minute=30)
+        self.assertNotIn("aujourd’hui", ventes._appel_dit(self.acheteur, tard))
+        # Sous compromis, un refus de contrôle ne s'enregistre pas en silence.
+        with self.assertRaises(ValidationError):
+            ventes.noter(vente, self.nego, "controle", accepte=False, decision="Un doute sérieux")
+
+    def test_controle_refuse_l_agence_arrete_sans_mentir(self):
+        vente = self.vente
+        ventes.noter(vente, self.titulaire, "notaires", vendeur="Maître Roux, Aix", meme=True)
+        ventes.noter(vente, self.titulaire, "controle", accepte=False, decision="Fonds sans explication")
+        vente = Vente.objects.get(pk=vente.pk)
+        self.assertIn("refus_agence", ventes.echecs_possibles(vente))
+        with self.assertRaises(ValidationError):
+            ventes.noter(vente, self.nego, "echouer", pourquoi="refus_agence")
+        vente = ventes.noter(vente, self.titulaire, "echouer", pourquoi="refus_agence")
+        self.assertEqual(vente.etat, "annulee")
+        for a_qui in ("vendeur", "acheteur"):
+            texte = ventes.message(vente, f"echec:{a_qui}", self.titulaire)[3]
+            self.assertIn("ne se fera pas", texte)
+            self.assertNotIn("renonce", texte)
+            self.assertNotIn("notaire me confirme", texte)
+            self.assertNotIn("doute", texte)
+
+    def test_acte_signe_plus_tot_que_prevu(self):
+        vente = self._signe(jours=20)
+        vente = ventes.noter(vente, self.titulaire, "retractation")
+        vente = self._dire(vente)
+        vente = ventes.noter(vente, self.titulaire, "pret", obtenu_le=timezone.localdate() - timedelta(days=12), comment="par courriel")
+        vente = self._dire(vente)
+        quand = timezone.now() + timedelta(days=9)
+        quand += timedelta(days=1 if timezone.localdate(quand).weekday() == 6 or horaires.est_ferie(timezone.localdate(quand)) else 0)
+        vente = ventes.noter(vente, self.titulaire, "date_acte", quand=quand, lieu="Étude Roux, Aix")
+        vente = self._dire(vente)
+        hier = timezone.localdate() - timedelta(days=1)
+        hier -= timedelta(days=1 if hier.weekday() == 6 or horaires.est_ferie(hier) else 0)
+        vente = ventes.noter(vente, self.titulaire, "acter", acte_le=hier)
+        self.assertEqual((vente.etat, vente.acte_le), ("acte", hier))
+        self.assertIn(ventes._jour(hier), ventes.message(vente, "acte:vendeur", self.titulaire)[3])

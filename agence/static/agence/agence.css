@@ -914,3 +914,9 @@ button.bouton--lien{width:100%}
 .bascule__lien{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font:600 15px/1 var(--texte);cursor:pointer}
 .bascule__lien span + span,.bascule:checked ~ .bascule__lien span:first-child{display:none}
 .bascule:checked ~ .bascule__lien span + span{display:inline}
+/* Vente, troisième passage */
+.replie--faits + .point{border-top:0}
+.lecture--pli{max-height:178px;-webkit-mask-image:linear-gradient(#000 calc(100% - 44px),transparent);mask-image:linear-gradient(#000 calc(100% - 44px),transparent)}
+.saisie .coches__titre{margin:0 0 -12px}
+.saisie .coches--apres{margin-top:-8px}
+@media (max-width:359px){.ligne-deux--seule .bouton{font-size:16px;padding:0 18px}}

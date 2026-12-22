@@ -1,3 +1,4 @@
+import re
 """De l'offre acceptée à l'acte : notaires, compromis, délai de rétractation, prêt, acte, et ce que chacun lit.
 
 Une vente avance d'un geste à la fois. Chaque date dite à quelqu'un est retenue telle qu'il l'a lue : si elle change,
@@ -15,7 +16,8 @@ from .models import Controle, Journal, Offre, Recherche, Tache, Utilisateur, Ven
 
 V = Vente.Etat
 ECHECS = {"offre_abandonnee": "L’un des deux renonce avant le compromis", "retractation": "Une rétractation est arrivée",
-          "pret_refuse": "Prêt refusé : le notaire confirme que la vente prend fin", "preemption": "La maison est préemptée",
+          "pret_refuse": "Prêt refusé : le notaire confirme que la vente prend fin", "preemption": "Préemption : le notaire confirme qu’elle est définitive",
+          "refus_agence": "L’agence ne mène pas cette vente (après votre contrôle)",
           "annulee": "Autre cas : la vente s’arrête, le notaire le confirme"}
 QUESTIONS = dict(mandats.QUESTIONS, fonds="Achète sans prêt et n’explique pas d’où vient l’argent")
 SUJETS = ("compromis", "signe", "retractation", "pret", "condition", "acte_date", "acte", "echec")
@@ -250,6 +252,7 @@ def points(vente, maintenant=None):
 
     def ligne(cles, nom, fait, detail=""):
         cles = cles if isinstance(cles, tuple) else (cles,)
+        detail = re.sub(r"(\d|1er) (?=[a-zéû]+\b)", "\\1\u00a0", detail or "")  # le jour reste avec son mois
         return {"cle": cles[0], "nom": nom, "fait": bool(fait), "detail": detail, "cours": geste in cles}
 
     notaires = vente.notaire_vendeur if vente.meme_notaire else " · ".join(
@@ -338,10 +341,16 @@ def _appel_dit(personne, maintenant):
     """« Je vous appelle aujourd'hui » si c'est tenable : un téléphone, et un jour où l'agence appelle."""
     if personne is None or not personne.telephone:
         return "Écrivez-moi ou appelez-moi quand vous voulez en parler."
-    jour = timezone.localdate(maintenant)
-    if jour.weekday() == 6 or horaires.est_ferie(jour):
+    if _trop_tard(maintenant):
         return f"Je vous appelle {_jour(_demain(maintenant))} pour en parler."
     return "Je vous appelle aujourd’hui pour en parler."
+
+
+def _trop_tard(maintenant):
+    """Un appel « aujourd'hui » ne se promet ni un dimanche, ni un jour férié, ni à moins de deux heures de la fermeture."""
+    local = timezone.localtime(maintenant)
+    return (local.weekday() == 6 or horaires.est_ferie(local.date())
+            or (local + timedelta(hours=2)).time() > horaires.FERMETURE or local.hour >= 22)
 
 
 # Les messages
@@ -410,8 +419,10 @@ def message(vente, geste=None, agent=None, maintenant=None):
         if a_qui == "acheteur":
             return rendu(f"{a_l_acheteur_} : la date du compromis", "Signature du compromis", debut,
                          f"Apportez {a('une pièce d’identité', 'chacun une pièce d’identité')}. Le notaire vous indiquera "
-                         f"le montant du dépôt de garantie et la façon de le verser ; {virement()}. " + projet,
-                         "Après la signature, vous aurez dix jours pour vous rétracter, sans avoir à dire pourquoi.")
+                         f"le montant du dépôt de garantie (souvent 5 à 10 % du prix), à quelle étude le virer et pour quel jour ; "
+                         f"{virement()}. " + projet,
+                         "Vous aurez dix jours pour vous rétracter, sans avoir à dire pourquoi : ils se comptent à partir du "
+                         "lendemain du jour où le compromis signé vous est remis ou notifié.")
         manque = manques_au_notaire(maison)
         limite = _avant(timezone.localdate(vente.compromis_prevu_le), 3, maintenant)
         conditions = pieces._liste(["ce délai passé"] + (["le prêt obtenu"] if pret else [])
@@ -422,9 +433,12 @@ def message(vente, geste=None, agent=None, maintenant=None):
                       + pieces._liste([m[0].lower() + m[1:] for m in manque])
                       + ". Envoyez-moi ce que vous avez déjà"
                       + (f" d’ici le {_jour(limite)}" if limite else "")
-                      + ", et dites-moi ce qui vous pose une difficulté : je vous aide à l’obtenir.") if manque else "",
-                     f"Après la signature, {a('l’acheteur a', 'les acheteurs ont')} dix jours pour se rétracter : la vente "
-                     f"ne sera sûre qu’une fois {conditions}.")
+                      + ", et dites-moi ce qui vous pose une difficulté ou ce que vous ne reconnaissez pas dans cette liste : "
+                      "je vous explique chaque pièce et je vous aide à l’obtenir. Ce qui manquerait le jour de la "
+                      "signature ne la bloque pas forcément : le notaire nous le dira.") if manque else "",
+                     f"Une fois le compromis signé et remis, {a('l’acheteur a', 'les acheteurs ont')} dix jours pour se "
+                     f"rétracter : la vente ne sera sûre qu’une fois {conditions}. De votre côté, vous êtes engagé dès la "
+                     "signature : le vendeur n’a pas de délai de rétractation.")
     if sujet == "signe":
         fin, acte = vente.fin_retractation_acheteur, vente.acte_prevu_le
         court = fin >= jour
@@ -441,16 +455,21 @@ def message(vente, geste=None, agent=None, maintenant=None):
                 delai += (f"vous pouvez vous rétracter jusqu’au {_jour(fin)} inclus, sans avoir à donner de raison, par "
                           "lettre recommandée avec avis de réception à l’adresse écrite dans le compromis ; c’est la date "
                           "d’envoi qui compte. Passé ce jour, l’achat vous engage, aux conditions écrites dans le compromis.")
+            elif confirme:
+                delai += (f"votre délai de rétractation a pris fin le {_jour(fin)} au soir, et le notaire a confirmé qu’il "
+                          "n’a rien reçu. L’achat vous engage désormais, aux conditions écrites dans le compromis.")
             else:
-                delai += (f"votre délai de rétractation a pris fin le {_jour(fin)} au soir. L’achat vous engage désormais, "
-                          "aux conditions écrites dans le compromis.")
+                delai += (f"vous pouviez vous rétracter jusqu’au {_jour(fin)} inclus (c’est la date d’envoi de la lettre "
+                          "qui compte). Je vous écris dès que le notaire me confirme qu’il n’a rien reçu.")
             suite = ""
             if pret and not vente.pret_obtenu_le:
                 suite = ("Pour votre prêt, déposez vos demandes sans attendre : le compromis vous demande d’avoir une offre "
                          f"de prêt au plus tard le {_jour(vente.pret_avant)}. Envoyez-m’en une copie dès que vous l’avez. "
                          "Si une banque refuse, prévenez-moi tout de suite par écrit, avec sa lettre, et prévenez le notaire "
-                         "comme le compromis le prévoit : vous pouvez encore solliciter une autre banque jusqu’à cette date ; "
-                         "un refus conforme au compromis vous libère, et votre dépôt de garantie vous est rendu. " + (f"Je fais le point avec vous le {_jour(point)}. " if point else "")
+                         "comme le compromis le prévoit : vous pouvez encore solliciter une autre banque jusqu’à cette date. "
+                         "Un refus qui porte sur le prêt décrit au compromis (montant, durée, taux maximum) vous libère, et "
+                         "votre dépôt de garantie vous est rendu ; si vous demandez un autre prêt que celui-là, ou trop "
+                         "tard, vous pouvez le perdre : relisez ces chiffres dans le compromis avant de déposer vos demandes. " + (f"Je fais le point avec vous le {_jour(point)}. " if point else "")
                          + "Au vendeur, je dis seulement si le prêt est accordé ou non, jamais le détail de votre dossier.")
             elif bien and not vente.condition_levee_le:
                 suite = ("Le compromis dépend de la vente de votre bien : tenez-moi au courant de chaque étape, et "
@@ -468,8 +487,8 @@ def message(vente, geste=None, agent=None, maintenant=None):
                      "dès que le notaire me confirme qu’il n’a rien reçu.")
         if pret and not vente.pret_obtenu_le:
             delai += (f" {a('Son', 'Leur')} prêt doit être accordé au plus tard le {_jour(vente.pret_avant)} : "
-                      + (f"je fais le point avec {a('lui', 'eux')} le {_jour(point)} et je vous écris ce jour-là, accordé ou "
-                         "non." if point else "je vous écris dès qu’il est accordé."))
+                      + (f"je fais le point avec {a('lui', 'eux')} le {_jour(point)} et je vous écris ce jour-là, qu’il soit accordé ou "
+                         "non, ou encore à l’étude." if point else "je vous écris dès qu’il est accordé."))
         if bien and not vente.condition_levee_le:
             delai += f" La vente dépend aussi de celle de {a('son', 'leur')} bien : je vous écris dès qu’elle est faite."
         return rendu(f"{v('Au vendeur', 'Aux vendeurs')} : après le compromis", "Compromis signé : la suite",
@@ -612,14 +631,21 @@ def message(vente, geste=None, agent=None, maintenant=None):
         if vente.etat == V.PREEMPTION:
             if a_qui == "vendeur":
                 return fin(f"{au_vendeur} : la maison est préemptée", "Préemption de votre maison",
-                           "Le notaire m’informe que la collectivité exerce son droit de préemption sur votre maison : "
-                           f"elle demande à l’acheter à la place de {nom}. Elle peut le faire au prix du compromis, ou "
-                           "proposer un autre prix, que vous n’êtes pas obligé d’accepter : le notaire vous dit dans quel "
-                           "cas nous sommes, et quels sont vos choix.", appel)
+                           "Le notaire me confirme que le titulaire du droit de préemption (la mairie ou la SAFER) achète "
+                           f"votre maison à la place de {nom} : la vente à {nom} prend fin. Le notaire vous explique "
+                           "lui-même la suite, le prix et le calendrier. D’ici là, rien ne change pour la maison : "
+                           "gardez-la assurée et entretenue.", appel)
             return fin(f"{a_l_acheteur} : la maison est préemptée", "Préemption de la maison",
-                       f"Le notaire m’informe que la collectivité exerce son droit de préemption sur {la_maison} : elle "
-                       "demande à l’acheter à votre place. Si elle va au bout, le compromis prend fin sans frais pour vous, "
-                       "et le notaire vous rend votre dépôt de garantie.", appel)
+                       "Le notaire me confirme que le titulaire du droit de préemption (la mairie ou la SAFER) achète "
+                       f"{la_maison} à votre place : le compromis prend fin, sans frais pour vous, et le notaire vous rend "
+                       "votre dépôt de garantie. Voyez avec lui et avec votre banque ce que devient votre offre de prêt.",
+                       appel)
+        if vente.etat == V.ANNULEE and not vente.compromis_le:
+            return fin(f"{au_vendeur if a_qui == 'vendeur' else a_l_acheteur} : la vente ne se fera pas",
+                       "La vente ne se fera pas",
+                       "La vente " + (f"à {nom}" if a_qui == "vendeur" else f"de {la_maison}") + " ne se fera pas : "
+                       "l’agence ne peut pas la mener à son terme. Le compromis n’était pas signé, et vous ne devez rien.",
+                       suite_vendeur if a_qui == "vendeur" else appel)
         if vente.etat == V.ANNULEE:
             debut = ("Le notaire me confirme que la vente " + (f"à {nom}" if a_qui == "vendeur" else f"de {la_maison}")
                      + " s’arrête. Il vous en explique lui-même les raisons et les suites, pour le dépôt de garantie "
@@ -653,7 +679,7 @@ def court(vente, geste, agent=None, maintenant=None):
     vendeurs = pieces.vendeurs(vente.mandat.maison)
     courriel = vente.offre.acheteur.courriel if a_qui == "acheteur" else any(p.courriel for p in vendeurs)
     prevu = message(vente, geste, agent, maintenant)
-    if not courriel or prevu is None:
+    if not courriel or prevu is None or sujet == "echec":  # une mauvaise nouvelle ne part pas par SMS : on appelle
         return ""
     nom = (agent.get_full_name() if agent is not None else "") or ""
     if sujet == "compromis":
@@ -693,7 +719,8 @@ def pour_le_notaire(vente, agent=None):
     financement = {"comptant": "sans prêt", "pret": "avec un prêt", "pret_relais": "avec un prêt relais",
                    "vente_prealable": "sous condition de la vente de son bien"}.get(offre.financement, "")
     if a_un_pret(vente) and offre.apport:
-        financement += f" (apport annoncé : {_euros(offre.apport)}, soit environ {_euros(montant - offre.apport)} à emprunter ; durée et taux à préciser avec l’acheteur)"
+        financement += (f" (apport annoncé : {_euros(offre.apport)} ; montant, durée et taux maximaux du prêt à faire "
+                        "préciser par l’acheteur, frais d’acte compris)")
     manque = manques_au_notaire(maison)
     conditions = (offre.contre_conditions or offre.conditions or "").strip()
     lignes = [
@@ -710,7 +737,7 @@ def pour_le_notaire(vente, agent=None):
         f"Financement : {financement}." if financement else "",
         f"Conditions de l’offre : {conditions}" if conditions else "",
         "Dépôt de garantie : à convenir entre les parties ; dites-moi ce que vous proposez.",
-        "Merci de faire figurer nos honoraires dans le compromis.",
+        "Merci de faire figurer nos honoraires dans le compromis et dans la déclaration d’intention d’aliéner.",
         "Pièces jointes : l’offre acceptée, le mandat, les pièces et diagnostics de la maison."
         + (f"\nPièces à venir : {pieces._liste([m[0].lower() + m[1:] for m in manque])}." if manque else ""),
         "Pouvez-vous me proposer une date de signature du compromis, la date limite du prêt et la date de l’acte, "
@@ -795,12 +822,7 @@ def _appel(vente, auteur, personne, maintenant, pourquoi):
     """« Je vous appelle » : la tâche qui le porte, le jour dit."""
     if personne is None or not personne.telephone:
         return
-    jour = timezone.localdate(maintenant)
-    if jour.weekday() == 6 or horaires.est_ferie(jour):
-        quand = _matin(_demain(maintenant))
-    else:
-        soir = timezone.localtime(maintenant).replace(hour=23, minute=59, second=0, microsecond=0)
-        quand = min(maintenant + timedelta(hours=2), soir)
+    quand = _matin(_demain(maintenant)) if _trop_tard(maintenant) else maintenant + timedelta(hours=2)
     Tache.objects.create(titre=f"Appeler {personne} : {pourquoi}"[:200], genre="appel", pour_le=quand, vente=vente,
                          maison=vente.mandat.maison, personne=personne, responsable=vente.responsable or auteur)
 
@@ -851,6 +873,12 @@ def _dates_du_compromis(vente, jour, signe_le, notifie_le, pret_avant, acte_avan
     """Les dates écrites dans le compromis, vérifiées entre elles. Rien de passé n'est noté comme à venir."""
     if signe_le is None or signe_le > jour or (signe_le != vente.compromis_le and signe_le < jour - timedelta(days=90)):
         raise ValidationError("Notez le jour où le compromis a été signé : aujourd’hui ou avant.")
+    accord = timezone.localdate(vente.offre.reponse_le) if vente.offre.reponse_le else signe_le
+    if signe_le < accord or (notifie_le and notifie_le < accord):
+        raise ValidationError(f"Le compromis ne peut pas dater d’avant l’accord sur le prix ({_jour(accord)}) : vérifiez "
+                              "le mois.")
+    if signe_le.weekday() == 6 or horaires.est_ferie(signe_le):
+        raise ValidationError("Ce jour est un dimanche ou un jour férié : vérifiez la date avec le notaire.")
     if vente.pret_obtenu_le and signe_le > vente.pret_obtenu_le:
         raise ValidationError("Le compromis ne peut pas être signé après l’offre de prêt déjà notée.")
     if remise and (notifie_le is None or notifie_le < signe_le or notifie_le > jour):
@@ -938,6 +966,9 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
     elif quoi == "controle":
         if geste != "controle" and dit.get("accepte", True):
             return vente  # second appui : le contrôle est déjà validé
+        if vente.etat != V.OFFRE_ACCEPTEE:
+            raise ValidationError("Le compromis est signé : un doute se traite avec le titulaire de la carte et le notaire. "
+                                  "Appelez-les.")
         _controler(vente, auteur, maintenant, **dit)
     elif quoi == "dossier":
         if geste != "dossier":
@@ -966,6 +997,9 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
                 return vente  # second appui
             raise ValidationError("Dites d’abord la date du compromis aux deux : le message est prêt ci-dessous.")
         signe_le, pret_avant, acte_avant = dit.get("signe_le"), dit.get("pret_avant"), dit.get("acte_avant")
+        if signe_le and maintenant < vente.compromis_prevu_le and signe_le >= timezone.localdate(vente.compromis_prevu_le):
+            raise ValidationError(f"La signature est prévue le {_moment(vente.compromis_prevu_le)} : notez-la après le "
+                                  "rendez-vous.")
         _dates_du_compromis(vente, jour, signe_le, None, pret_avant, acte_avant, remise=False)
         vente.compromis_le, vente.acte_prevu_le = signe_le, acte_avant
         vente.pret_avant = pret_avant if a_un_pret(vente) else None
@@ -1024,7 +1058,7 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
         if obtenu is None or obtenu > jour or obtenu < vente.compromis_le:
             raise ValidationError("Notez le jour où l’acheteur a reçu son offre de prêt : entre le compromis et aujourd’hui.")
         vente.pret_obtenu_le = obtenu
-        Tache.objects.filter(vente=vente, genre="suivi", titre__startswith="Faire le point sur le prêt",
+        Tache.objects.filter(vente=vente, genre="suivi", titre__contains="prêt",
                              faite_le__isnull=True).update(faite_le=maintenant)
     elif quoi == "condition":
         if geste != "condition":
@@ -1049,7 +1083,7 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
         vente.acte_prevu_le, vente.acte_heure, vente.acte_lieu = local.date(), local.time().replace(second=0, microsecond=0), lieu
         _rendez_vous(vente, auteur, "Signature de l’acte", quand, lieu, maintenant)
         _diagnostics(vente, auteur, local.date(), maintenant)
-        if premiere:
+        if premiere or Tache.objects.filter(vente=vente, faite_le__isnull=True, titre__startswith="Envoyer la facture").exists():
             _suivi(vente, auteur, "Envoyer la facture d’honoraires au notaire",
                    _avant(local.date(), 10, maintenant) or _demain(maintenant), maintenant)
     elif quoi == "acter":
@@ -1058,9 +1092,18 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
         acte_le = dit.get("acte_le")
         if acte_le is None or acte_le > jour:
             raise ValidationError("Notez le jour où l’acte a été signé : aujourd’hui ou avant.")
-        if acte_le < vente.acte_prevu_le or maintenant < _acte_a(vente):
-            raise ValidationError(f"L’acte est prévu le {_moment(_acte_a(vente))} : si la date a changé, déplacez "
-                                  "d’abord la signature.")
+        if acte_le >= vente.acte_prevu_le and maintenant < _acte_a(vente):
+            raise ValidationError(f"L’acte est prévu le {_moment(_acte_a(vente))} : notez-le après le rendez-vous.")
+        if acte_le.weekday() == 6 or horaires.est_ferie(acte_le):
+            raise ValidationError("Ce jour est un dimanche ou un jour férié : vérifiez la date avec le notaire.")
+        if acte_le <= vente.fin_retractation_acheteur or (
+                vente.pret_obtenu_le and acte_le < vente.pret_obtenu_le + timedelta(days=11)):
+            raise ValidationError("L’acte ne peut pas dater d’avant la fin du délai de rétractation, ni d’avant le onzième "
+                                  "jour après l’offre de prêt : vérifiez la date.")
+        if acte_le < vente.acte_prevu_le:  # signé plus tôt que prévu : la date du rendez-vous suit
+            vente.acte_prevu_le = acte_le
+            for a_qui in ("acheteur", "vendeur"):
+                vente.dits[f"{a_qui}:acte_date"] = valeur(vente, "acte_date")
         vente.acte_le = acte_le
         vente.save()
         etats.changer_etat(vente, V.ACTE, auteur)
@@ -1123,7 +1166,8 @@ def _controler(vente, auteur, maintenant, piece="", ne_le=None, ne_a="", reponse
 
 def echecs_possibles(vente):
     if vente.etat == V.OFFRE_ACCEPTEE:
-        return ["offre_abandonnee"]
+        dernier = controle_de(vente)
+        return ["offre_abandonnee"] + (["refus_agence"] if dernier and dernier.refuse else [])
     if vente.etat != V.COMPROMIS:
         return []
     possibles = []
@@ -1138,7 +1182,15 @@ def _echouer(vente, auteur, maintenant, pourquoi="", par="", comment="", tous=Fa
     """La vente n'aboutit pas : un écrit, un motif, et la maison se remet en vente."""
     if pourquoi not in echecs_possibles(vente):
         raise ValidationError("Indiquez pourquoi la vente n’aboutit pas.")
-    offres._ecrit(comment)
+    if pourquoi == "offre_abandonnee" and "refus_agence" in echecs_possibles(vente) and par == "":
+        raise ValidationError("Indiquez qui renonce, ou choisissez l’arrêt par l’agence.")
+    if pourquoi == "refus_agence":
+        if auteur.role != Utilisateur.Role.TITULAIRE:
+            raise ValidationError("Seul le titulaire de la carte peut arrêter la vente après un contrôle : appelez-le.")
+        pourquoi, motif = "annulee", "Arrêt après le contrôle de l’acheteur"
+        comment = "décision du titulaire"
+    else:
+        offres._ecrit(comment)
     jour = timezone.localdate(maintenant)
     plusieurs = False
     if pourquoi == "offre_abandonnee":
@@ -1150,7 +1202,7 @@ def _echouer(vente, auteur, maintenant, pourquoi="", par="", comment="", tous=Fa
         if auteur.role != Utilisateur.Role.TITULAIRE:
             raise ValidationError("Seul le titulaire de la carte peut noter ce cas : appelez-le.")
         if len(motif.strip()) < 10:
-            raise ValidationError("Écrivez en une phrase ce que le notaire confirme.")
+            raise ValidationError("Écrivez en une phrase ce qui arrête la vente : cette note reste à l’agence.")
         texte = f"{motif.strip()[:150]} ({comment})"
     else:
         texte = {"retractation": f"Rétractation reçue {comment}", "pret_refuse": f"Refus de prêt reçu {comment}",

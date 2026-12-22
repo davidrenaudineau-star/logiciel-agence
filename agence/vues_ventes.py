@@ -113,6 +113,7 @@ def vente(request, pk):
         "corrigeable": fiche.etat == "compromis" and bool(fiche.compromis_notifie_le) and not fiche.close_le,
         "conjoint": acheteur.conjoint, "vend_son_bien": ventes.vend_son_bien(fiche),
         "empreinte_geste": offres.empreinte(geste),
+        "compromis_a_venir": bool(fiche.compromis_prevu_le and maintenant < fiche.compromis_prevu_le),
         "acte_a_venir": bool(ventes._acte_a(fiche) and maintenant < ventes._acte_a(fiche)), "question": ventes.au_notaire(fiche, geste, request.user),
         "acte_par_defaut": min(fiche.acte_prevu_le, timezone.localdate()).isoformat() if fiche.acte_prevu_le else "", "statut": statut,
         "presse": presse, "a_faire": ventes.a_faire(fiche, maintenant), "qui": offres.nom_de(fiche.offre),

@@ -30,7 +30,7 @@ PASSAGES = {
         A.RETIREE: {A.PREPARATION},  # rouverte, tant que le mandat court : tout est à revalider
     },
     Vente: {
-        V.OFFRE_ACCEPTEE: {V.COMPROMIS, V.OFFRE_ABANDONNEE},
+        V.OFFRE_ACCEPTEE: {V.COMPROMIS, V.OFFRE_ABANDONNEE, V.ANNULEE},
         V.COMPROMIS: {V.ACTE, V.RETRACTATION, V.PRET_REFUSE, V.PREEMPTION, V.ANNULEE},
         V.ACTE: set(),
         V.OFFRE_ABANDONNEE: set(),
