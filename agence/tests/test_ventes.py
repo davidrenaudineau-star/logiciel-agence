@@ -118,7 +118,7 @@ class Ventes(_Socle):
                   "pret_avant": (jour + timedelta(days=60)).isoformat(), "acte_avant": (jour + timedelta(days=95)).isoformat()}
         self.assertContains(self.client.post(self.adresse, dict(saisie, pret_avant="")), "date limite du prêt")
         self.client.post(self.adresse, saisie)
-        self.assertContains(self.client.get(self.adresse), "Remise du compromis attendue")
+        self.assertContains(self.client.get(self.adresse), "Remise du compromis à noter")
         self.assertContains(self.client.post(self.adresse, {"action": "remise"}), "dix jours")
         self.client.post(self.adresse, {"action": "remise", "notifie_le": jour.isoformat()})
         vente = Vente.objects.get()
@@ -180,6 +180,7 @@ class Ventes(_Socle):
             ventes.noter(vente, self.titulaire, "date_acte", maintenant=apres, quand=apres + timedelta(days=6), lieu="Étude")
         self.assertEqual(ventes.etape(vente, apres), "date_acte")
         acte = apres + timedelta(days=40)
+        acte += timedelta(days=1 if acte.weekday() == 6 else 0)
         vente = ventes.noter(vente, self.titulaire, "date_acte", maintenant=apres, quand=acte, lieu="Étude Roux, Aix-en-Provence")
         self.assertEqual(Tache.objects.filter(vente=vente, genre="rendez_vous", faite_le__isnull=True).count(), 1)
         self.assertTrue(Tache.objects.filter(vente=vente, genre="suivi", titre__contains="facture d’honoraires").exists())
@@ -201,7 +202,7 @@ class Ventes(_Socle):
         vente = self._dire(vente, le_jour)
         self.assertTrue(vente.close_le)
         self.assertEqual([t.titre for t in Tache.objects.filter(vente=vente, faite_le__isnull=True)],
-                         ["Envoyer la facture d’honoraires au notaire"])
+                         ["Envoyer la facture d’honoraires au notaire", "Vérifier que les honoraires sont encaissés"])
         page = self.client.get(self.adresse)
         self.assertContains(page, "Vendue")
         self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "Vendue le")
@@ -277,7 +278,8 @@ class Ventes(_Socle):
         self.assertNotContains(self.client.get(self.adresse), "L’acheteur se rétracte")
         vente = ventes.noter(vente, self.titulaire, "echouer", pourquoi="pret_refuse", comment="par courriel")
         _, _, _, texte = ventes.message(vente, "echec:vendeur", self.titulaire)
-        self.assertIn("Le notaire vérifie", texte)
+        self.assertIn("le notaire confirme", texte)
+        self.assertIn("Vous ne devez rien", texte)
         self.assertNotIn("banque", texte)
         self.assertNotIn("400", texte)  # l'apport ne se dit jamais
 
@@ -442,3 +444,47 @@ class Ventes(_Socle):
         self.assertTrue(Journal.objects.filter(action="dit au représentant").exists())
         self.client.post(self.adresse, {"action": "dire", "empreinte": offres.empreinte("compromis:vendeur")})
         self.assertEqual(ventes.etape(Vente.objects.get()), "signer")
+
+    def test_deuxieme_passage_du_contradicteur(self):
+        vente = self._signe(jours=14)
+        fige = vente.acte_prevu_le
+        # 1. La date de l'acte corrigée avant d'être fixée se redit aux deux.
+        vente = ventes.noter(vente, self.titulaire, "retractation")
+        vente = self._dire(vente)
+        self.assertFalse(ventes.a_dire(vente, "vendeur", "signe"))
+        plus_tard = fige + timedelta(days=14)
+        vente = ventes.noter(vente, self.titulaire, "corriger", signe_le=vente.compromis_le,
+                             notifie_le=vente.compromis_notifie_le, pret_avant=vente.pret_avant, acte_avant=plus_tard)
+        self.assertTrue(ventes.a_dire(vente, "vendeur", "signe") and ventes.a_dire(vente, "acheteur", "signe"))
+        # 3. Le délai confirmé par le notaire n'est plus annoncé comme en attente.
+        texte = ventes.message(vente, "signe:vendeur", self.titulaire)[3]
+        self.assertIn("le notaire a confirmé", texte)
+        self.assertNotIn("je vous écris dès que le notaire", texte)
+        vente = self._dire(vente)
+        # 10. Le compromis ne se date pas après l'offre de prêt.
+        vente = ventes.noter(vente, self.titulaire, "pret", obtenu_le=timezone.localdate(), comment="par courriel")
+        with self.assertRaises(ValidationError):
+            ventes.noter(vente, self.titulaire, "corriger", signe_le=timezone.localdate() + timedelta(days=0),
+                         notifie_le=timezone.localdate(), pret_avant=vente.pret_avant, acte_avant=plus_tard)
+        vente = self._dire(vente)
+        # 8. Pas de signature un dimanche.
+        dimanche = plus_tard + timedelta(days=(6 - plus_tard.weekday()) % 7)
+        with self.assertRaises(ValidationError):
+            ventes.noter(vente, self.titulaire, "date_acte", quand=timezone.make_aware(datetime.combine(dimanche, datetime.min.time())) + timedelta(hours=10), lieu="Étude Blanc")
+        jour = offres._jour_travaille(plus_tard)
+        vente = ventes.noter(vente, self.titulaire, "date_acte", lieu="Étude Blanc",
+                             quand=timezone.make_aware(datetime.combine(jour, datetime.min.time())) + timedelta(hours=15))
+        # 5 et 6. Le rendez-vous passé ne s'annonce plus ; l'acte ne se note pas avant son heure.
+        self.assertTrue(ventes.etape(vente).startswith("acte_date"))
+        apres = ventes._acte_a(vente) + timedelta(hours=2)
+        self.assertEqual(ventes.etape(vente, apres), "acter")
+        with self.assertRaises(ValidationError):
+            ventes.noter(vente, self.titulaire, "acter", acte_le=jour, maintenant=ventes._acte_a(vente) - timedelta(hours=3))
+        vente = ventes.noter(vente, self.titulaire, "acter", acte_le=jour, maintenant=apres)
+        self.assertTrue(Tache.objects.filter(vente=vente, faite_le__isnull=True, titre__contains="honoraires sont encaissés").exists())
+
+    def test_messages_brefs_et_question_a_l_etude(self):
+        vente = self._signe(jours=1)
+        self.assertIn("Selon l’endroit", self._messages(self.acheteur)[-1])
+        self.assertTrue(Tache.objects.filter(vente=vente, titre__contains="dépôt des demandes de prêt").exists())
+        self.assertEqual(Tache.objects.filter(vente=vente, titre__contains="point sur le prêt").count(), 1)

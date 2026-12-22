@@ -1,5 +1,5 @@
 <details class="courrier"{% if ouvert %} open{% endif %}><summary><b>{{ titre }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>
+{% if pli %}<input type="checkbox" id="tout-{{ pli }}" class="bascule" hidden><div class="lecture lecture--message lecture--pli"><p>{{ texte|linebreaksbr }}</p></div><label for="tout-{{ pli }}" class="bascule__lien"><span>Lire tout le message</span><span>Replier le message</span></label>{% else %}<div class="lecture lecture--message"><p>{{ texte|linebreaksbr }}</p></div>{% endif %}
 {% if not tel and not mel %}<p class="note note--alerte">Ni téléphone ni courriel sur la fiche : dites-le de vive voix, puis notez-le ici.</p>{% else %}<p class="courrier__envoi">Envoyer ce message</p>
 <div class="ligne-deux ligne-deux--haut{% if not tel or not mel %} ligne-deux--seule{% endif %}">
 {% if mel and mel_d_abord %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}

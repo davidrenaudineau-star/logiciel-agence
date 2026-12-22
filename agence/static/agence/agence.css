@@ -904,3 +904,13 @@ button.bouton--lien{width:100%}
 .actions--deux .bouton--grave{min-width:112px}
 .coches__titre{margin:18px 0 8px;font:500 13px/18px var(--texte);color:var(--second)}
 .replie--suite + section{margin-top:28px}
+/* Vente, deuxième passage */
+@media (max-width:359px){.contact--trois .geste{padding:8px 6px;gap:4px}.contact--trois .geste .icone{width:16px;height:16px}.ligne-deux--haut .bouton{font-size:14px;padding:0 6px;white-space:nowrap}}
+.coches__titre{margin:18px 0 6px;font:600 14px/18px var(--texte);color:#3F4963}
+.note--avant + form.apres-liste,.note--avant + a.apres-liste{margin-top:20px}
+.replie--suite + .replie--suite{margin-top:0}
+.lecture--pli{max-height:176px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent)}
+.bascule:checked + .lecture--pli{max-height:none;-webkit-mask-image:none;mask-image:none}
+.bascule__lien{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font:600 15px/1 var(--texte);cursor:pointer}
+.bascule__lien span + span,.bascule:checked ~ .bascule__lien span:first-child{display:none}
+.bascule:checked ~ .bascule__lien span + span{display:inline}

@@ -29,8 +29,8 @@ def _perimes(maison, jour):
     if not noms:
         return ""
     un = len(noms) == 1
-    return (f"Le {ventes._jour(jour)}, {pieces._liste(noms)} ne {'sera' if un else 'seront'} plus "
-            f"valable{'' if un else 's'} : à faire refaire avant la signature.")
+    return (f"Le {ventes._jour(jour)}, {'ce diagnostic ne sera plus valable' if un else 'ces diagnostics ne seront plus valables'}"
+            f" : {pieces._liste(noms)}. À faire refaire avant la signature.")
 
 
 @reserve_a_l_agence
@@ -112,7 +112,8 @@ def vente(request, pk):
         "confirmation": ventes.confirmation_du_delai(fiche) if fiche.fin_retractation_acheteur else None,
         "corrigeable": fiche.etat == "compromis" and bool(fiche.compromis_notifie_le) and not fiche.close_le,
         "conjoint": acheteur.conjoint, "vend_son_bien": ventes.vend_son_bien(fiche),
-        "empreinte_geste": offres.empreinte(geste), "statut": statut,
+        "empreinte_geste": offres.empreinte(geste), "question": ventes.au_notaire(fiche, geste, request.user),
+        "acte_par_defaut": min(fiche.acte_prevu_le, timezone.localdate()).isoformat() if fiche.acte_prevu_le else "", "statut": statut,
         "presse": presse, "a_faire": ventes.a_faire(fiche, maintenant), "qui": offres.nom_de(fiche.offre),
         "courrier": courrier, "empreinte": offres.empreinte(courrier[3]) if courrier else "",
         "envoi": (_personne(acheteur) if courrier[0] == "acheteur" else _vendeurs(maison)) if courrier else {},
