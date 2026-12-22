@@ -42,6 +42,7 @@
 {% if agent.telephone %}<a class="bouton {% if a_repondre or a_fournir and apres_compromis and agent.email %}bouton--doux{% else %}bouton--plein{% endif %}" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
 {% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Courriel</a>{% endif %}
 </div>
+{% if agent.telephone or agent.email %}<p class="e-agent__coordonnees">{% if agent.telephone %}<b>{{ agent.telephone }}</b>{% endif %}{% if agent.email %}{{ agent.email }}{% endif %}</p>{% endif %}
 </section>{% endif %}
 
 {% if a_fournir or recus %}<section aria-labelledby="t-pieces"><h2 id="t-pieces">Vos papiers</h2>
