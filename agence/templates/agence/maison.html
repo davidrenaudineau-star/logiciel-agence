@@ -33,6 +33,10 @@
 {% if resume_acheteurs %}<li><a href="{% url 'acheteurs' maison.pk %}">
 <span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3"/><path d="M3.500 19c.400-3.200 2.600-5 5.500-5s5.100 1.800 5.500 5M15.500 5.800a3 3 0 0 1 0 5.400M17 14.300c2 .600 3.200 2.300 3.500 4.700"/></svg></span>
 <span class="liste__texte"><b>Acheteurs et visites</b><span>{{ resume_acheteurs }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}
+{% if resume_offres %}<li><a href="{% url 'offres' maison.pk %}">
+<span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M6 4.500h9l3 3V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5.500a1 1 0 0 1 1-1Z"/><path d="M8.500 15.500l2-2 1.500 1.500 3-3.500M8.500 9h4"/></svg></span>
+<span class="liste__texte"><b>Offres</b><span>{{ resume_offres }}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}</ul>
 
 <section aria-labelledby="t-contacts"><h2 id="t-contacts">Personnes</h2>

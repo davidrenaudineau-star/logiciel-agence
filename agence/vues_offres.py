@@ -1,0 +1,130 @@
+"""Les écrans des offres d'achat d'une maison."""
+
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+
+from . import offres, pieces, visites
+from .models import Maison, Offre, Personne
+from .parcours import a_lui
+from .views import _entier, _jour, _propre, reserve_a_l_agence
+from .vues_visites import _personne, _vendeurs
+
+
+def _maison(request, pk):
+    return get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+
+
+def _ligne(offre, maintenant):
+    offre.statut, offre.presse = offres.statut(offre, maintenant)
+    offre.qui = offres.nom_de(offre)
+    return offre
+
+
+@reserve_a_l_agence
+def liste(request, pk):
+    """Les offres reçues pour une maison : celles qui courent, puis les autres."""
+    maison = _maison(request, pk)
+    maintenant = timezone.now()
+    mandat = offres.mandat_de(maison)
+    toutes = [_ligne(o, maintenant) for o in maison.offres.select_related("acheteur").order_by("-recue_le", "-pk")]
+    ouvertes = [o for o in toutes if not o.close_le and o.etat in offres.EN_COURS + ("acceptee",)]
+    if mandat is None and not toutes:
+        raise Http404
+    return render(request, "agence/offres.html", {
+        "onglet": "dossiers", "maison": maison, "mandat": mandat, "ouvertes": ouvertes,
+        "passees": [o for o in toutes if o not in ouvertes], "acceptee": offres.acceptee_de(maison),
+        "net": offres.net_vendeur(mandat.prix, mandat) if mandat and mandat.prix else None})
+
+
+@reserve_a_l_agence
+def nouvelle(request, pk):
+    """Noter une offre écrite : qui, combien, jusqu'à quand, avec quel financement."""
+    _propre(request)
+    maison = _maison(request, pk)
+    mandat = offres.mandat_de(maison)
+    if mandat is None or not mandat.prix:
+        raise Http404
+    source = request.POST if request.method == "POST" else request.GET
+    visiteurs = offres.visiteurs_de(maison)
+    choisie = a_lui(Personne.objects.all(), request.user).filter(pk=_entier(source.get("personne"))).first()
+    if choisie is None and len(visiteurs) == 1 and request.method != "POST":
+        choisie = visiteurs[0]
+    if choisie is not None and choisie not in visiteurs:
+        visiteurs = [choisie] + visiteurs
+    erreur, saisie = "", {}
+    if request.method == "POST":
+        saisie = {cle: request.POST.get(cle, "").strip()
+                  for cle in ("montant", "jusqu_au", "comment", "financement", "apport", "conditions", "au_nom_de")}
+        try:
+            offre = offres.saisir(maison, choisie, request.user, _entier(saisie["montant"].replace(" ", "")),
+                                  _jour(saisie["jusqu_au"]), saisie["comment"], saisie["financement"],
+                                  au_nom_de=saisie["au_nom_de"], apport=_entier(saisie["apport"].replace(" ", "")),
+                                  conditions=saisie["conditions"])
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect("offre", offre.pk)
+    financement = visites.financement_de(choisie) if choisie else None
+    return render(request, "agence/nouvelle_offre.html", {
+        "onglet": "dossiers", "maison": maison, "mandat": mandat, "visiteurs": visiteurs, "choisie": choisie,
+        "erreur": erreur, "saisie": saisie, "ecrits": offres.ECRITS,
+        "financements": [(cle, nom, (saisie.get("financement") or (financement.type if financement else "")) == cle)
+                         for cle, nom in offres.FINANCEMENTS.items()],
+        "jusqu_au": saisie.get("jusqu_au", ""), "aujourd_hui": timezone.localdate().isoformat(),
+        "acceptee": offres.acceptee_de(maison)})
+
+
+@reserve_a_l_agence
+def offre(request, pk):
+    """Une offre : son fil, et le seul geste qui attend."""
+    _propre(request)
+    fiche = get_object_or_404(Offre.objects.select_related("maison", "acheteur"), pk=pk)
+    maison = _maison(request, fiche.maison_id)
+    maintenant = timezone.now()
+    erreur, saisie = "", {}
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        saisie = {cle: request.POST.get(cle, "").strip() for cle in ("reponse", "comment", "montant", "jusqu_au", "tous")}
+        try:
+            if action in ("transmettre", "accuse", "acheteur", "vendeur", "autre", "expiree"):
+                offres.noter(fiche, request.user, action, vu=request.POST.get("empreinte"))
+            elif action in ("reponse", "suite", "prolonger", "retirer"):
+                offres.noter(fiche, request.user, action, reponse=saisie["reponse"], comment=saisie["comment"],
+                             montant=_entier(saisie["montant"].replace(" ", "")), jusqu_au=_jour(saisie["jusqu_au"]),
+                             tous=bool(saisie["tous"]))
+            else:
+                raise ValidationError("Ce geste n’existe pas.")
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            if action == "retirer":
+                messages.success(request, "Noté : l’offre est retirée.")
+            return redirect("offre", fiche.pk)
+        fiche.refresh_from_db()
+    mandat = offres.mandat_de(maison)
+    geste = offres.etape(fiche, maintenant)
+    courrier = offres.message(fiche, geste, request.user, maintenant) if geste else None
+    statut, presse = offres.statut(fiche, maintenant)
+    vendeurs = pieces.vendeurs(maison)
+    visite = offres.a_visite(fiche)
+    financement = visites.financement_de(fiche.acheteur)
+    prix = fiche.prix_convenu or fiche.montant
+    return render(request, "agence/offre.html", {
+        "onglet": "dossiers", "maison": maison, "offre": fiche, "mandat": mandat, "erreur": erreur, "saisie": saisie,
+        "geste": geste, "points": offres.points(fiche, maintenant), "statut": statut, "presse": presse,
+        "qui": offres.nom_de(fiche), "courrier": courrier,
+        "empreinte": offres.empreinte(courrier[3]) if courrier else "",
+        "envoi": (_personne(fiche.acheteur) if courrier[0] == "acheteur" else _vendeurs(maison)) if courrier else {},
+        "sans_vendeur": not vendeurs, "plusieurs": len(vendeurs) > 1, "vendeur": vendeurs[0] if vendeurs else None,
+        "ecrits": offres.ECRITS, "prix": prix, "net": offres.net_vendeur(prix, mandat) if mandat else None,
+        "ecart": (prix - mandat.prix) if mandat and mandat.prix else None,
+        "ecart_abs": abs(prix - mandat.prix) if mandat and mandat.prix else None,
+        "financement": offres.FINANCEMENTS.get(fiche.financement, ""), "justificatif": bool(financement and financement.verifie_le),
+        "visite": visite, "expiree": offres.expiree(fiche, maintenant),
+        "au_prix": bool(mandat and mandat.prix and fiche.montant >= mandat.prix and fiche.etat in ("recue", "transmise")),
+        "en_cours": fiche.etat in offres.EN_COURS and not fiche.close_le,
+        "aujourd_hui": timezone.localdate().isoformat(),
+        "autres": [o for o in offres.en_cours(maison) if o.pk != fiche.pk]})

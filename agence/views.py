@@ -463,6 +463,11 @@ def _resume_acheteurs(maison, utilisateur):
     return visites.resume(maison, utilisateur) if visites.annonce_visitable(maison)[0] else ""
 
 
+def _resume_offres(maison):
+    from . import offres
+    return offres.resume(maison)
+
+
 def _resume_mandat(maison):
     from . import mandats
     return mandats.resume(maison)
@@ -490,6 +495,7 @@ def fiche_maison(request, pk):
         "resume_pieces": _resume_pieces(maison),
         "resume_annonce": _resume_annonce(maison),
         "resume_acheteurs": _resume_acheteurs(maison, request.user),
+        "resume_offres": _resume_offres(maison),
         "echeance": echeance, "jours_restants": (echeance - timezone.localdate()).days if echeance else None,
         "a_valider": a_lui(CompteRendu.objects.filter(valide_par__isnull=True, mandat__maison=maison),
                            request.user, "mandat__responsable"),

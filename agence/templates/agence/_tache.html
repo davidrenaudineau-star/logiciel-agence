@@ -7,7 +7,7 @@
 <p class="carte__detail">{% if tache.demande %}{{ tache.demande.objet|capfirst }}{% if tache.maison %} · {% endif %}{% endif %}{% if tache.maison %}{{ tache.maison.lieu }}{% endif %}{% if tache.essais %} · déjà {{ tache.essais }} appel{{ tache.essais|pluralize }} sans réponse{% endif %}</p>
 {% if tache.demande.texte %}<p class="carte__note">« {{ tache.demande.texte }} »</p>{% endif %}
 {% else %}
-<p class="carte__titre">{% if tache.genre == "estimation" and tache.maison %}<a href="{% url 'estimation' tache.maison.pk %}">{{ tache.titre }}</a>{% elif tache.genre == "rendez_vous" %}<a href="{% url 'rendez_vous' tache.pk %}">{{ tache.titre }}</a>{% elif tache.maison %}<a href="{% url 'fiche_maison' tache.maison.pk %}">{{ tache.titre }}</a>{% else %}{{ tache.titre }}{% endif %}</p>
+<p class="carte__titre">{% if tache.genre == "estimation" and tache.maison %}<a href="{% url 'estimation' tache.maison.pk %}">{{ tache.titre }}</a>{% elif tache.genre == "rendez_vous" %}<a href="{% url 'rendez_vous' tache.pk %}">{{ tache.titre }}</a>{% elif tache.offre_id %}<a href="{% url 'offre' tache.offre_id %}">{{ tache.titre }}</a>{% elif tache.maison %}<a href="{% url 'fiche_maison' tache.maison.pk %}">{{ tache.titre }}</a>{% else %}{{ tache.titre }}{% endif %}</p>
 {% if tache.maison %}<p class="carte__detail">{{ tache.maison.lieu }}</p>{% endif %}
 {% endif %}
 </div>

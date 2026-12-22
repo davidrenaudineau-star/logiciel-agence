@@ -116,6 +116,7 @@
 {% if merci %}{% if visite.visiteur_remercie_le %}<p class="fait-le">Suite envoyée au visiteur le {{ visite.visiteur_remercie_le|jour_long }}.</p>{% else %}{% if dossier %}{% url 'dossier_des_pieces' maison.pk 'visiteur' as lien_dossier %}{% endif %}{% include "agence/_courrier.html" with titre="Au visiteur : merci, et la suite" texte=merci tel=envoi_visiteur.tel mel=envoi_visiteur.mel sujet="Votre visite" ouvert=visite.vendeur_informe_le geste="merci" libelle="C’est envoyé au visiteur" plein=visite.vendeur_informe_le %}
 {% if dossier %}<p class="note note--sous-courrier">À joindre au courriel : <a href="{{ lien_dossier }}">le dossier du visiteur</a> (diagnostics).</p>{% endif %}{% endif %}{% endif %}
 </section>
+{% if visite.suite == "offre" and visiteur and visitable %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'nouvelle_offre' maison.pk %}?personne={{ visiteur.pk }}">Noter son offre écrite</a>{% endif %}
 {% if visite.suite == "seconde_visite" and visiteur %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'nouvelle_visite' %}?maison={{ maison.pk }}&amp;personne={{ visiteur.pk }}">Programmer la seconde visite</a>{% endif %}
 {% endif %}
 

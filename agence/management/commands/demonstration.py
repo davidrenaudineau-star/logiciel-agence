@@ -366,4 +366,14 @@ class Command(BaseCommand):
         chiffres, texte = comptes_rendus.rediger(le_mandat, lundi, maintenant)
         CompteRendu.objects.get_or_create(mandat=le_mandat, semaine_du=lundi,
                                           defaults={"chiffres": chiffres, "texte": texte, "ecrit_par_ia": False})
+        # Deux offres sur la première maison : l'une attend la réponse du vendeur, l'autre vient d'arriver.
+        from agence import offres
+        prix = le_mandat.prix
+        premiere = offres.saisir(maisons[0], couple, agent, prix - 40000, (maintenant + timedelta(days=5)).date(),
+                                 "par courriel", "pret", apport=500000, maintenant=maintenant - timedelta(days=1),
+                                 conditions="Signature de l’acte souhaitée avant la fin juin.")
+        offres.noter(premiere, agent, "transmettre", maintenant=maintenant - timedelta(days=1))
+        offres.noter(premiere, agent, "accuse", maintenant=maintenant - timedelta(days=1) + timedelta(minutes=20))
+        offres.saisir(maisons[0], famille, agent, prix - 15000, (maintenant + timedelta(days=7)).date(),
+                      "par courriel", "pret", apport=250000, maintenant=maintenant - timedelta(minutes=50))
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

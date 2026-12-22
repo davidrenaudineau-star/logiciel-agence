@@ -649,7 +649,27 @@ class Offre(AvecResponsable):
     transmise_au_vendeur_le = models.DateTimeField(null=True, blank=True)
     valable_jusqu_au = models.DateField(null=True, blank=True)
     rang = models.PositiveSmallIntegerField(default=1)
-    etat = models.CharField(max_length=20, default="recue")  # recue, transmise, acceptee, refusee, contre_proposition
+    # recue, transmise, contre_proposition (le vendeur propose un autre prix), acceptee, refusee, retiree
+    etat = models.CharField(max_length=20, default="recue")
+    au_nom_de = models.CharField(max_length=160, blank=True)  # qui signe l'offre : c'est ce nom que le vendeur lit
+    recue_comment = models.CharField(max_length=40, blank=True)  # par courriel, sur papier signé : toujours un écrit
+    financement = models.CharField(max_length=20, blank=True)  # comptant, pret, pret_relais, vente_prealable
+    apport = models.PositiveIntegerField(null=True, blank=True)  # pour l'agence : jamais écrit au vendeur
+    # Ce qui a été dit à chacun, et quand : l'état se lit ici, pas dans les textes partis.
+    accuse_le = models.DateTimeField(null=True, blank=True)  # l'acheteur sait que son offre est reçue et transmise
+    reponse_le = models.DateTimeField(null=True, blank=True)  # le vendeur a répondu par écrit
+    reponse_comment = models.CharField(max_length=40, blank=True)
+    contre_montant = models.PositiveIntegerField(null=True, blank=True)  # le prix que le vendeur propose en retour
+    contre_jusqu_au = models.DateField(null=True, blank=True)
+    acheteur_informe_le = models.DateTimeField(null=True, blank=True)  # il a lu la réponse du vendeur
+    suite_le = models.DateTimeField(null=True, blank=True)  # l'acheteur a répondu par écrit à la contre-proposition
+    suite_comment = models.CharField(max_length=40, blank=True)
+    vendeur_informe_le = models.DateTimeField(null=True, blank=True)  # il sait la suite : accord confirmé, refus, retrait
+    prix_convenu = models.PositiveIntegerField(null=True, blank=True)  # le prix sur lequel les deux se sont accordés
+    close_le = models.DateTimeField(null=True, blank=True)  # l'offre ne court plus
+    motif = models.CharField(max_length=160, blank=True)
+    prolongee_le = models.DateTimeField(null=True, blank=True)  # la date de validité a été repoussée, par écrit
+    autre_dit_le = models.DateTimeField(null=True, blank=True)  # l'acheteur sait qu'une autre offre a été acceptée
 
     def au_prix_du_mandat(self):
         mandat = self.maison.mandats.filter(etat=Mandat.Etat.SIGNE).first()
@@ -700,6 +720,8 @@ class Tache(AvecResponsable):
     # Pour un rendez-vous ou une relance : la personne concernée.
     personne = models.ForeignKey(Personne, null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
     genre = models.CharField(max_length=20, blank=True)  # appel, rendez_vous, ou rien pour une tâche simple
+    # La tâche d'une offre mène à son écran, et se ferme quand le geste y est fait.
+    offre = models.ForeignKey("Offre", null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
     lieu = models.CharField(max_length=200, blank=True)  # où se tient le rendez-vous, s'il n'est pas à la maison du dossier
     annulee_le = models.DateTimeField(null=True, blank=True)  # un rendez-vous annulé n'est pas « fait » : il ne se rouvre pas
     # Ce que la personne a lu en dernier. « su_pour » vide : elle connaît le moment et le lieu actuels.

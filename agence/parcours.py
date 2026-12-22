@@ -508,6 +508,11 @@ def statut_parlant(maison, maintenant=None):
         return action or "Estimation demandée"
     if mandat.etat == Mandat.Etat.SIGNE:
         etat = "Mandat exclusif signé" if mandat.exclusif else "Mandat signé"
+        from . import offres  # ici pour éviter un import en rond
+        if offres.acceptee_de(maison):
+            etat = "Offre acceptée"
+        elif offres.en_cours(maison).exists():
+            etat = "Offre en cours"
     else:
         etat = mandat.get_etat_display()
     return f"{etat} · {action[0].lower()}{action[1:]}" if action else etat

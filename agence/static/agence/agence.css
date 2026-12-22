@@ -857,3 +857,15 @@ button.bouton--lien{width:100%}
 .telephone__points li span{display:block;margin-top:2px;font-weight:400;line-height:20px}
 .telephone__lien{display:flex;flex-direction:column;gap:10px;margin:12px 0 20px}
 .telephone__lien span{padding:10px 12px;border:1px solid var(--filet);border-radius:12px;background:var(--carte);font-size:13px;line-height:18px;color:var(--second);overflow-wrap:anywhere}
+
+/* Offres */
+.liste--offres .liste__texte b i{font-style:normal;font-weight:500;color:var(--second);margin-left:4px}
+.liste--offres li > a{min-height:68px}
+.offre__presse{color:var(--retard)}
+.vide--offres{margin:0 0 20px}
+.lecture--offre{margin:0 0 16px}
+.lecture--offre b{display:block;font:600 13px/18px var(--texte);color:var(--second);margin-bottom:2px}
+.saisie:not(:has(input[name="reponse"][value="contre_proposition"]:checked)) .pour-contre{display:none}
+.case{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;background:var(--carte);border:1px solid var(--champ);border-radius:14px;font:500 15px/20px var(--texte)}
+.case input{flex:none;width:22px;height:22px;accent-color:var(--action)}
+.points + .saisie.apres-liste,.points + .courrier{margin-top:16px}
