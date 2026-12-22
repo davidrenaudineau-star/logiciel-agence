@@ -1,0 +1,12 @@
+{% extends "espace/base.html" %}
+{% block titre %}Ouvrir votre espace{% endblock %}
+{% block classe %}e-seuil{% endblock %}
+{% block contenu %}
+<div class="e-seuil__carte">
+<p class="etiquette">Votre espace vendeur</p>
+<h1>{{ salut }}</h1>
+<p class="e-seuil__texte">Vous y retrouvez où en est la vente de votre maison, vos prochains rendez-vous et tout ce que votre agent vous a écrit.</p>
+<form method="post">{% csrf_token %}<button type="submit" class="bouton bouton--plein">Ouvrir mon espace</button></form>
+<p class="note">Ce lien est personnel : ne le transmettez pas.</p>
+</div>
+{% endblock %}

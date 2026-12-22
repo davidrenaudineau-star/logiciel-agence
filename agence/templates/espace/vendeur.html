@@ -1,0 +1,76 @@
+{% extends "espace/base.html" %}{% load static affichage %}
+{% block titre %}{{ maison.adresse }}{% endblock %}
+{% block contenu %}
+<header class="e-tete">
+{% if maison.photo %}<img class="e-tete__photo" src="{% static maison.photo %}" alt="" width="480" height="300">{% endif %}
+<div class="e-tete__texte">
+<p class="etiquette">{{ agence }} · votre espace</p>
+<h1>{{ salut }}</h1>
+<p class="e-tete__adresse">{{ maison.adresse }}, {{ maison.commune }}</p>
+</div>
+</header>
+{% if maisons %}<nav class="e-maisons" aria-label="Vos maisons">{% for m in maisons %}<a href="{% url 'espace_maison' m.pk %}" {% if m.pk == maison.pk %}aria-current="true"{% endif %}>{{ m.adresse }}</a>{% endfor %}</nav>{% endif %}
+
+<section class="e-ou" aria-labelledby="t-ou"><h2 id="t-ou">Où en est votre vente</h2>
+<p class="e-ou__phrase">{{ phrase }}</p>
+<ol class="e-chemin">{% for etape in etapes %}<li class="{% if etape.fait %}est-fait{% elif etape.en_cours %}est-en-cours{% endif %}">
+<span class="e-chemin__point" aria-hidden="true">{% if etape.fait %}<svg class="icone" viewBox="0 0 24 24"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}</span>
+<span class="e-chemin__nom">{{ etape.nom }}{% if etape.fait %}<span class="invisible"> : fait</span>{% elif etape.en_cours %}<span class="invisible"> : prochaine étape</span>{% endif %}</span>
+{% if etape.fait and etape.quand %}<span class="e-chemin__quand">{{ etape.quand|jour_mois }} {{ etape.quand|date:"Y" }}</span>{% elif etape.en_cours %}<span class="e-chemin__quand e-chemin__quand--suite">Prochaine étape</span>{% endif %}
+</li>{% endfor %}</ol>
+</section>
+
+{% if rendez_vous %}<section aria-labelledby="t-rdv"><h2 id="t-rdv">Vos prochains rendez-vous</h2>
+<ul class="e-liste">{% for r in rendez_vous %}<li>
+<span class="e-date" aria-hidden="true"><b>{{ r.quand|date:"j" }}</b>{{ r.quand|date:"N"|lower }}</span>
+<span class="e-liste__texte"><b>{{ r.nom }}</b><span>{{ r.quand|jour_long|capfirst }}, {{ r.quand|heure }}{% if r.lieu %} · {{ r.lieu }}{% endif %}{% if r.detail %} · {{ r.detail|lower }}{% endif %}</span></span>
+</li>{% endfor %}</ul>
+<p class="note">Un empêchement ? Appelez {{ agent_nom|default:"votre agent" }} : rien ne se déplace ici.</p>
+</section>{% endif %}
+
+{% if offres %}<section aria-labelledby="t-offres"><h2 id="t-offres">Les offres reçues</h2>
+<ul class="e-liste e-liste--offres">{% for o in offres %}<li>
+<span class="e-liste__texte"><b>{{ o.montant|montant }}&nbsp;€</b>
+<span>{% if o.nom %}{{ o.nom }} · {% endif %}reçue le {{ o.transmise_le|jour_mois }}{% if o.financement %} · {{ o.financement|lower }}{% endif %}</span>
+{% if o.net %}<span>Soit {{ o.net|montant }}&nbsp;€ pour vous, honoraires déduits</span>{% endif %}
+{% if o.jusqu_au %}<span>Valable jusqu’au {{ o.jusqu_au|jour_mois }}</span>{% endif %}</span>
+<span class="e-etat e-etat--{{ o.ton }}">{{ o.etat }}</span>
+</li>{% endfor %}</ul>
+<p class="note">Votre réponse à une offre se donne par écrit à {{ agent_nom|default:"votre agent" }}, pas ici.</p>
+</section>{% endif %}
+
+{% if pieces %}<section aria-labelledby="t-pieces"><h2 id="t-pieces">Vos papiers</h2>
+<ul class="e-liste e-liste--pieces">{% for p in pieces %}<li class="{% if p.recue %}est-fait{% endif %}">
+<span class="e-chemin__point" aria-hidden="true">{% if p.recue %}<svg class="icone" viewBox="0 0 24 24"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}</span>
+<span class="e-liste__texte"><b>{{ p.nom }}</b><span>{% if p.recue %}Bien reçu{% else %}À nous transmettre{% endif %}</span></span>
+</li>{% endfor %}</ul>
+<p class="note">Une photo de chaque page suffit : envoyez-la à {{ agent_nom|default:"votre agent" }} par message ou par courriel.</p>
+</section>{% endif %}
+
+{% if visites_faites or retours %}<section aria-labelledby="t-visites"><h2 id="t-visites">Les visites</h2>
+<p class="e-compte"><b>{{ visites_faites }}</b> visite{{ visites_faites|pluralize }} faite{{ visites_faites|pluralize }}</p>
+{% if retours %}<ul class="e-retours">{% for r in retours %}<li><p class="e-retours__quand">Visite du {{ r.quand|jour_long }}</p><p>{{ r.texte|linebreaksbr }}</p></li>{% endfor %}</ul>
+<p class="note">Les retours sont donnés sans le nom des visiteurs.</p>{% elif visites_faites %}<p class="note">Le retour de chaque visite vous est donné par {{ agent_nom|default:"votre agent" }}, puis il s’inscrit ici.</p>{% endif %}
+</section>{% endif %}
+
+{% if points %}<section aria-labelledby="t-points"><h2 id="t-points">Le point de la semaine</h2>
+{% for cr in points %}<details class="e-pli"{% if forloop.first %} open{% endif %}><summary><b>Semaine du {{ cr.semaine_du|jour_mois }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<div class="e-pli__texte"><p>{{ cr.texte|linebreaksbr }}</p>{% if cr.ecrit_par_ia %}<p class="e-pli__note">Préparé avec l’aide d’un assistant, relu et validé par {{ agent_nom|default:"votre agent" }}.</p>{% endif %}</div></details>{% endfor %}
+</section>{% endif %}
+
+{% if ecrits %}<section aria-labelledby="t-ecrits"><h2 id="t-ecrits">Ce que nous vous avons écrit</h2>
+{% for e in ecrits %}<details class="e-pli"><summary><b>{{ e.quand|jour_long|capfirst }}</b><span>{{ e.texte|truncatechars:60 }}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<div class="e-pli__texte"><p>{{ e.texte|linebreaksbr }}</p></div></details>{% endfor %}
+</section>{% endif %}
+
+{% if agent %}<section class="e-agent" aria-labelledby="t-agent"><h2 id="t-agent">Votre agent</h2>
+<div class="e-agent__carte"><span class="vignette vignette--lettres" aria-hidden="true">{{ agent_nom|slice:":1" }}</span>
+<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Une question, un doute : appelez, c’est le plus simple.</span></span></div>
+{% if agent.telephone %}<a class="bouton bouton--plein" href="tel:{{ agent.telephone }}">Appeler {{ agent.first_name|default:agent_nom }}</a>{% endif %}
+</section>{% endif %}
+
+<footer class="e-pied">
+<p>Cet espace est tenu à jour par le logiciel de l’agence. Rien de nouveau ne s’y annonce sans que votre agent vous l’ait d’abord dit.</p>
+<form method="post" action="{% url 'espace_quitter' %}">{% csrf_token %}<button type="submit" class="e-pied__quitter">Refermer mon espace sur cet appareil</button></form>
+</footer>
+{% endblock %}

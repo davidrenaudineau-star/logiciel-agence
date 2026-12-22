@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import estimer
+from . import espace, estimer
 from .models import (CompteRendu, Demande, Echange, Financement, Maison, Recherche, Reglage, Tache, VenteReelle,
                      Visite)
 from datetime import timedelta
@@ -601,6 +601,8 @@ def fiche_personne(request, pk):
             maisons.setdefault(visite.maison_id, (visite.maison, "Visitée"))
     return render(request, "agence/personne.html", {
         "onglet": "dossiers", "personne": personne, "taches": taches, "maisons": list(maisons.values()),
+        "espace_ouvert": bool(getattr(personne, "compte", None)) and espace.ouvert(personne.compte),
+        "espace_vu_le": getattr(getattr(personne, "compte", None), "espace_vu_le", None),
         "maintenant": maintenant, "historique": historique(personne=personne, utilisateur=request.user), "projet": projet_d_achat(personne),
         "a_proposer": _visites().maisons_pour(personne, request.user),
         "messages_ok": bool(_visites().accepte_les_messages(personne)),

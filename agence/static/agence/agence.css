@@ -985,3 +985,5 @@ button.bouton--lien{width:100%}
 .tableau tbody tr > *{border-top:1px solid var(--filet)}
 .tableau td,.tableau thead th + th{padding-left:6px}
 @media (max-width:359px){.somme__montant{font-size:34px;line-height:40px}.tableau th,.tableau td{padding:10px 8px}.tableau th:first-child{padding-left:12px}.tableau td:last-child,.tableau th:last-child{padding-right:12px}.tableau td,.tableau thead th + th{padding-left:2px}.tableau thead th + th{width:60px}.tableau thead th:last-child{width:68px}.tableau tbody th{font-size:13px;white-space:nowrap}.tableau--equipe thead th:last-child{width:96px}.tableau--equipe tbody th{white-space:normal}.tableau thead th{font-size:12px}.tableau th,.tableau td{font-size:14px}.tableau td,.tableau th + th{padding-right:6px}.tableau td:last-child,.tableau th:last-child{padding-right:10px}}
+.liste--espace{margin:-8px 0 28px}
+.liste--espace a{min-height:64px}

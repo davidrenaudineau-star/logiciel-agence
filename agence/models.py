@@ -52,6 +52,10 @@ class Utilisateur(AbstractUser):
     telephone = models.CharField(max_length=30, blank=True)  # le numéro que le client appelle
     # Le secret de l'adresse où le téléphone de l'agent relit son agenda (vide tant qu'il ne l'a pas demandé).
     jeton_agenda = models.CharField(max_length=64, blank=True, db_index=True)
+    # L'espace d'un client s'ouvre par un lien personnel : on n'en garde que l'empreinte, et sa date de fin.
+    jeton_espace = models.CharField(max_length=64, blank=True, db_index=True)
+    espace_jusqu_au = models.DateField(null=True, blank=True)
+    espace_vu_le = models.DateTimeField(null=True, blank=True)  # sa dernière visite
     personne = models.OneToOneField(
         "Personne", null=True, blank=True, on_delete=models.SET_NULL, related_name="compte"
     )

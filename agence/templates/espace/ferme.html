@@ -1,0 +1,12 @@
+{% extends "espace/base.html" %}
+{% block titre %}Espace fermé{% endblock %}
+{% block classe %}e-seuil{% endblock %}
+{% block contenu %}
+<div class="e-seuil__carte">
+<p class="etiquette">Votre espace vendeur</p>
+{% if quitte %}<h1>À bientôt</h1>
+<p class="e-seuil__texte">Votre espace est refermé sur cet appareil. Pour y revenir, rouvrez le lien que votre agent vous a envoyé.</p>
+{% else %}<h1>Ce lien n’ouvre plus votre espace</h1>
+<p class="e-seuil__texte">Il a peut-être été remplacé, ou il est arrivé à son terme. Demandez-en un nouveau à votre agent : il vous l’envoie en une minute.</p>{% endif %}
+</div>
+{% endblock %}
