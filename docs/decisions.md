@@ -263,3 +263,20 @@ Pour l'avocat : la liste exacte et la formule des mentions par support (annonce,
 Restes de confort : reprendre un contrôle déjà fait pour le même acheteur sur une autre maison ; message prêt pour demander la pièce à distance ; supprimer une copie rangée par erreur ; alerte « copies manquantes » dans l'écran des chiffres ; conservation dix ans du registre et des mandats à écrire avec la mise en ligne.
 
 Notes : voir le journal du tableau de bord.
+
+## 32. Espace du client : la page « Vos droits » (22 décembre 2026)
+
+Suite de la demande de David du 22 décembre (les règles et droits de rétractation à mentionner dans l'application du client). Aucune dépense, aucun service extérieur.
+
+- **Une page par personne** (`/espace/droits/`, lien au pied de l'espace ; aperçu pour l'agent : `/agence/personnes/<pk>/espace/apercu/droits/`). Module `agence/droits.py`. Elle ne dit rien que la personne ne sache déjà : son mandat, ses dates, les règles qui valent pour tous.
+- **Vendeur** : tant que le délai de quatorze jours court, une carte ambre en tête (dernier jour, comment se rétracter, adresse de l'agence, ce que l'agence ne fait pas d'ici là) ; puis son mandat (genre, numéro, date, fin de l'exclusivité, comment y mettre fin) et les honoraires (taux, montant au prix du mandat, dus seulement à l'acte, indemnité prévue par le mandat).
+- **Acheteur** : visiter et faire une offre (rien à payer, frais de notaire en plus, ce que le vendeur peut répondre), dix jours après le compromis (départ du délai, dépôt rendu), sa pièce d'identité (qui la consulte, ce que lit le vendeur).
+- **Pour tous** : ce que l'agence garde et à qui elle le transmet, les droits sur les données, la réclamation puis le médiateur, les mentions légales de l'agence.
+- **Ce qui dépend du texte du mandat n'est pas affirmé** : durée après les trois mois, montant de l'indemnité, sortie anticipée. La page renvoie au mandat (« c'est lui qui fait foi ») ou à l'agent. Le retrait d'une offre avant sa date limite renvoie à l'agent.
+- Une seule carte ambre par écran, même avec deux maisons ; chaque maison nomme son agent ; sans mention réglée, la page renvoie à l'adresse écrite sur le mandat.
+
+Pour l'avocat : tous les textes de la page sont des projets. En particulier : prolongation du mandat après trois mois et départ du préavis de quinze jours (envoi ou réception) ; honoraires « dus seulement à l'acte » quand le vendeur est fautif après le compromis ; « sans rien payer » après une demande expresse d'exécution ; fin du délai de rétractation si l'information remise était défaillante ; rétractation par courriel ; médiation proposée à l'acheteur, qui n'a pas de contrat avec l'agence ; liste des destinataires des données, durées, transferts hors de l'Union (signature en ligne, IA), droits à la limitation et à la portabilité ; retrait d'une offre avant sa date limite ; « environ 7 à 8 % » de frais de notaire ; refus de prêt (non dit sur la page).
+
+Restes de confort : exemple chiffré des honoraires après une baisse de prix ; adresse de courriel avec apostrophe.
+
+Notes : voir le journal du tableau de bord.

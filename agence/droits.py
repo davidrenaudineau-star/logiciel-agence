@@ -182,7 +182,8 @@ def page(personne, maintenant=None):
         if sections:
             ventes.append({"maison": maison, "sections": sections})
             ambre = ambre and not any(s.get("attend") for s in sections)  # une seule carte ambre par écran
-    lignes = [m for m in mentions.lignes() if not m.startswith("Barème des honoraires")]
+    lignes = [re.sub(r"(?<=\d) (?=\d|€)", "\u00a0", m) for m in mentions.lignes()
+              if not m.startswith("Barème des honoraires")]
     return {"salut": espace.salut(personne), "ventes": ventes, "plusieurs": len(ventes) > 1,
             "achat": _acheteur(_prenom(achat_agent or agent)) if achete else [], "vend_et_achete": bool(ventes) and achete,
             "communs": _pour_tous(prenom, bool(maisons), achete), "agence": mentions.valeurs()["nom"] or "Votre agence",
