@@ -1,0 +1,25 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block titre %}Faire sonner mon téléphone{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'agenda' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Agenda</a>
+<header class="tete">
+<p class="etiquette">Agenda</p>
+<h1>Faire sonner mon téléphone</h1>
+</header>
+<p class="note note--intro">Le calendrier de votre téléphone s’abonne à votre agenda. Vos visites et vos rendez-vous y apparaissent tout seuls, avec deux alarmes : <b>la veille</b> et <b>une heure avant</b>. Déplacés ou annulés ici, ils le sont aussi là-bas.</p>
+<div class="actions"><a class="bouton bouton--plein" href="{{ abonnement }}">Abonner ce téléphone</a></div>
+<ul class="lignes lignes--simples telephone__points">
+<li>Ce que le calendrier reçoit<span>le titre, l’heure et l’adresse. Ni téléphone, ni note, ni budget.</span></li>
+<li>Quand il se met à jour<span>le téléphone relit l’agenda de lui-même, en général toutes les heures. Un rendez-vous pris à la dernière minute peut ne pas sonner : notez-le aussi à la main.</span></li>
+<li>À qui est ce lien<span>à vous seul : il ouvre votre agenda sans mot de passe. Ne le transmettez pas.</span></li>
+</ul>
+<details class="replie"><summary>Autre appareil, ou lien à refaire</summary>
+<p class="note">Sur un autre appareil, ajoutez un « calendrier avec abonnement » et collez ce lien.</p>
+<p class="telephone__lien"><span>{{ lien }}</span><button type="button" class="bouton bouton--doux js-copier" data-texte="{{ lien }}" data-fait="Lien copié">Copier le lien</button></p>
+<form method="post" class="saisie">{% csrf_token %}
+<p class="note">Téléphone perdu, ou lien parti par erreur : changez-le. L’ancien ne répond plus, et il faut abonner de nouveau votre téléphone.</p>
+<button type="submit" name="action" value="changer" class="bouton bouton--doux bouton--large">Changer le lien</button>
+</form></details>
+{% endblock %}

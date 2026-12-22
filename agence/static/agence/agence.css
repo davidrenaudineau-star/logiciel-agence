@@ -847,3 +847,13 @@ button.bouton--lien{width:100%}
 .note--deja span{padding-left:12px;text-indent:-12px}
 .note--deja span + span{margin-top:4px}
 .choix .erreur{display:block;margin-top:8px}
+.agenda__telephone{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;margin:8px 0 0;padding:0 14px;border:1px solid var(--filet);border-radius:14px;background:var(--carte);font-size:14px;line-height:20px;color:var(--second)}
+.agenda__telephone a{display:inline-flex;align-items:center;min-height:48px;color:var(--action);font:600 15px/20px var(--texte)}
+.agenda__telephone span{padding:0 0 12px}
+@media (min-width:360px){.agenda__telephone span{padding:0}}
+.note--intro{margin:0 0 16px;font-size:15px;line-height:22px;color:var(--encre)}
+.telephone__points{margin-top:20px}
+.telephone__points li{display:block;padding-top:12px;padding-bottom:12px;font-weight:600}
+.telephone__points li span{display:block;margin-top:2px;font-weight:400;line-height:20px}
+.telephone__lien{display:flex;flex-direction:column;gap:10px;margin:12px 0 20px}
+.telephone__lien span{padding:10px 12px;border:1px solid var(--filet);border-radius:12px;background:var(--carte);font-size:13px;line-height:18px;color:var(--second);overflow-wrap:anywhere}

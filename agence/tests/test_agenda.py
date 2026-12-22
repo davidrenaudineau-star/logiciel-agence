@@ -580,6 +580,50 @@ class Agenda(test_ecrans.AcheteursEtVisites):
         Tache.objects.filter(pk=rendez_vous.pk).update(titre="Point chez le notaire")
         self.assertNotIn("Comptez", courriers.brouillon(self.personne, self.titulaire, "rendez_vous"))
 
+    def test_le_telephone_s_abonne_a_l_agenda(self):
+        """Le calendrier du téléphone lit l'agenda de son agent par une adresse secrète, avec deux alarmes."""
+        quand = self._moment(3, 10)
+        self._rendez_vous(quand, titre="Estimation ; chez M. Durand, à 10 h")
+        annule = self._rendez_vous(self._moment(4, 10), titre="Rendez-vous annulé")
+        agenda.annuler(annule, self.titulaire, "client")
+        self._visite_le(self._moment(5, 15))
+        self._rendez_vous(self._moment(6, 10), titre="Celui du collègue", responsable=self.nego)
+        page = self.client.get(reverse("agenda_telephone"))
+        self.assertContains(page, "webcal://")
+        self.titulaire.refresh_from_db()
+        jeton = self.titulaire.jeton_agenda
+        self.assertGreaterEqual(len(jeton), 40)
+        self.assertContains(self.client.get(self.adresse), reverse("agenda_telephone"))
+        self.client.logout()  # le téléphone n'a pas de session : seule l'adresse secrète ouvre
+        flux = self.client.get(reverse("agenda_flux", args=[jeton]))
+        self.assertEqual(flux.status_code, 200)
+        self.assertEqual(flux["Content-Type"], "text/calendar; charset=utf-8")
+        texte = flux.content.decode()
+        self.assertTrue(texte.startswith("BEGIN:VCALENDAR\r\n") and texte.endswith("END:VCALENDAR\r\n"))
+        self.assertEqual(texte.count("BEGIN:VEVENT"), 2)  # ni l'annulé, ni celui du collègue
+        self.assertEqual(texte.count("TRIGGER:-P1D"), 2)
+        self.assertEqual(texte.count("TRIGGER:-PT1H"), 2)
+        deplie = texte.replace("\r\n ", "")
+        self.assertIn("SUMMARY:Estimation \\; chez M. Durand\\, à 10 h", deplie)
+        self.assertIn("SUMMARY:Visite avec Marc Jourdan", deplie)
+        self.assertIn("DTSTART:" + quand.astimezone(__import__("datetime").timezone.utc).strftime("%Y%m%dT%H%M%SZ"), deplie)
+        self.assertNotIn("06 39", deplie)  # aucun téléphone
+        self.assertTrue(all(len(ligne.encode()) <= 75 for ligne in texte.split("\r\n")))
+        # Une adresse fausse, vide ou d'un compte client ne donne rien.
+        for faux in ("x" * 43, jeton[:-1] + ("a" if jeton[-1] != "a" else "b"), "\x00"):
+            self.assertEqual(self.client.get(f"/agenda/{faux}.ics").status_code, 404)
+        from agence.models import Utilisateur
+        Utilisateur.objects.filter(pk=self.client_final.pk).update(jeton_agenda="c" * 43)
+        self.assertEqual(self.client.get(reverse("agenda_flux", args=["c" * 43])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("agenda_telephone")).status_code, 302)  # l'écran, lui, demande la connexion
+        # Changer le lien : l'ancien ne répond plus.
+        self.client.force_login(self.titulaire)
+        self.client.post(reverse("agenda_telephone"), {"action": "changer"})
+        self.titulaire.refresh_from_db()
+        self.assertNotEqual(self.titulaire.jeton_agenda, jeton)
+        self.assertEqual(self.client.get(reverse("agenda_flux", args=[jeton])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("agenda_flux", args=[self.titulaire.jeton_agenda])).status_code, 200)
+
     def test_un_texte_abime_ne_plante_pas(self):
         rendez_vous = self._rendez_vous(self._moment(3, 10))
         fiche = reverse("rendez_vous", args=[rendez_vous.pk])

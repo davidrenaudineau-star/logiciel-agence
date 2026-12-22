@@ -50,6 +50,8 @@ class Utilisateur(AbstractUser):
 
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.CLIENT)
     telephone = models.CharField(max_length=30, blank=True)  # le numéro que le client appelle
+    # Le secret de l'adresse où le téléphone de l'agent relit son agenda (vide tant qu'il ne l'a pas demandé).
+    jeton_agenda = models.CharField(max_length=64, blank=True, db_index=True)
     personne = models.OneToOneField(
         "Personne", null=True, blank=True, on_delete=models.SET_NULL, related_name="compte"
     )

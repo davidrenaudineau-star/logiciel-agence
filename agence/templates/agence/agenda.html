@@ -12,6 +12,7 @@
 </nav>
 {% if not nombre %}<p class="vide vide--haut">Aucune visite ni rendez-vous cette semaine-là.</p>{% endif %}
 {% for jour in jours %}{% if not jour.replie %}{% include "agence/_jour_agenda.html" %}{% endif %}{% endfor %}
+<p class="agenda__telephone"><a href="{% url 'agenda_telephone' %}">Faire sonner mon téléphone</a><span>la veille et une heure avant</span></p>
 {% if passes %}<details class="replie agenda__passes"><summary>Déjà passé cette semaine</summary>
 {% for jour in passes %}{% include "agence/_jour_agenda.html" %}{% endfor %}
 </details>{% endif %}

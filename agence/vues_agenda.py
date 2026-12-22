@@ -53,6 +53,34 @@ def agenda(request):
         "pour_ajouter": (aujourd_hui if cette_semaine else lundi) + timedelta(days=1 if cette_semaine else 0)})
 
 
+def flux_du_telephone(request, jeton):
+    """Lu par le calendrier du téléphone, sans connexion : seule l'adresse secrète ouvre l'agenda de son agent."""
+    from django.http import Http404, HttpResponse
+    from . import calendrier
+    agent = calendrier.agent_du_jeton(jeton)
+    if agent is None:
+        raise Http404
+    reponse = HttpResponse(calendrier.flux(agent), content_type="text/calendar; charset=utf-8")
+    reponse["Cache-Control"] = "private, no-store"
+    reponse["X-Robots-Tag"] = "noindex"
+    return reponse
+
+
+@reserve_a_l_agence
+def telephone(request):
+    """« Faire sonner mon téléphone » : l'adresse à laquelle le calendrier du téléphone s'abonne."""
+    from . import calendrier
+    if request.method == "POST" and request.POST.get("action") == "changer":
+        calendrier.adresse_secrete(request.user, nouvelle=True)
+        messages.success(request, "Le lien a changé : l’ancien ne répond plus. Abonnez de nouveau votre téléphone.")
+        return redirect("agenda_telephone")
+    from django.urls import reverse
+    chemin = reverse("agenda_flux", args=[calendrier.adresse_secrete(request.user)])
+    return render(request, "agence/agenda_telephone.html", {
+        "onglet": "agenda", "lien": request.build_absolute_uri(chemin),
+        "abonnement": f"webcal://{request.get_host()}{chemin}"})
+
+
 @reserve_a_l_agence
 def rendez_vous(request, pk):
     """Un rendez-vous à heure fixe : le déplacer (avec ce qui est déjà prévu), ou l'annuler."""
