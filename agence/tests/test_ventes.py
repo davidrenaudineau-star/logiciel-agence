@@ -11,6 +11,17 @@ from agence.models import Controle, Echange, Offre, Recherche, Tache, Vente
 from . import test_offres
 
 
+def ouvrable(quand):
+    """Le même moment, repoussé au premier jour qui n'est ni un dimanche ni un jour férié : les essais passent toute
+    l'année, y compris neuf jours avant le 1er janvier."""
+    for _ in range(4):
+        jour = timezone.localdate(quand)
+        if jour.weekday() != 6 and not horaires.est_ferie(jour):
+            break
+        quand += timedelta(days=1)
+    return quand
+
+
 class _Socle(test_offres.Offres):
     pass
 
@@ -52,7 +63,7 @@ class Ventes(_Socle):
         ventes.noter(vente, self.titulaire, "notaires", vendeur="Maître Roux, Aix-en-Provence", meme=True)
         self._controle(vente)
         ventes.noter(vente, self.titulaire, "dossier")
-        ventes.noter(vente, self.titulaire, "date_compromis", quand=self.maintenant + timedelta(days=9),
+        ventes.noter(vente, self.titulaire, "date_compromis", quand=ouvrable(self.maintenant + timedelta(days=9)),
                      lieu="Étude Roux, 3 cours Mirabeau, Aix-en-Provence")
         return self._dire(vente)
 
@@ -98,7 +109,7 @@ class Ventes(_Socle):
         for mot in ("Au notaire : le\u00a0dossier de la vente", "42\u00a0500\u00a0€", "à la charge du vendeur"):
             self.assertContains(page, mot)
         self.client.post(self.adresse, {"action": "dossier"})
-        quand = (timezone.localtime() + timedelta(days=9)).replace(hour=14, minute=30, second=0, microsecond=0)
+        quand = ouvrable((timezone.localtime() + timedelta(days=9)).replace(hour=14, minute=30, second=0, microsecond=0))
         self.assertContains(self.client.post(self.adresse, {"action": "date_compromis", "quand": quand.strftime("%Y-%m-%dT%H:%M")}), "où l’on signe")
         self.client.post(self.adresse, {"action": "date_compromis", "quand": quand.strftime("%Y-%m-%dT%H:%M"), "lieu": "Étude Roux, Aix-en-Provence"})
         rendez_vous = Tache.objects.get(vente=self.vente, genre="rendez_vous")
@@ -339,11 +350,11 @@ class Ventes(_Socle):
         vente = self._dire(vente)
         self.assertEqual(ventes.etape(vente), "acter")
         # Déplacée : c'est à redire aux deux, et le message rappelle l'ancien moment.
-        vente = ventes.noter(vente, self.titulaire, "date_acte", quand=quand + timedelta(days=2), lieu="Étude Roux, Aix")
+        vente = ventes.noter(vente, self.titulaire, "date_acte", quand=ouvrable(quand + timedelta(days=2)), lieu="Étude Roux, Aix")
         self.assertEqual(ventes.etape(vente), "acte_date:acheteur")
         _, _, _, texte = ventes.message(vente, "acte_date:acheteur", self.titulaire)
         self.assertIn(ventes._jour(timezone.localdate(quand)), texte)
-        self.assertIn(ventes._jour(timezone.localdate(quand + timedelta(days=2))), texte)
+        self.assertIn(ventes._jour(timezone.localdate(ouvrable(quand + timedelta(days=2)))), texte)
         self.assertEqual(Tache.objects.filter(vente=vente, genre="rendez_vous", faite_le__isnull=True).count(), 1)
         # Depuis l'agenda, cette signature ne se déplace pas et ne s'annule pas.
         from agence import agenda
@@ -449,8 +460,9 @@ class Ventes(_Socle):
         self.assertNotContains(self.client.get(self.adresse), "nouvelles offres")
 
     def test_dimanche_sans_telephone_et_represente(self):
-        dimanche = self.maintenant + timedelta(days=(6 - self.maintenant.weekday()) % 7 or 7)
-        self.assertEqual(ventes._ouvre(dimanche).weekday(), 0)
+        ici = timezone.localtime(self.maintenant)  # le dimanche d'ici, pas celui du méridien de Greenwich
+        dimanche = ici + timedelta(days=(6 - ici.weekday()) % 7 or 7)
+        self.assertEqual(timezone.localtime(ventes._ouvre(dimanche)).weekday(), 0)
         self._jusqu_au_compromis()
         vente = ventes.noter(Vente.objects.get(), self.titulaire, "echouer", maintenant=dimanche, pourquoi="offre_abandonnee",
                              par="vendeur", comment="par SMS", tous=True)
@@ -472,7 +484,7 @@ class Ventes(_Socle):
         ventes.noter(self.vente, self.titulaire, "notaires", vendeur="Maître Roux", meme=True)
         self._controle()
         ventes.noter(Vente.objects.get(), self.titulaire, "dossier")
-        ventes.noter(Vente.objects.get(), self.titulaire, "date_compromis", quand=self.maintenant + timedelta(days=9), lieu="Étude")
+        ventes.noter(Vente.objects.get(), self.titulaire, "date_compromis", quand=ouvrable(self.maintenant + timedelta(days=9)), lieu="Étude")
         ventes.noter(Vente.objects.get(), self.titulaire, "dire")
         Proprietaire.objects.create(maison=self.maison, personne=self.personne, titre=Proprietaire.Titre.PROTEGE,
                                     represente_par="Me Garde")

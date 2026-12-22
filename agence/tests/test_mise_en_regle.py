@@ -142,6 +142,7 @@ class MentionsEtAvis(_Socle):
         self.client.force_login(self.nego)
         page = self.client.get(adresse)
         self.assertContains(page, "Signature de vos courriels")
+        self.assertContains(page, "Mentions modifiées pour la dernière fois le")
         self.assertContains(page, "Copier ce bloc")
         self.assertNotContains(page, "Enregistrer")
         self.nego.first_name, self.nego.last_name = "Nina", "Essai"

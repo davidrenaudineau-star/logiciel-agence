@@ -289,8 +289,10 @@ Le fondateur n'a pas d'avocat pour l'instant : l'équipe juridique a répondu el
 - **Pièces d'identité** : carte d'identité, passeport ou titre de séjour. Le permis de conduire n'est plus proposé.
 - **Déjà conforme, vérifié** : fiche d'information, formulaire de rétractation et exemplaire remis, notés avec l'heure ; numéro du registre pris juste avant la signature (il doit figurer sur l'exemplaire du vendeur), un numéro non signé reste au registre et ne sert plus ; annonce et diagnostics bloqués pendant les quatorze jours sans demande écrite du vendeur. Pas de blocage de sept jours : cette règle interdit seulement d'encaisser, et l'agence n'encaisse rien avant l'acte.
 
-À faire ensuite : bloc de mentions au pied des courriels préparés (pas des SMS) ; avec la signature en ligne, la demande de commencer avant la fin du délai et les avenants par le même prestataire, et le bouton « renoncer au contrat » ; mention « image modifiée par IA » le jour où une photo est retouchée.
+- **Mentions au pied des courriels.** Le logiciel n'envoie aucun courriel lui-même : il écrit un bloc unique (nom et numéro de l'agent, puis les mentions de l'agence) que chacun colle une fois dans la signature de sa messagerie, sur le téléphone et sur l'ordinateur (`/agence/reglages/agence/`, lisible par chaque agent, réglable par le seul titulaire). Rien ne se copie tant qu'une mention manque ; l'écran dit quand les mentions ont changé pour la dernière fois. Le jour où le logiciel enverra lui-même, il ajoutera ce bloc.
 
-Restes de confort : date de l'avis de réception et copie de la preuve ; nom et adresse du destinataire dans la lettre ; signaler au titulaire un contrôle ancien fait sur un permis.
+À faire ensuite : avec la signature en ligne, la demande de commencer avant la fin du délai et les avenants par le même prestataire, et le bouton « renoncer au contrat » ; mention « image modifiée par IA » le jour où une photo est retouchée.
+
+Restes de confort : statut et numéro RSAC d'un agent commercial dans le bloc des courriels ; libellés du réglage qui se chevauchent à 320 px ; date de l'avis de réception et copie de la preuve ; nom et adresse du destinataire dans la lettre ; signaler au titulaire un contrôle ancien fait sur un permis.
 
 Notes : voir le journal du tableau de bord.

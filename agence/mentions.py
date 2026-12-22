@@ -6,6 +6,8 @@ sont à faire valider par l'avocat.
 
 from django.core.exceptions import ValidationError
 
+from django.utils import timezone
+
 from .models import Journal, Reglage
 
 CHAMPS = (
@@ -59,6 +61,12 @@ def pied_de_courriel(agent=None):
     nom = (agent.get_full_name() if agent else "") or ""
     telephone = (getattr(agent, "telephone", "") or "") or v["telephone"]
     return [m for m in (nom, telephone) if m] + lignes()
+
+
+def reglees_le():
+    """Le jour du dernier réglage : qui a déjà collé le bloc dans sa messagerie voit s'il doit le recoller."""
+    dernier = Journal.objects.filter(action="mentions de l'agence réglées").order_by("-quand").first()
+    return timezone.localdate(dernier.quand) if dernier else None
 
 
 def manquantes():

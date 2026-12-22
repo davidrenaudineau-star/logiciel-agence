@@ -1285,19 +1285,19 @@ def reglage_agence(request):
     if request.method == "POST":
         if not titulaire:  # chacun lit le bloc à coller dans sa messagerie ; seul le titulaire règle les mentions
             raise PermissionDenied
-        avant = mentions.lignes()
+        avant = mentions.pied_de_courriel()
         try:
             mentions.regler(request.user, request.POST)
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
             messages.success(request, "Mentions de l’agence enregistrées." + (
-                " Si le bloc est déjà dans une messagerie, recollez-le : il a changé."
-                if avant and avant != mentions.lignes() else ""))
+                " Le bloc au pied des courriels a changé : recollez-le, et prévenez ceux qui l’ont déjà collé."
+                if avant and avant != mentions.pied_de_courriel() and not mentions.manquantes() else ""))
             return redirect("reglage_agence")
     valeurs = mentions.valeurs()
     return render(request, "agence/reglage_agence.html", {
-        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "titulaire": titulaire,
+        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "titulaire": titulaire, "reglees_le": mentions.reglees_le(),
         "pied": "\n".join(mentions.pied_de_courriel(request.user)) if mentions.lignes() else "",
         "pied_lignes": [re.sub(r"(?<=\d) (?=\d{3} ?€|€)", "\u00a0", ligne)
                         for ligne in mentions.pied_de_courriel(request.user)],
