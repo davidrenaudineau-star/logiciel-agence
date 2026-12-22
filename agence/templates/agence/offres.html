@@ -15,12 +15,11 @@
 </dl>{% endif %}
 {% if ouvertes %}<section aria-labelledby="t-cours"><h2 id="t-cours">{% if acceptee %}Acceptée{% else %}En cours{% endif %}</h2>
 <ul class="liste liste--offres">{% for o in ouvertes %}<li><a href="{% url 'offre' o.pk %}">
-<span class="liste__texte"><b>{{ o.prix_convenu|default:o.montant|milliers }}&nbsp;€ <i>{{ o.qui }}</i></b><span class="{% if o.presse %}offre__presse{% endif %}">{% if o.etat == "transmise" and not o.presse %}Chez le vendeur jusqu’au {{ o.valable_jusqu_au|date:"j F"|lower }}{% elif o.etat == "contre_proposition" and not o.presse %}Le vendeur propose {{ o.contre_montant|milliers }}&nbsp;€ jusqu’au {{ o.contre_jusqu_au|date:"j F"|lower }}{% else %}{{ o.statut }}{% endif %}</span></span>
+<span class="liste__texte"><b>{{ o.prix_convenu|default:o.montant|milliers }}&nbsp;€ <i>{{ o.qui }}</i></b><span{% if o.presse %} class="offre__presse"{% endif %}>{% if o.etat == "transmise" and not o.presse %}Chez le vendeur jusqu’au {{ o.valable_jusqu_au|date:"j F"|lower }}{% elif o.etat == "contre_proposition" and not o.presse %}Le vendeur propose {{ o.contre_montant|milliers }}&nbsp;€ jusqu’au {{ o.contre_jusqu_au|date:"j F"|lower }}{% else %}{{ o.statut }}{% endif %}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul></section>
 {% elif not passees %}<p class="vide vide--offres">Aucune offre reçue pour l’instant. Une offre dite au téléphone n’en est pas une : demandez-la par écrit, avec un prix et une date de validité.</p>{% endif %}
 {% if mandat and not acceptee %}<div class="actions"><a class="bouton bouton--plein bouton--lien" href="{% url 'nouvelle_offre' maison.pk %}">Noter une offre reçue</a></div>
-{% elif acceptee %}<p class="note note--haut">Une offre est acceptée : la suite se passe chez le notaire. Une nouvelle offre peut encore être notée, pour mémoire, si la vente n’allait pas au bout.</p>
-<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'nouvelle_offre' maison.pk %}">Noter une autre offre</a>{% endif %}
+{% elif acceptee %}<p class="note note--haut">Une offre est acceptée : le vendeur ne peut plus en accepter une autre, et la suite se passe chez le notaire. Si un autre écrit arrive, gardez-le et prévenez son auteur.</p>{% endif %}
 {% if passees %}<section aria-labelledby="t-passees"><h2 id="t-passees">Terminées</h2>
 <ul class="liste liste--offres">{% for o in passees %}<li><a href="{% url 'offre' o.pk %}">
 <span class="liste__texte"><b>{{ o.montant|milliers }}&nbsp;€ <i>{{ o.qui }}</i></b><span>{{ o.statut }}{% if o.motif and o.etat != "caduque" %} · {{ o.motif|lower }}{% endif %}</span></span>

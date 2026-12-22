@@ -5,11 +5,11 @@
 {% block contenu %}
 <a class="retour" href="{% url 'offres' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Offres</a>
 <header class="tete">
-<p class="etiquette">{{ maison.adresse }} · mandat à {{ mandat.prix|milliers }}&nbsp;€</p>
+<p class="etiquette">{{ maison.adresse }}</p>
 <h1>Noter une offre reçue</h1>
 <p class="guide guide--petit">Recopiez l’écrit de l’acheteur, sans rien arrondir. Rien ne part au vendeur avant que vous l’ayez relu.</p>
 </header>
-{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif acceptee %}<p class="note note--alerte note--bloc">Une offre est déjà acceptée sur cette maison : celle-ci sera gardée pour mémoire.</p>{% endif %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif acceptee %}<p class="note note--alerte note--bloc">Une offre est déjà acceptée sur cette maison : le vendeur ne peut plus en accepter une autre.</p>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if visiteurs %}<fieldset class="choix"><legend>Qui fait l’offre</legend>
 <div class="choix__options choix__options--pile">
@@ -18,7 +18,7 @@
 {% else %}<p class="note note--alerte">Personne n’a encore visité cette maison. Créez d’abord la fiche de l’acheteur, puis notez son offre depuis sa fiche.</p>{% endif %}
 <div class="groupe">
 <p class="champ"><label for="id_au_nom_de"><span>Au nom de</span><i>facultatif · si l’offre porte deux noms</i></label><input id="id_au_nom_de" name="au_nom_de" maxlength="160" value="{{ saisie.au_nom_de }}" placeholder="{% if choisie %}{{ choisie }}{% if choisie.conjoint %} et {{ choisie.conjoint }}{% endif %}{% else %}Les noms écrits sur l’offre{% endif %}" autocomplete="off"></p>
-<p class="champ"><label for="id_montant"><span>Prix proposé</span><i>en euros, honoraires inclus</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" value="{{ saisie.montant }}" placeholder="{{ mandat.prix|milliers }}" autocomplete="off"></p>
+<p class="champ"><label for="id_montant"><span>Prix proposé</span><i>honoraires inclus · mandat&nbsp;: {{ mandat.prix|milliers }}&nbsp;€</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" value="{{ saisie.montant }}" autocomplete="off"></p>
 <p class="champ"><label for="id_jusqu_au"><span>Valable jusqu’au</span><i>la date écrite sur l’offre</i></label><input type="date" id="id_jusqu_au" name="jusqu_au" min="{{ aujourd_hui }}" value="{{ jusqu_au }}"></p>
 </div>
 <fieldset class="choix"><legend>Arrivée</legend><div class="choix__options choix__options--pile">
@@ -32,6 +32,7 @@
 <p class="champ"><label for="id_conditions"><span>Autres demandes de l’offre</span><i>facultatif · lu par le vendeur</i></label>
 <textarea id="id_conditions" name="conditions" rows="3" maxlength="2000" placeholder="Date de signature souhaitée, meubles laissés, travaux à faire avant…">{{ saisie.conditions }}</textarea></p>
 </div>
+<label class="case"><input type="checkbox" name="tous" value="1"{% if saisie.tous %} checked{% endif %}><span>Deux noms sur l’offre : chacun a signé ou confirmé par écrit</span></label>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Noter l’offre</button></div>
 </form>
 {% endblock %}

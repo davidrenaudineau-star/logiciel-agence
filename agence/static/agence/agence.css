@@ -847,10 +847,7 @@ button.bouton--lien{width:100%}
 .note--deja span{padding-left:12px;text-indent:-12px}
 .note--deja span + span{margin-top:4px}
 .choix .erreur{display:block;margin-top:8px}
-.agenda__telephone{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;margin:8px 0 0;padding:0 14px;border:1px solid var(--filet);border-radius:14px;background:var(--carte);font-size:14px;line-height:20px;color:var(--second)}
-.agenda__telephone a{display:inline-flex;align-items:center;min-height:48px;color:var(--action);font:600 15px/20px var(--texte)}
-.agenda__telephone span{padding:0 0 12px}
-@media (min-width:360px){.agenda__telephone span{padding:0}}
+.liste--telephone{margin:8px 0 0}
 .note--intro{margin:0 0 16px;font-size:15px;line-height:22px;color:var(--encre)}
 .telephone__points{margin-top:20px}
 .telephone__points li{display:block;padding-top:12px;padding-bottom:12px;font-weight:600}
@@ -869,3 +866,11 @@ button.bouton--lien{width:100%}
 .case{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;background:var(--carte);border:1px solid var(--champ);border-radius:14px;font:500 15px/20px var(--texte)}
 .case input{flex:none;width:22px;height:22px;accent-color:var(--action)}
 .points + .saisie.apres-liste,.points + .courrier{margin-top:16px}
+.etat--pile{flex-direction:column;align-items:flex-start;gap:4px}
+.liste--fixe + .contact--noms{margin-top:16px}
+.liste--offres .liste__texte b i{display:block;margin-left:0}
+.note--sous-liste{margin:8px 0 0}
+.note--avant-courrier{margin:16px 0 8px}
+.points--etat .point{min-height:56px}
+.sans-barre .page > .replie:last-child{margin-top:24px}
+@media (max-width:359px){.chiffres--deux dt{font-size:12px;white-space:nowrap}}

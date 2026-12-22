@@ -670,6 +670,9 @@ class Offre(AvecResponsable):
     motif = models.CharField(max_length=160, blank=True)
     prolongee_le = models.DateTimeField(null=True, blank=True)  # la date de validité a été repoussée, par écrit
     autre_dit_le = models.DateTimeField(null=True, blank=True)  # l'acheteur sait qu'une autre offre a été acceptée
+    remplace = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    contre_conditions = models.TextField(blank=True)  # ce que le vendeur demande en plus de son prix
+    date_a_redire = models.BooleanField(default=False)  # le délai a été repoussé : l'autre partie ne le sait pas encore
 
     def au_prix_du_mandat(self):
         mandat = self.maison.mandats.filter(etat=Mandat.Etat.SIGNE).first()

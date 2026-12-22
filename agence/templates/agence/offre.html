@@ -7,16 +7,16 @@
 <header class="tete tete--piece">
 <p class="etiquette">Offre de {{ qui }}</p>
 <h1>{{ prix|milliers }}&nbsp;€</h1>
-<p class="etat etat--tete"><span class="pastille {% if presse %}pastille--retard{% elif offre.etat == "acceptee" %}pastille--etat{% elif en_cours %}pastille--attente{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if offre.prix_convenu and offre.prix_convenu != offre.montant %}<span>offre de départ : {{ offre.montant|milliers }}&nbsp;€</span>{% elif en_cours and offre.etat == "contre_proposition" %}<span>le vendeur propose {{ offre.contre_montant|milliers }}&nbsp;€ jusqu’au {{ offre.contre_jusqu_au|date:"j F"|lower }}</span>{% elif en_cours and offre.valable_jusqu_au %}<span>valable jusqu’au {{ offre.valable_jusqu_au|date:"j F"|lower }}</span>{% elif offre.motif %}<span>{{ offre.motif }}</span>{% endif %}</p>
+<p class="etat etat--tete etat--pile"><span class="pastille {% if presse %}pastille--retard{% elif a_faire or offre.etat == "acceptee" %}pastille--etat{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if offre.prix_convenu and offre.prix_convenu != offre.montant %}<span>offre de départ : {{ offre.montant|milliers }}&nbsp;€</span>{% elif en_cours and offre.etat == "contre_proposition" %}<span>le vendeur propose {{ offre.contre_montant|milliers }}&nbsp;€ jusqu’au {{ offre.contre_jusqu_au|date:"j F"|lower }}</span>{% elif en_cours and offre.valable_jusqu_au %}<span>valable jusqu’au {{ offre.valable_jusqu_au|date:"j F"|lower }}</span>{% elif offre.motif %}<span>{{ offre.motif|lower }}</span>{% endif %}</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if net %}<dl class="chiffres chiffres--deux">
 <div><dt>Pour le vendeur</dt><dd>{{ net|milliers }} <small>€</small></dd></div>
-<div><dt>Écart avec le mandat</dt><dd>{% if ecart == 0 %}Aucun{% else %}{% if ecart > 0 %}+{% else %}−{% endif %}&nbsp;{{ ecart_abs|milliers }} <small>€</small>{% endif %}</dd></div>
+<div><dt>Écart au mandat</dt><dd>{% if ecart == 0 %}Aucun{% else %}{% if ecart > 0 %}+{% else %}−{% endif %}&nbsp;{{ ecart_abs|milliers }} <small>€</small>{% endif %}</dd></div>
 </dl>{% endif %}
 <ul class="liste liste--fixe"><li><a href="{% url 'fiche_personne' offre.acheteur.pk %}">
 {% include "agence/_vignette.html" with maison=None personne=offre.acheteur %}
-<span class="liste__texte"><b>{{ qui }}</b><span>{{ financement }}{% if offre.financement != "vente_prealable" %} · justificatif {% if justificatif %}vu{% else %}à voir{% endif %}{% endif %}</span></span>
+<span class="liste__texte"><b>{{ qui }}</b><span>{{ financement }}{% if offre.financement != "vente_prealable" %}&nbsp;· justificatif&nbsp;{% if justificatif %}vu{% else %}à&nbsp;voir{% endif %}{% endif %}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li><li><div>
 {% include "agence/_vignette.html" with maison=maison personne=None %}
 <span class="liste__texte"><b>{{ maison.adresse }}</b><span>{% if visite %}Visitée le {{ visite.creneau|jour_long }}{% else %}Pas encore visitée par cet acheteur{% endif %}</span></span>
@@ -27,7 +27,12 @@
 </div>
 {% if offre.conditions %}<div class="lecture lecture--offre"><p><b>Ce que l’offre demande en plus</b>{{ offre.conditions|linebreaksbr }}</p></div>{% endif %}
 {% if au_prix and geste %}<p class="note note--alerte note--bloc">Offre au prix du mandat : relisez ce que le mandat prévoit dans ce cas avant d’appeler le vendeur.</p>{% endif %}
-{% if autres and en_cours %}<p class="note note--bloc">{% if autres|length == 1 %}Une autre offre court{% else %}{{ autres|length }} autres offres courent{% endif %} sur cette maison. Aucun acheteur n’apprend le montant ni le nom d’un autre.</p>{% endif %}
+{% if sans_mandat and en_cours %}<p class="note note--alerte note--bloc">Le mandat n’est plus en cours : cette offre ne peut plus être acceptée ici.</p>{% endif %}
+{% if autres and en_cours %}<section aria-labelledby="t-autres"><h2 id="t-autres">{% if autres|length == 1 %}L’autre offre en cours{% else %}Les autres offres en cours{% endif %}</h2>
+<ul class="liste liste--offres">{% for o in autres %}<li><a href="{% url 'offre' o.pk %}">
+<span class="liste__texte"><b>{{ o.montant|milliers }}&nbsp;€ <i>{{ o.qui }}</i></b><span>{% if o.net %}{{ o.net|milliers }}&nbsp;€ pour le vendeur · {% endif %}{{ o.finance|lower }}{% if o.financement != "vente_prealable" %}, justificatif {% if o.justificatif %}vu{% else %}à voir{% endif %}{% endif %} · {% if o.etat == "contre_proposition" %}le vendeur a proposé {{ o.contre_montant|milliers }}&nbsp;€ jusqu’au {{ o.contre_jusqu_au|date:"j F"|lower }}{% else %}jusqu’au {{ o.valable_jusqu_au|date:"j F"|lower }}{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
+<p class="note note--sous-liste">Le vendeur les compare ; aucun acheteur n’apprend le montant ni le nom d’un autre.</p></section>{% endif %}
 
 <section aria-labelledby="t-fil"><h2 id="t-fil">Où elle en est</h2>
 <div class="points points--liens points--etat">
@@ -35,6 +40,7 @@
 <span class="point__texte"><b>{{ p.nom }}</b><span>{{ p.detail }}</span></span></div>{% endfor %}
 </div>
 {% if geste == "reponse" %}
+{% if tenu %}<p class="note note--alerte note--bloc">Le vendeur a proposé {{ tenu.contre_montant|milliers }}&nbsp;€ à un autre acheteur jusqu’au {{ tenu.contre_jusqu_au|date:"j F"|lower }} : ce prix le tient. D’ici là, il peut seulement refuser cette offre.</p>{% endif %}
 <form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>La réponse écrite du vendeur</legend><div class="choix__options choix__options--pile">
 <label><input type="radio" name="reponse" value="acceptee"{% if saisie.reponse == "acceptee" %} checked{% endif %}><span>Il accepte</span></label>
@@ -44,6 +50,7 @@
 <div class="groupe pour-contre">
 <p class="champ"><label for="id_montant"><span>Le prix qu’il propose</span><i>en euros, honoraires inclus</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" value="{{ saisie.montant }}" autocomplete="off"></p>
 <p class="champ"><label for="id_jusqu_au"><span>Il le maintient jusqu’au</span></label><input type="date" id="id_jusqu_au" name="jusqu_au" min="{{ aujourd_hui }}" value="{{ saisie.jusqu_au }}"></p>
+<p class="champ"><label for="id_conditions"><span>Ce qu’il demande en plus</span><i>facultatif · lu par l’acheteur</i></label><textarea id="id_conditions" name="conditions" rows="2" maxlength="1000" placeholder="Date de signature, meubles…">{{ saisie.conditions }}</textarea></p>
 </div>
 <fieldset class="choix"><legend>Par quel écrit</legend><div class="choix__options choix__options--pile">
 {% for e in ecrits %}<label><input type="radio" name="comment" value="{{ e }}"{% if saisie.comment == e %} checked{% endif %}><span>{{ e|capfirst }}</span></label>{% endfor %}
@@ -65,6 +72,7 @@
 <div class="actions actions--collees"><button type="submit" name="action" value="suite" class="bouton bouton--plein">Noter la réponse de l’acheteur</button></div>
 </form>
 {% elif geste and courrier %}
+{% if geste == "transmettre" %}<p class="note note--avant-courrier">Joignez au message l’offre telle que vous l’avez reçue : le vendeur lit l’écrit de l’acheteur, pas seulement ce résumé.</p>{% endif %}
 {% include "agence/_courrier.html" with titre=courrier.1 texte=courrier.3 tel=envoi.tel mel=envoi.mel sujet=courrier.2 ouvert=True geste=geste libelle="C’est envoyé" plein=True cache="empreinte" cache_valeur=empreinte mel_d_abord=True %}
 {% elif geste %}
 <p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : dites-le à la personne qui le représente, puis notez-le ici.</p>
@@ -72,7 +80,7 @@
 {% elif offre.etat == "acceptee" %}<p class="note note--haut">Les deux sont prévenus. Prochaine étape : le notaire et la date du compromis.</p>
 {% endif %}
 </section>
-{% if en_cours and geste != "autre" %}<details class="replie"{% if expiree %} open{% endif %}><summary>{% if expiree %}Le délai est repoussé par écrit{% else %}Délai repoussé, offre retirée{% endif %}</summary>
+{% if en_cours and geste != "autre" %}<details class="replie"{% if expiree %} open{% endif %}><summary>{% if expiree %}Le délai est repoussé par écrit{% else %}Prolonger ou retirer l’offre{% endif %}</summary>
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 <div class="groupe"><p class="champ"><label for="id_nouvelle_date"><span>{% if offre.etat == "contre_proposition" %}Le vendeur maintient son prix jusqu’au{% else %}L’acheteur maintient son offre jusqu’au{% endif %}</span></label><input type="date" id="id_nouvelle_date" name="jusqu_au" min="{{ aujourd_hui }}"></p></div>
 <fieldset class="choix"><legend>Par quel écrit</legend><div class="choix__options choix__options--pile">

@@ -19,7 +19,18 @@ def _maison(request, pk):
 
 def _ligne(offre, maintenant):
     offre.statut, offre.presse = offres.statut(offre, maintenant)
+    offre.a_faire = offres.a_faire(offre, maintenant)
     offre.qui = offres.nom_de(offre)
+    return offre
+
+
+def _compare(offre, mandat):
+    """Une ligne pour comparer : ce que le vendeur toucherait, le financement, la date."""
+    offre.qui = offres.nom_de(offre)
+    offre.net = offres.net_vendeur(offre.montant, mandat) if mandat else None
+    offre.finance = offres.FINANCEMENTS.get(offre.financement, "")
+    vu = visites.financement_de(offre.acheteur)
+    offre.justificatif = bool(vu and vu.verifie_le)
     return offre
 
 
@@ -30,7 +41,8 @@ def liste(request, pk):
     maintenant = timezone.now()
     mandat = offres.mandat_de(maison)
     toutes = [_ligne(o, maintenant) for o in maison.offres.select_related("acheteur").order_by("-recue_le", "-pk")]
-    ouvertes = [o for o in toutes if not o.close_le and o.etat in offres.EN_COURS + ("acceptee",)]
+    ouvertes = [o for o in toutes if not o.close_le and o.etat in offres.EN_COURS + ("acceptee",)
+                and not offres.vente_echouee(o)]
     if mandat is None and not toutes:
         raise Http404
     return render(request, "agence/offres.html", {
@@ -57,17 +69,22 @@ def nouvelle(request, pk):
     erreur, saisie = "", {}
     if request.method == "POST":
         saisie = {cle: request.POST.get(cle, "").strip()
-                  for cle in ("montant", "jusqu_au", "comment", "financement", "apport", "conditions", "au_nom_de")}
+                  for cle in ("montant", "jusqu_au", "comment", "financement", "apport", "conditions", "au_nom_de", "tous")}
         try:
             offre = offres.saisir(maison, choisie, request.user, _entier(saisie["montant"].replace(" ", "")),
                                   _jour(saisie["jusqu_au"]), saisie["comment"], saisie["financement"],
                                   au_nom_de=saisie["au_nom_de"], apport=_entier(saisie["apport"].replace(" ", "")),
-                                  conditions=saisie["conditions"])
+                                  conditions=saisie["conditions"], tous=bool(saisie["tous"]))
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
             return redirect("offre", offre.pk)
     financement = visites.financement_de(choisie) if choisie else None
+    if choisie and request.method != "POST":  # il change son prix : le reste de son offre est repris, à vérifier
+        derniere = maison.offres.filter(acheteur=choisie).order_by("-pk").first()
+        if derniere:
+            saisie = {"comment": derniere.recue_comment, "financement": derniere.financement,
+                      "apport": derniere.apport or "", "conditions": derniere.conditions, "au_nom_de": derniere.au_nom_de}
     return render(request, "agence/nouvelle_offre.html", {
         "onglet": "dossiers", "maison": maison, "mandat": mandat, "visiteurs": visiteurs, "choisie": choisie,
         "erreur": erreur, "saisie": saisie, "ecrits": offres.ECRITS,
@@ -87,14 +104,15 @@ def offre(request, pk):
     erreur, saisie = "", {}
     if request.method == "POST":
         action = request.POST.get("action", "")
-        saisie = {cle: request.POST.get(cle, "").strip() for cle in ("reponse", "comment", "montant", "jusqu_au", "tous")}
+        saisie = {cle: request.POST.get(cle, "").strip()
+                  for cle in ("reponse", "comment", "montant", "jusqu_au", "tous", "conditions")}
         try:
-            if action in ("transmettre", "accuse", "acheteur", "vendeur", "autre", "expiree"):
-                offres.noter(fiche, request.user, action, vu=request.POST.get("empreinte"))
+            if action in ("transmettre", "accuse", "acheteur", "vendeur", "autre", "expiree", "redire"):
+                offres.noter(fiche, request.user, action, vu=request.POST.get("empreinte", ""))
             elif action in ("reponse", "suite", "prolonger", "retirer"):
                 offres.noter(fiche, request.user, action, reponse=saisie["reponse"], comment=saisie["comment"],
                              montant=_entier(saisie["montant"].replace(" ", "")), jusqu_au=_jour(saisie["jusqu_au"]),
-                             tous=bool(saisie["tous"]))
+                             tous=bool(saisie["tous"]), conditions=saisie["conditions"])
             else:
                 raise ValidationError("Ce geste n’existe pas.")
         except ValidationError as refus:
@@ -104,7 +122,7 @@ def offre(request, pk):
                 messages.success(request, "Noté : l’offre est retirée.")
             return redirect("offre", fiche.pk)
         fiche.refresh_from_db()
-    mandat = offres.mandat_de(maison)
+    mandat = offres.mandat_des_chiffres(maison)
     geste = offres.etape(fiche, maintenant)
     courrier = offres.message(fiche, geste, request.user, maintenant) if geste else None
     statut, presse = offres.statut(fiche, maintenant)
@@ -124,7 +142,9 @@ def offre(request, pk):
         "ecart_abs": abs(prix - mandat.prix) if mandat and mandat.prix else None,
         "financement": offres.FINANCEMENTS.get(fiche.financement, ""), "justificatif": bool(financement and financement.verifie_le),
         "visite": visite, "expiree": offres.expiree(fiche, maintenant),
-        "au_prix": bool(mandat and mandat.prix and fiche.montant >= mandat.prix and fiche.etat in ("recue", "transmise")),
+        "au_prix": offres.au_prix_du_mandat(fiche) and fiche.etat in ("recue", "transmise"),
+        "a_faire": offres.a_faire(fiche, maintenant), "sans_mandat": offres.mandat_de(maison) is None,
+        "tenu": offres.contre_en_cours(maison, fiche, maintenant),
         "en_cours": fiche.etat in offres.EN_COURS and not fiche.close_le,
         "aujourd_hui": timezone.localdate().isoformat(),
-        "autres": [o for o in offres.en_cours(maison) if o.pk != fiche.pk]})
+        "autres": [_compare(o, mandat) for o in offres.en_cours(maison) if o.pk != fiche.pk]})
