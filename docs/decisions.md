@@ -245,3 +245,19 @@ dépendre d'aucun hébergeur.
 - Restes de confort : que faire de l'offre de prêt reçue (délai de réflexion, renvoi à la banque) ; année dans les dates lointaines ; RIB et procuration dans « à apporter » ; durée d'une visite déplacée non redite ; date de proposition raccourcie ; rétractation faite par l'acheteur lui-même avant le message ; refus non dit suivi d'une nouvelle offre (deux offres affichées) ; recherche « a acheté » ancienne ; invitation d'un ancien vendeur devenu acheteur ; date du compromis corrigée non redite.
 - Tablette et ordinateur (demande du fondateur, 22 décembre au soir) : même page et même ordre de lecture, en CSS seulement (fin de `espace.css`). Dès 640 px, en-tête en bandeau et colonne plus large ; dès 1000 px, deux colonnes, l'agent à droite reste visible quand on défile, avec son numéro et son courriel en clair ; sans agent, une seule colonne. Directeur artistique 7,5 puis 9 ; contradicteur 2 défauts bloquants (page sans agent, onglets coupés), corrigés. Restes de confort : bandeau d'aperçu de l'agent, saut du focus vers la colonne de droite, marges des cartes sur ordinateur.
 - Suite : l'application (version 1) repose sur ces deux espaces ; notifications poussées et mise en ligne viennent avec elle (rien avant février 2027).
+
+## 31. Mise en règle après la lecture de la loi étape par étape (22 décembre 2026)
+
+Lancée après la demande de David du 22 décembre (ce que la loi impose à chaque étape) et la relecture du juriste. Aucune dépense, aucun service extérieur.
+
+- **Contrôle de l'acheteur dès son offre.** L'écran de l'offre propose « Vérifier l'identité de l'acheteur » (`/agence/offres/<pk>/identite/`). Le même contrôle sert ensuite à la vente : il n'est pas refait. Le formulaire est commun (`_controle_acheteur.html`).
+- **Copie de la pièce d'identité.** Après chaque contrôle, le logiciel demande la copie de la pièce (`CopiePiece`, `agence/identites.py`). Seuls le titulaire de la carte et l'agent de la maison la relisent ; chaque lecture est notée au journal ; la réponse n'est jamais gardée en cache. Tant qu'elle manque, les écrans de l'offre, de la vente et du contrôle le disent.
+- **Dossier remis au visiteur.** Il n'est « prêt » qu'avec le diagnostic de performance énergétique, l'état des risques, et l'audit énergétique quand la maison y est soumise.
+- **Mentions de l'agence.** Un seul endroit (`agence/mentions.py`), un écran de réglage réservé au titulaire (`/agence/reglages/agence/`) : nom, siège, SIREN, carte, fonds des clients (non-détention ou garant), médiateur de la consommation, adresse du barème. Elles s'ajoutent au pied de l'espace des clients ; le barème s'ajoute aux mentions de chaque annonce.
+- **Information du vendeur après le compromis.** L'écran de la vente rappelle de l'informer par un écrit avec preuve de remise, sous huit jours, et note quand et comment c'est fait (`Vente.vendeur_avise_le`). Le logiciel n'envoie rien lui-même.
+
+Avant toute mise en ligne (obligatoire) : chiffrer les copies de pièces d'identité au repos, les effacer cinq ans après la fin de la relation, et limiter leur taille et leur nombre.
+
+Pour l'avocat : la liste exacte et la formule des mentions (fonds, médiateur, barème) ; la forme et le délai de l'information du vendeur après le compromis ; le moment exact du contrôle de l'acheteur et ce qu'il faut garder en plus de la pièce ; la durée et le point de départ de la conservation ; qui peut relire une copie.
+
+Restes de confort : alerte « copies manquantes » dans l'écran des chiffres ; rappel daté de l'information du vendeur dans « Aujourd'hui » ; conservation dix ans du registre et des mandats à écrire avec la mise en ligne.
