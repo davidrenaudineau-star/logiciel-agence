@@ -204,7 +204,7 @@
 {% for valeur, nom in avis_choix %}<label><input type="radio" name="avis" value="{{ valeur }}"{% if valeur == avis_saisi.avis|default:vente.vendeur_avise_comment %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
 </div></fieldset>
 <div class="groupe">
-<p class="champ"><label for="id_avis_le"><span>Envoyé le</span></label><input id="id_avis_le" name="avis_le" type="date" value="{{ vente.vendeur_avise_le|date:'Y-m-d' }}" max="{{ aujourd_hui_iso }}"></p>
+<p class="champ"><label for="id_avis_le"><span>Envoyé le</span></label><input id="id_avis_le" name="avis_le" type="date" value="{% if avis_saisi.avis_le %}{{ avis_saisi.avis_le }}{% else %}{{ vente.vendeur_avise_le|date:'Y-m-d' }}{% endif %}" max="{{ aujourd_hui_iso }}"></p>
 <p class="champ"><label for="id_avis_reference"><span>Numéro du recommandé</span></label><input id="id_avis_reference" name="avis_reference" maxlength="60" value="{% if avis_saisi %}{{ avis_saisi.avis_reference }}{% else %}{{ vente.vendeur_avise_reference }}{% endif %}"></p>
 </div>
 <button type="submit" name="action" value="avis_corriger" class="bouton bouton--doux bouton--large">Enregistrer la correction</button>
