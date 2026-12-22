@@ -1,12 +1,14 @@
-{% extends "espace/base.html" %}
+{% extends "espace/base.html" %}{% load static %}
 {% block titre %}Ouvrir votre espace{% endblock %}
 {% block classe %}e-seuil{% endblock %}
 {% block contenu %}
 <div class="e-seuil__carte">
-<p class="etiquette">Votre espace vendeur</p>
+{% if maison and maison.photo %}<img class="e-seuil__photo" src="{% static maison.photo %}" alt="" width="88" height="88">{% endif %}
+<p class="etiquette">{{ agence }}</p>
 <h1>{{ salut }}</h1>
-<p class="e-seuil__texte">Vous y retrouvez où en est la vente de votre maison, vos prochains rendez-vous et tout ce que votre agent vous a écrit.</p>
+{% if maison %}<p class="e-seuil__adresse">{{ maison.adresse }}, {{ maison.commune }}</p>{% endif %}
+<p class="e-seuil__texte">Voici votre espace{% if agent_nom %}, tenu par {{ agent_nom }}{% endif %} : où en est la vente de votre maison, vos prochains rendez-vous et tout ce qui vous a été écrit.</p>
 <form method="post">{% csrf_token %}<button type="submit" class="bouton bouton--plein">Ouvrir mon espace</button></form>
-<p class="note">Ce lien est personnel : ne le transmettez pas.</p>
+<p class="note">Ce lien est le vôtre : il ouvre votre espace sans mot de passe. Chaque propriétaire reçoit le sien.</p>
 </div>
 {% endblock %}

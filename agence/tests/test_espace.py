@@ -109,7 +109,8 @@ class Espace(_Socle):
         self.assertIn("Étude Roux, Aix", page)
         # Un retour de visite saisi n'est lu qu'une fois donné au vendeur.
         visite = Visite.objects.filter(maison=self.maison).first()
-        Visite.objects.filter(pk=visite.pk).update(retour="Ils ont aimé le jardin.", vendeur_informe_le=None)
+        Visite.objects.filter(pk=visite.pk).update(retour="Ils ont aimé le jardin.", vendeur_informe_le=None,
+                                                   connu_vendeur=visite.creneau)
         self.assertNotIn("Ils ont aimé le jardin.", self._page())
         Visite.objects.filter(pk=visite.pk).update(vendeur_informe_le=timezone.now(), note_interne="Budget serré")
         page = self._page()
@@ -129,6 +130,59 @@ class Espace(_Socle):
         self.assertNotIn("à ménager", page)
         self.assertNotIn("acheteur seul", page)
 
+    def test_ce_qui_n_est_pas_redit_ne_change_pas(self):
+        from agence.models import Vente
+        self._entrer()
+        visite = Visite.objects.filter(maison=self.maison).first()
+        demain = timezone.now() + timedelta(days=2)
+        Visite.objects.filter(pk=visite.pk).update(creneau=demain, connu_vendeur=demain, a_taire="le divorce")
+        self.assertIn("Visite de votre maison", self._page())
+        Visite.objects.filter(pk=visite.pk).update(annulee_le=timezone.now())  # annulée, pas encore dit : elle reste
+        self.assertIn("Visite de votre maison", self._page())
+        Visite.objects.filter(pk=visite.pk).update(annulation_dite_le=timezone.now())
+        self.assertNotIn("Visite de votre maison", self._page())
+        # Ce que le visiteur a demandé de taire ne se lit pas, même glissé dans le retour.
+        hier = timezone.now() - timedelta(days=1)
+        Visite.objects.filter(pk=visite.pk).update(annulee_le=None, creneau=hier, connu_vendeur=hier,
+                                                   retour="Ils vendent à cause de le divorce.", vendeur_informe_le=hier)
+        self.assertNotIn("divorce", self._page())
+        # Un rendez-vous de compromis connu reste affiché tant que l'arrêt de la vente n'est pas dit.
+        Vente.objects.filter(pk=self.vente.pk).update(compromis_prevu_le=timezone.now() + timedelta(days=5),
+                                                      compromis_lieu="Étude Roux, Aix")
+        vente = Vente.objects.get(pk=self.vente.pk)
+        vente.dits = dict(vente.dits or {}, **{"vendeur:compromis": ventes.valeur(vente, "compromis")})
+        vente.etat = Vente.Etat.ANNULEE
+        vente.save()
+        self.assertIn("Signature du compromis", self._page())
+        for abime in ([], "texte", {"vendeur:compromis": None, "vendeur:acte_date": ["x"], "vendeur:signe": 3}):
+            Vente.objects.filter(pk=self.vente.pk).update(dits=abime)
+            self._page()  # une note abîmée ne fait jamais tomber la page
+        # Un lien refait ferme l'espace resté ouvert avec l'ancien ; une mise sous protection aussi.
+        espace.ouvrir(self.vendeur, self.titulaire)
+        self.assertEqual(self.client.get(reverse("espace")).status_code, 403)
+        self._entrer(espace.ouvrir(self.vendeur, self.titulaire))
+        self._page()
+        Proprietaire.objects.filter(personne=self.vendeur).update(titre=Proprietaire.Titre.PROTEGE)
+        self.assertEqual(self.client.get(reverse("espace")).status_code, 403)
+
+    def test_les_offres_telles_qu_il_les_connait(self):
+        self._entrer()
+        Offre.objects.filter(pk=self.vente.offre_id).update(prix_convenu=870000)
+        page = self._page().replace("\u00a0", " ")
+        self.assertIn("870 000", page)  # le prix convenu, pas le premier prix offert
+        self.assertIn("Net vendeur", page)
+        hier = timezone.localdate() - timedelta(days=1)
+        o = Offre.objects.create(maison=self.maison, acheteur=self.acheteur, montant=801000, responsable=self.titulaire,
+                                 au_nom_de="Paul Durand", financement="comptant", etat="transmise",
+                                 transmise_au_vendeur_le=timezone.now() - timedelta(days=5), valable_jusqu_au=hier)
+        page = self._page()
+        self.assertIn("arrivée à son terme", page)
+        self.assertNotIn("Paul Durand", page)  # une offre close ne garde pas le nom de son auteur
+        Offre.objects.filter(pk=o.pk).update(valable_jusqu_au=hier + timedelta(days=9), date_a_redire=True)
+        page = self._page()
+        self.assertIn("Elle attend votre réponse", page)
+        self.assertNotIn("Valable jusqu’au", page)  # la prolongation ne lui a pas encore été redite
+
     def test_la_vente_non_aboutie_ne_se_decouvre_pas_ici(self):
         from agence.models import Vente
         self._entrer()
@@ -143,8 +197,10 @@ class Espace(_Socle):
         self.client.force_login(self.titulaire)
         ecran = reverse("espace_de", args=[self.vendeur.pk])
         self.assertContains(self.client.get(ecran), "Son espace est ouvert")
-        page = self.client.post(ecran, {"action": "creer"})
+        page = self.client.post(ecran, {"action": "creer"}, follow=True)
         self.assertContains(page, "/espace/entrer/")
+        self.assertNotContains(self.client.get(ecran), "/espace/entrer/")  # le lien ne s'affiche qu'une fois
+        self.assertContains(self.client.get(reverse("espace_apercu", args=[self.vendeur.pk])), "Aperçu")
         self.assertIn("no-store", page["Cache-Control"])
         self.assertFalse(Echange.objects.filter(texte__contains="/espace/entrer/").exists())  # le secret n'est gardé nulle part
         self.assertContains(self.client.get(reverse("fiche_personne", args=[self.vendeur.pk])), "Son espace")

@@ -125,7 +125,9 @@ def valeur(vente, sujet):
 
 
 def lu(vente, a_qui, sujet):
-    return (vente.dits or {}).get(f"{a_qui}:{sujet}", "")
+    dits = vente.dits if isinstance(vente.dits, dict) else {}
+    valeur_lue = dits.get(f"{a_qui}:{sujet}", "")
+    return valeur_lue if isinstance(valeur_lue, str) else ""
 
 
 def a_dire(vente, a_qui, sujet):

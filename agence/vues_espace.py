@@ -1,5 +1,6 @@
 """L'espace du client, et l'écran où l'agent lui en donne le lien."""
 
+from datetime import timedelta
 from functools import wraps
 
 from django.contrib import messages
@@ -12,14 +13,15 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from . import espace
-from .models import Personne
+from .models import Maison, Personne, Reglage
 from .parcours import a_lui
 from .views import reserve_a_l_agence
 
 
 def _sans_trace(reponse):
-    """Une page qui porte un secret : ni gardée par le navigateur, ni transmise aux sites suivants."""
-    reponse["Referrer-Policy"] = "same-origin"
+    """Une page qui porte un secret : ni gardée par le navigateur, ni transmise ailleurs (seul le nom du site part,
+    jamais l'adresse entière, pour que le formulaire reste accepté)."""
+    reponse["Referrer-Policy"] = "origin"
     reponse["Cache-Control"] = "no-store"
     return reponse
 
@@ -29,6 +31,8 @@ def entrer(request, jeton):
     compte = espace.compte_du_lien(jeton)
     if compte is None:
         return _sans_trace(render(request, "espace/ferme.html", status=404))
+    if request.user.is_authenticated and request.user.est_de_l_agence:
+        return redirect("espace_de", compte.personne_id)  # un agent ne quitte pas l'agence en touchant le lien d'un client
     if request.method == "POST":
         if request.user.is_authenticated:
             logout(request)
@@ -36,7 +40,12 @@ def entrer(request, jeton):
         compte.espace_vu_le = timezone.now()
         compte.save(update_fields=["espace_vu_le"])
         return _sans_trace(redirect("espace"))
-    return _sans_trace(render(request, "espace/entrer.html", {"personne": compte.personne, "salut": espace.salut(compte.personne)}))
+    maison = espace.maisons_de(compte.personne).first()
+    agent = maison.responsable if maison else None
+    return _sans_trace(render(request, "espace/entrer.html", {
+        "personne": compte.personne, "salut": espace.salut(compte.personne), "maison": maison,
+        "agent_nom": (agent.get_full_name() or agent.username) if agent else "",
+        "agence": Reglage.valeur_de("agence_nom", "") or "Votre agence"}))
 
 
 def reserve_au_client(vue):
@@ -49,7 +58,13 @@ def reserve_au_client(vue):
             if request.user.is_authenticated:
                 logout(request)
             return render(request, "espace/ferme.html", status=403)
-        return vue(request, *args, **kwargs)
+        vu = request.user.espace_vu_le
+        if vu is None or timezone.now() - vu > timedelta(minutes=30):
+            request.user.espace_vu_le = timezone.now()
+            request.user.save(update_fields=["espace_vu_le"])
+        reponse = vue(request, *args, **kwargs)
+        reponse["Referrer-Policy"] = "same-origin"
+        return reponse
 
     return gardee
 
@@ -87,10 +102,28 @@ def espace_de(request, pk):
         messages.success(request, "L’espace est fermé : le lien ne répond plus.")
         return redirect("espace_de", personne.pk)
     if request.method == "POST" and request.POST.get("action") == "creer" and not refus:
-        secret = espace.ouvrir(personne, request.user)
-        lien = request.build_absolute_uri(reverse("espace_entrer", args=[secret]))
+        # Le lien s'affiche une fois, après une redirection : recharger la page ne le refait pas.
+        request.session["lien_espace"] = [personne.pk, espace.ouvrir(personne, request.user)]
+        return redirect("espace_de", personne.pk)
+    garde = request.session.pop("lien_espace", None)
+    if garde and garde[0] == personne.pk and not refus:
+        lien = request.build_absolute_uri(reverse("espace_entrer", args=[garde[1]]))
         contexte.update({"lien": lien, "texte": espace.invitation(personne, lien, request.user),
                          "tel": personne.telephone_normalise or personne.telephone, "mel": personne.courriel})
     compte = getattr(personne, "compte", None)
     contexte["compte"] = compte if compte is not None and espace.ouvert(compte) else None
     return _sans_trace(render(request, "agence/espace_personne.html", contexte))
+
+
+@reserve_a_l_agence
+@never_cache
+def apercu(request, pk, maison=None):
+    """« Voir ce qu'il voit » : la page du vendeur, telle qu'elle s'affiche chez lui, sans rien y changer."""
+    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
+    maisons = list(espace.maisons_de(personne))
+    choisie = next((m for m in maisons if m.pk == maison), None) if maison else (maisons[0] if maisons else None)
+    if choisie is None:
+        raise Http404
+    contexte = espace.carnet(personne, choisie)
+    contexte.update({"personne": personne, "maisons": [], "apercu": True})
+    return render(request, "espace/vendeur.html", contexte)
