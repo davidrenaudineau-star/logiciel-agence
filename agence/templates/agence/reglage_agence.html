@@ -26,6 +26,6 @@
 <p class="pied-courriel__texte">{% for ligne in pied_lignes %}<span>{{ ligne }}</span>{% endfor %}</p>
 {% if manquantes %}<p class="note note--bloc">{% if titulaire %}Remplissez d’abord ce qui manque{% else %}Le titulaire de la carte n’a pas fini de remplir les mentions{% endif %} : le bloc se copiera ensuite, complet.</p>
 {% else %}<button type="button" class="bouton bouton--doux bouton--large js-copier" data-texte="{{ pied }}" data-fait="Bloc copié"><span>Copier ce bloc</span></button>
-{% if reglees_le %}<p class="note note--bloc pied-courriel__date">Mentions modifiées pour la dernière fois le {{ reglees_le|jour_long }}. Si vous avez collé le bloc avant cette date, recollez-le.</p>{% endif %}{% endif %}
+{% if reglees_le %}<p class="note note--bloc pied-courriel__date">Bloc modifié pour la dernière fois le {{ reglees_le|jour_long }}. Si vous avez collé le bloc avant cette date, recollez-le.</p>{% endif %}{% endif %}
 </section>{% elif not titulaire %}<p class="note note--bloc">Le titulaire de la carte n’a pas encore rempli les mentions de l’agence. Le bloc à coller s’affichera ici.</p>{% endif %}
 {% endblock %}

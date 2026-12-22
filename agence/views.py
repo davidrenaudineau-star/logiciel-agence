@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import espace, estimer
+from . import espace, estimer, mentions as les_mentions
 from .models import (CompteRendu, Demande, Echange, Financement, Maison, Recherche, Reglage, Tache, VenteReelle,
                      Visite)
 from datetime import timedelta
@@ -112,6 +112,7 @@ def aujourd_hui(request):
     return render(request, "agence/aujourd_hui.html", {
         "onglet": "aujourd_hui", "maintenant": maintenant, "liste": liste, "programme": programme,
         "phrase": phrase_du_jour(liste), "sans_reponse": len(liste["demandes_sans_reponse"]), "cochee": cochee,
+        "bloc_change_le": les_mentions.bloc_change_recemment(maintenant),
         "a_surveiller": sum(a["nombre"] for a in chiffres.alertes(request.user, maintenant=maintenant)),
     })
 
@@ -1291,9 +1292,12 @@ def reglage_agence(request):
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
+            change = avant != mentions.pied_de_courriel()
+            if change:
+                mentions.noter_le_changement_du_bloc(request.user)
             messages.success(request, "Mentions de l’agence enregistrées." + (
-                " Le bloc au pied des courriels a changé : recollez-le, et prévenez ceux qui l’ont déjà collé."
-                if avant and avant != mentions.pied_de_courriel() and not mentions.manquantes() else ""))
+                " Le bloc au pied des courriels a changé : recollez-le. Chaque agent le lit sur son écran du jour."
+                if avant and change and not mentions.manquantes() else ""))
             return redirect("reglage_agence")
     valeurs = mentions.valeurs()
     return render(request, "agence/reglage_agence.html", {

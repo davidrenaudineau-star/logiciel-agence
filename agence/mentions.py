@@ -63,10 +63,24 @@ def pied_de_courriel(agent=None):
     return [m for m in (nom, telephone) if m] + lignes()
 
 
+BLOC_CHANGE = "bloc au pied des courriels modifié"
+
+
+def noter_le_changement_du_bloc(auteur):
+    Journal.objects.create(auteur=auteur, par_ia=False, action=BLOC_CHANGE, objet="Agence")
+
+
 def reglees_le():
-    """Le jour du dernier réglage : qui a déjà collé le bloc dans sa messagerie voit s'il doit le recoller."""
-    dernier = Journal.objects.filter(action="mentions de l'agence réglées").order_by("-quand").first()
+    """Le jour où le bloc des courriels a changé pour la dernière fois : qui l'a déjà collé voit s'il doit le recoller.
+    Un enregistrement qui ne change rien au bloc ne compte pas."""
+    dernier = Journal.objects.filter(action=BLOC_CHANGE).order_by("-quand").first()
     return timezone.localdate(dernier.quand) if dernier else None
+
+
+def bloc_change_recemment(maintenant=None):
+    """Sa date si le bloc a changé depuis moins de trente jours : l'écran du jour le rappelle à chacun."""
+    le = reglees_le()
+    return le if le and (timezone.localdate(maintenant) - le).days < 30 and not manquantes() else None
 
 
 def manquantes():
