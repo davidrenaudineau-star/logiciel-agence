@@ -1,3 +1,3 @@
-<section class="e-droit{% if s.attend %} e-droit--attend{% endif %}" aria-labelledby="d-{{ s.cle }}{{ forloop.parentloop.counter|default:'' }}"><h3 id="d-{{ s.cle }}{{ forloop.parentloop.counter|default:'' }}">{{ s.titre }}</h3>
-{% for ligne in s.lignes %}<p>{{ ligne }}</p>{% endfor %}
+{% load affichage %}<section class="e-droit{% if s.attend %} e-droit--attend{% endif %}{% if commun %} e-droit--commun{% endif %}" aria-labelledby="d-{{ s.cle }}{{ forloop.parentloop.counter|default:'' }}"><h3 id="d-{{ s.cle }}{{ forloop.parentloop.counter|default:'' }}">{{ s.titre }}</h3>
+{% for ligne in s.lignes %}<p>{{ ligne|courriels }}</p>{% endfor %}
 {% if s.lien_bareme and bareme %}<p><a class="lien" href="{{ bareme }}" rel="noopener">Lire le barème complet</a></p>{% endif %}</section>

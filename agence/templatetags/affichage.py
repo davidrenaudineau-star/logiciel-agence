@@ -1,6 +1,10 @@
 """Petites mises en forme à la française pour les écrans."""
 
+import re
+
 from django import template
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
 from django.utils import timezone
 
 register = template.Library()
@@ -155,3 +159,10 @@ def ecart(nombre):
     """Un écart en pour cent, sans signe, à la française : 2,5 ; 3."""
     valeur = abs(float(nombre))
     return (f"{valeur:.1f}".rstrip("0").rstrip(".")).replace(".", ",")
+
+
+@register.filter
+def courriels(texte):
+    """Garde chaque adresse de courriel d'un seul tenant : on ne la coupe pas en bout de ligne."""
+    return mark_safe(re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", lambda m: f'<span class="e-insecable">{m.group(0)}</span>',
+                            escape(texte)))

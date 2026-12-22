@@ -120,6 +120,9 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 .e-droit--agence h3{font:600 14px/20px var(--texte);color:var(--second);margin-bottom:4px}
 .e-droit--agence p,.e-droit--agence h3 + p{font:400 14px/20px var(--texte);color:var(--second)}
 .e-droit--agence p + p{margin-top:4px}
+.e-droit--commun{background:none;border:0;border-top:1px solid var(--filet);border-radius:0;padding:16px 0 4px}
+.e-insecable{white-space:nowrap}
+@media (max-width:359px){.e-insecable{white-space:normal;overflow-wrap:anywhere}}
 .e-droits__volet{margin:22px 0 10px}
 .e-droits-page .retour{margin-bottom:4px}
 .e-pied__droits{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font-weight:600}

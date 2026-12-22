@@ -57,9 +57,19 @@ class VosDroits(_Socle):
 
     def test_la_page_est_fermee_a_qui_n_a_pas_d_espace(self):
         self.assertEqual(self.client.get(reverse("espace_droits")).status_code, 403)
-        # L'agent la relit par l'aperçu, pas le négociateur d'un autre dossier.
+        # L'agent la relit par l'aperçu.
         self.client.force_login(self.titulaire)
         self.assertContains(self.client.get(reverse("espace_apercu_droits", args=[self.vendeur.pk])), "Vos droits")
+
+    def test_l_adresse_de_retractation_garde_le_siege_entier(self):
+        from agence.models import Reglage
+        self._mandat(4)
+        Reglage.objects.update_or_create(cle="agence_nom", defaults={"valeur": "Agence Essai"})
+        for siege, attendu in (("Siège : 1 rue A, bât : B, 13100 Aix", "1 rue A, bât : B, 13100 Aix"),
+                               ("Siège social 2 rue C, 13100 Aix", "2 rue C, 13100 Aix"), ("3 rue D", "3 rue D")):
+            Reglage.objects.update_or_create(cle="agence_siege", defaults={"valeur": siege})
+            texte = " ".join(droits.page(self.vendeur)["ventes"][0]["sections"][0]["lignes"])
+            self.assertIn(f"Agence Essai, {attendu}.", texte)
 
     def test_un_mandat_dont_les_trois_mois_sont_passes_ne_dit_plus_de_date_au_present(self):
         self._mandat(120)

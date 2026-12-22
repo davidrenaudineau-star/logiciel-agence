@@ -16,7 +16,7 @@
 {% if achat %}{% if vend_et_achete %}<h2 class="e-droits__volet">Votre achat</h2>{% endif %}
 {% for s in achat %}{% include "espace/_droit.html" %}{% endfor %}{% endif %}
 {% if vend_et_achete or plusieurs %}<h2 class="e-droits__volet">Dans tous les cas</h2>{% endif %}
-{% for s in communs %}{% include "espace/_droit.html" %}{% endfor %}
+{% for s in communs %}{% include "espace/_droit.html" with commun=True %}{% endfor %}
 {% if mentions %}<section class="e-droit e-droit--agence" aria-labelledby="d-agence"><h3 id="d-agence">Mentions légales de l’agence</h3>
 {% for m in mentions %}<p>{{ m }}</p>{% endfor %}</section>{% endif %}
 <footer class="e-pied"><p>Une question sur cette page ? {{ agent_prenom|capfirst }} vous répond.</p></footer>
