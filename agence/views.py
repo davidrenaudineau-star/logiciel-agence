@@ -1,3 +1,4 @@
+import re
 from functools import wraps
 
 from django import forms
@@ -1292,7 +1293,8 @@ def reglage_agence(request):
             return redirect("reglage_agence")
     valeurs = mentions.valeurs()
     return render(request, "agence/reglage_agence.html", {
-        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(),
+        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "pied": mentions.pied_de_courriel(),
+        "pied_lignes": [re.sub(r"(?<=\d) (?=\d|€)", "\u00a0", ligne) for ligne in mentions.lignes()],
         "champs": [(cle, nom, aide, request.POST.get(cle, "") if erreur else valeurs[cle]) for cle, nom, aide in mentions.CHAMPS]})
 
 

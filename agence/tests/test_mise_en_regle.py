@@ -133,6 +133,11 @@ class MentionsEtAvis(_Socle):
                     "Barème des honoraires : https://agence.exemple/honoraires"):
             self.assertIn(mot, lignes)
         self.assertEqual(mentions.manquantes(), [])
+        # Le même bloc, prêt à coller dans la signature de la messagerie : il suit chaque courriel.
+        page = self.client.get(adresse)
+        self.assertContains(page, "Au pied de vos courriels")
+        self.assertContains(page, "Copier ces mentions")
+        self.assertIn("Ne détient aucun fonds", mentions.pied_de_courriel())
         # Réservé au titulaire de la carte.
         self.client.force_login(self.nego)
         self.assertEqual(self.client.get(adresse).status_code, 403)

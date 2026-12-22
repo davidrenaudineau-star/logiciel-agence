@@ -998,3 +998,8 @@ button.bouton--lien{width:100%}
 .replie .lien-discret{margin-top:0;color:var(--action);text-decoration:none}
 .replie--suite{margin-top:-28px;scroll-margin-top:16px}
 .sans-barre .page > .replie--suite:last-child{margin-top:-28px}
+
+/* Réglages de l'agence : le bloc à coller dans la signature des courriels. */
+.pied-courriel{margin:28px 0 8px;padding-top:20px;border-top:1px solid var(--filet)}
+.pied-courriel h2{font:500 20px/26px var(--titre);color:var(--encre);margin:0 0 6px}
+.pied-courriel__texte{font:400 14px/21px var(--texte);color:var(--second);background:var(--carte);border:1px solid var(--filet);border-radius:12px;padding:12px 14px;margin:12px 0;overflow-wrap:anywhere}

@@ -52,6 +52,12 @@ def lignes():
                         f"Barème des honoraires : {v['bareme']}" if v["bareme"] else "") if m]
 
 
+def pied_de_courriel():
+    """Le bloc à coller une fois dans la signature de sa messagerie : les mêmes mentions que partout, en clair.
+    Tant que le logiciel n'envoie pas lui-même les courriels, c'est la messagerie de l'agent qui le porte."""
+    return "\n".join(lignes())
+
+
 def manquantes():
     """Ce que la loi attend et qui n'est pas encore réglé."""
     v = valeurs()
