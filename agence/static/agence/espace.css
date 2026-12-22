@@ -159,3 +159,7 @@ body.espace:not(.e-seuil) > .e-page:has(> .e-agent) .e-ou__phrase{margin-bottom:
 body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-agent{max-height:calc(100vh - 56px);overflow-y:auto;scrollbar-width:thin}
 }
 @media print{.e-chemin--rail{display:none !important}.e-chemin--page{display:block !important}}
+@media (min-width:1000px){
+body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-apercu ~ .e-agent{max-height:calc(100vh - 120px)}
+.e-agent__coordonnees{padding-left:14px}
+}
