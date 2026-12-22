@@ -56,6 +56,10 @@ class Chiffres(_Socle):
         self.assertEqual(attendu, round(ventes.prix(vente) * 5 / 100))
         fil = {e["cle"]: e["nombre"] for e in tableau["fil"]}
         self.assertEqual((fil["actes"], fil["compromis"]), (1, 1))
+        self.assertEqual(fil["visites"], 1)  # la visite faite ; une visite annulée ou à venir ne compte pas
+        Visite.objects.update(annulee_le=timezone.now())
+        self.assertEqual({e["cle"]: e["nombre"] for e in chiffres.tableau(self.titulaire, "30")["fil"]}["visites"], 0)
+        Visite.objects.update(annulee_le=None)
         self.assertEqual(tableau["delais"]["ventes"], 1)
         self.assertEqual(tableau["argent"]["signes_ht"], round(attendu / 1.2))
         for cle in ("mandat_accord", "accord_acte", "mandat_acte"):  # jamais de durée négative à l'écran

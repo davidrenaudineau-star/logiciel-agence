@@ -86,6 +86,15 @@ def milliers(nombre):
 
 
 @register.filter
+def jour_mois(jour):
+    """1er mars, 12 janv. : le jour et le mois abrégé, sans coupure entre les deux."""
+    from django.utils import dateformat
+    if not jour:
+        return ""
+    return f"{'1er' if jour.day == 1 else jour.day}\u00a0{dateformat.format(jour, 'N').lower()}"
+
+
+@register.filter
 def montant(nombre):
     """Comme « milliers », avec une espace qui se voit encore en petit corps."""
     return milliers(nombre).replace("\u202f", "\u00a0")

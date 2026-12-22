@@ -942,7 +942,8 @@ button.bouton--lien{width:100%}
 .somme__montant small{font:400 20px/1 var(--texte);color:var(--second)}
 .somme__montant--rien{color:var(--second);font-size:32px;line-height:40px}
 .somme__detail{font:400 14px/20px var(--texte);color:var(--second);margin-top:2px}
-.chiffres--suite{margin:10px 0 0}
+.chiffres--suite{margin:0}
+.somme__suite{font:600 13px/18px var(--texte);color:var(--second);margin:14px 0 6px}
 .chiffres--suite div{justify-content:flex-start}
 .chiffres--suite .rien dd:not(.chiffres__detail){color:var(--second)}
 .chiffres .chiffres__detail,.chiffres dd.chiffres__detail:has(small){font:400 13px/18px var(--texte);color:var(--second);margin-top:2px;white-space:normal}
@@ -962,7 +963,8 @@ button.bouton--lien{width:100%}
 .mesures li{display:flex;gap:12px;align-items:baseline;justify-content:space-between;padding:12px 0}
 .mesures li + li{border-top:1px solid var(--filet)}
 .mesures span{font:400 15px/21px var(--texte);text-wrap:pretty}
-.mesures span small{display:block;font:400 13px/18px var(--texte);color:var(--retard)}
+.mesures span small{display:block;font:400 13px/18px var(--texte);color:var(--second)}
+.mesures span small.retard{color:var(--retard)}
 .mesures b{flex:none;font:500 18px/21px var(--titre);white-space:nowrap}
 .mesures i{flex:none;max-width:45%;text-align:right;font:400 14px/20px var(--texte);font-style:normal;color:var(--second)}
 .mesures,.parcours{margin:0}
@@ -970,13 +972,16 @@ button.bouton--lien{width:100%}
 .tableau{width:100%;border-collapse:separate;border-spacing:0;background:var(--carte);border:1px solid var(--filet);border-radius:16px;overflow:hidden}
 .tableau th,.tableau td{padding:11px 14px;text-align:right;font:400 15px/21px var(--texte);font-variant-numeric:tabular-nums}
 .tableau th:first-child{text-align:left}
-.tableau thead th{font:400 13px/18px var(--texte);color:var(--second);padding-bottom:8px}
+.tableau thead th{font:400 12px/16px var(--texte);color:var(--second);padding-bottom:8px}
 .tableau tbody th{font-weight:600}
 .tableau td.rien{color:var(--second)}
 .tableau{table-layout:fixed}
 .tableau thead th + th{width:62px}
 .tableau thead th:last-child{width:76px}
-.parcours__barre:empty{visibility:hidden}
+.parcours__barre:empty{display:none}
+.parcours__barre:empty + .parcours__avant{margin-top:2px}
+.tableau--equipe thead th:last-child{width:104px}
+.tableau--equipe td:last-child{white-space:nowrap}
 .tableau tbody tr > *{border-top:1px solid var(--filet)}
 .tableau td,.tableau thead th + th{padding-left:6px}
-@media (max-width:359px){.somme__montant{font-size:34px;line-height:40px}.tableau th,.tableau td{padding:10px 8px}.tableau th:first-child{padding-left:12px}.tableau td:last-child,.tableau th:last-child{padding-right:12px}.tableau td,.tableau thead th + th{padding-left:2px}.tableau thead th + th{width:56px}.tableau thead th:last-child{width:68px}.tableau thead th{font-size:12px}.tableau th,.tableau td{font-size:14px}.tableau td,.tableau th + th{padding-right:6px}.tableau td:last-child,.tableau th:last-child{padding-right:10px}}
+@media (max-width:359px){.somme__montant{font-size:34px;line-height:40px}.tableau th,.tableau td{padding:10px 8px}.tableau th:first-child{padding-left:12px}.tableau td:last-child,.tableau th:last-child{padding-right:12px}.tableau td,.tableau thead th + th{padding-left:2px}.tableau thead th + th{width:54px}.tableau thead th:last-child{width:66px}.tableau tbody th{font-size:13px;white-space:nowrap}.tableau--equipe thead th:last-child{width:96px}.tableau--equipe tbody th{white-space:normal}.tableau thead th{font-size:12px}.tableau th,.tableau td{font-size:14px}.tableau td,.tableau th + th{padding-right:6px}.tableau td:last-child,.tableau th:last-child{padding-right:10px}}

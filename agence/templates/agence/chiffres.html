@@ -24,8 +24,9 @@
 <p class="somme__detail">{% if argent.signes_nombre %}{{ argent.signes_nombre }} vente{{ argent.signes_nombre|pluralize }} · {{ argent.signes_ht|montant }}&nbsp;€ hors taxes{% else %}Aucun acte signé sur la période{% endif %}</p>
 {% if argent.signes_avant %}<p class="somme__detail">Contre {{ argent.signes_avant|montant }}&nbsp;€ {{ duree }}</p>{% endif %}
 </div>
+<p class="somme__suite">En cours aujourd’hui, quelle que soit la période</p>
 <dl class="chiffres chiffres--deux chiffres--suite">
-<div{% if not argent.compromis_nombre %} class="rien"{% endif %}><dt>Sous compromis</dt><dd>{{ argent.compromis|montant }}&nbsp;<small>€</small></dd><dd class="chiffres__detail">{% if argent.compromis_nombre %}{{ argent.compromis_nombre }} vente{{ argent.compromis_nombre|pluralize }}{% if argent.prets_attendus %}, {{ argent.prets_attendus }} prêt{{ argent.prets_attendus|pluralize }} à obtenir{% endif %}{% if argent.en_retractation %}, dont {{ argent.en_retractation }} en délai de rétractation{% endif %}{% if argent.dernier_acte %}<br>Actes prévus du {{ argent.prochain_acte|date:"j N"|lower }} au {{ argent.dernier_acte|date:"j N"|lower }}{% elif argent.prochain_acte %}<br>Acte prévu le {{ argent.prochain_acte|date:"j N"|lower }}{% endif %}{% else %}Aucune vente{% endif %}</dd></div>
+<div{% if not argent.compromis_nombre %} class="rien"{% endif %}><dt>Sous compromis</dt><dd>{{ argent.compromis|montant }}&nbsp;<small>€</small></dd><dd class="chiffres__detail">{% if argent.compromis_nombre %}{{ argent.compromis_nombre }} vente{{ argent.compromis_nombre|pluralize }}{% if argent.prets_attendus %}, {{ argent.prets_attendus }} prêt{{ argent.prets_attendus|pluralize }} à obtenir{% endif %}{% if argent.en_retractation %}, dont {{ argent.en_retractation }} en délai de rétractation{% endif %}{% if argent.dernier_acte %}<br>Actes du {{ argent.prochain_acte|jour_mois }} au {{ argent.dernier_acte|jour_mois }}{% elif argent.prochain_acte %}<br>Acte le {{ argent.prochain_acte|jour_mois }}{% endif %}{% else %}Aucune vente{% endif %}</dd></div>
 <div{% if not argent.accords_nombre %} class="rien"{% endif %}><dt>Offre acceptée</dt><dd>{{ argent.accords|montant }}&nbsp;<small>€</small></dd><dd class="chiffres__detail">{% if argent.accords_nombre %}{{ argent.accords_nombre }} compromis à signer{% else %}Aucune en attente{% endif %}</dd></div>
 <div class="chiffres__large{% if not argent.a_vendre_nombre %} rien{% endif %}"><dt>Maisons en vente</dt><dd>{{ argent.a_vendre_nombre }}</dd><dd class="chiffres__detail">{% if argent.a_vendre_nombre %}{{ argent.a_vendre|montant }}&nbsp;€ d’honoraires si {% if argent.a_vendre_nombre > 1 %}chacune se vend{% else %}elle se vend{% endif %} au prix de son mandat{% if argent.sans_prix %} ({{ argent.sans_prix }} sans prix){% endif %}{% if argent.age_max is not None %}<br>{% if argent.a_vendre_nombre > 1 %}En vente depuis {{ argent.age_moyen }}&nbsp;jours en moyenne, la plus ancienne depuis {{ argent.age_max }}&nbsp;jours{% else %}En vente depuis {{ argent.age_max }}&nbsp;jour{{ argent.age_max|pluralize }}{% endif %}{% endif %}{% else %}Aucun mandat en cours à vendre{% endif %}</dd></div>
 </dl>
@@ -45,14 +46,14 @@
 
 <section aria-labelledby="t-delais"><h2 id="t-delais">Rythme et prix</h2>
 <ul class="mesures">
-<li><span>Demandes rappelées en moins de 2&nbsp;h ouvrées{% if delais.jamais %}<small>{{ delais.jamais }} jamais rappelée{{ delais.jamais|pluralize }}</small>{% endif %}</span>{% if delais.rappelees %}<b>{{ delais.a_temps }} sur {{ delais.rappelees }}</b>{% else %}<i>aucune demande</i>{% endif %}</li>
-<li><span>Estimations devenues mandats</span>{% if delais.remises %}<b>{{ delais.devenues_mandat }} sur {{ delais.remises }}</b>{% else %}<i>aucune estimation</i>{% endif %}</li>
+<li><span>Demandes rappelées en moins de 2&nbsp;h ouvrées<small>Vendeurs et acheteurs</small>{% if delais.jamais %}<small class="retard">{{ delais.jamais }} jamais rappelée{{ delais.jamais|pluralize }}</small>{% endif %}</span>{% if delais.rappelees %}<b>{{ delais.a_temps }} sur {{ delais.rappelees }}</b>{% else %}<i>aucune demande</i>{% endif %}</li>
+<li><span>Estimations devenues mandats{% if delais.remises_recentes %}<small>dont {{ delais.remises_recentes }} remise{{ delais.remises_recentes|pluralize }} depuis moins de 30&nbsp;jours</small>{% endif %}</span>{% if delais.remises %}<b>{{ delais.devenues_mandat }} sur {{ delais.remises }}</b>{% else %}<i>aucune estimation</i>{% endif %}</li>
 {% if delais.ventes %}
 <li><span>Du mandat à l’offre acceptée</span>{% if delais.mandat_accord is not None %}<b>{{ delais.mandat_accord }}&nbsp;jour{{ delais.mandat_accord|pluralize }}</b>{% else %}<i>date à vérifier</i>{% endif %}</li>
 <li><span>De l’offre acceptée à l’acte</span>{% if delais.accord_acte is not None %}<b>{{ delais.accord_acte }}&nbsp;jour{{ delais.accord_acte|pluralize }}</b>{% else %}<i>date à vérifier</i>{% endif %}</li>
 <li><span>Du mandat à l’acte</span>{% if delais.mandat_acte is not None %}<b>{{ delais.mandat_acte }}&nbsp;jour{{ delais.mandat_acte|pluralize }}</b>{% else %}<i>date à vérifier</i>{% endif %}</li>
 <li><span>Visites avant l’offre acceptée</span>{% if delais.visites %}<b>{{ delais.visites }}</b>{% else %}<i>visites non saisies</i>{% endif %}</li>
-<li><span>Prix vendu, par rapport au dernier prix du mandat</span>{% if delais.ecart is not None %}<b>{% if delais.ecart > 0 %}+&nbsp;{% elif delais.ecart < 0 %}−&nbsp;{% endif %}{{ delais.ecart|ecart }}&nbsp;%</b>{% else %}<i>prix à vérifier</i>{% endif %}</li>
+<li><span>Prix vendu, par rapport au dernier prix du mandat</span>{% if delais.ecart is not None %}<b>{% if delais.ecart > 0 %}+&#8239;{% elif delais.ecart < 0 %}−&#8239;{% endif %}{{ delais.ecart|ecart }}&nbsp;%</b>{% else %}<i>prix à vérifier</i>{% endif %}</li>
 {% else %}<li><span>Délais de vente, visites par vente, prix vendu</span><i>pas encore d’acte</i></li>{% endif %}
 </ul>
 <p class="note note--sous-liste">{% if delais.ventes %}Estimations&nbsp;: les plus récentes peuvent encore signer. Délais, visites et prix&nbsp;: {% if delais.ventes == 1 %}d’après la seule vente allée jusqu’à l’acte sur la période{% else %}moyennes des {{ delais.ventes }} ventes allées jusqu’à l’acte sur la période{% endif %}.{% else %}Estimations&nbsp;: les plus récentes peuvent encore signer.{% endif %}</p>
@@ -65,7 +66,8 @@
 </section>{% endif %}
 
 {% if equipe %}<section aria-labelledby="t-equipe"><h2 id="t-equipe">Par négociateur</h2>
-<table class="tableau"><thead><tr><th scope="col"><span class="invisible">Qui</span></th><th scope="col">Mandats rentrés</th><th scope="col">Ventes</th><th scope="col">Honoraires</th></tr></thead>
+<table class="tableau tableau--equipe"><thead><tr><th scope="col"><span class="invisible">Qui</span></th><th scope="col">Mandats</th><th scope="col">Ventes</th><th scope="col">Honoraires</th></tr></thead>
 <tbody>{% for l in equipe %}<tr><th scope="row">{{ l.nom }}</th><td{% if not l.mandats %} class="rien"{% endif %}>{{ l.mandats }}</td><td{% if not l.actes %} class="rien"{% endif %}>{{ l.actes }}</td><td{% if not l.honoraires %} class="rien"{% endif %}>{{ l.honoraires|montant }}&nbsp;€</td></tr>{% endfor %}</tbody></table>
+<p class="note note--sous-liste">Mandats&nbsp;: à qui l’a rentré. Ventes et honoraires&nbsp;: à qui a mené la vente jusqu’à l’acte.</p>
 </section>{% endif %}
 {% endblock %}

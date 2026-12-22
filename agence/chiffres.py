@@ -20,7 +20,7 @@ PRET_JOURS = 7  # prévenir une semaine avant la date limite du prêt
 TVA = 20  # pour cent : les honoraires se lisent aussi hors taxes
 EN_COURS = (Vente.Etat.OFFRE_ACCEPTEE, Vente.Etat.COMPROMIS)
 CANAUX = {"site": "Site", "application": "Application", "telephone": "Téléphone", "téléphone": "Téléphone",
-          "google": "Google", "instagram": "Instagram", "recommandation": "Bouche à oreille"}
+          "google": "Google", "instagram": "Instagram", "recommandation": "Bouche-à-oreille"}
 
 
 def bornes(cle, jour):
@@ -101,7 +101,9 @@ def _faits(utilisateur):
                    .prefetch_related("maison__demandes", "maison__proprietaires__personne"))
     les_ventes = list(_a_lui(Vente.objects.all(), utilisateur)
                       .select_related("offre", "mandat__maison", "mandat__responsable", "responsable"))
-    return demandes, estimations, mandats, les_ventes
+    visites = [_jour(c) for c in _a_lui(Visite.objects.filter(annulee_le__isnull=True, creneau__lte=timezone.now()),
+                                        utilisateur).values_list("creneau", flat=True)]
+    return demandes, estimations, mandats, les_ventes, visites
 
 
 def _vendeur(demande):
@@ -109,8 +111,9 @@ def _vendeur(demande):
 
 
 def _compte(faits, periode):
-    demandes, estimations, mandats, les_ventes = faits
+    demandes, estimations, mandats, les_ventes, visites = faits
     return {
+        "visites": sum(_dans(v, periode) for v in visites),
         "demandes": sum(_vendeur(d) and _dans(_jour(d.recue_le), periode) for d in demandes),
         "estimations": sum(_dans(e.remise_le, periode) for e in estimations),
         "mandats": sum(_dans(_jour(m.signe_le), periode) for m in mandats),
@@ -121,7 +124,7 @@ def _compte(faits, periode):
 
 
 ETAPES = (("demandes", "Demandes d’estimation"), ("estimations", "Estimations remises"), ("mandats", "Mandats signés"),
-          ("accords", "Offres acceptées"), ("compromis", "Compromis signés"), ("actes", "Actes signés"))
+          ("visites", "Visites faites"), ("accords", "Offres acceptées"), ("compromis", "Compromis signés"), ("actes", "Actes signés"))
 
 
 def _ecart(vente):
@@ -136,7 +139,7 @@ def tableau(utilisateur, cle=DEFAUT, maintenant=None):
     cle = cle if cle in PERIODES else DEFAUT
     periode, avant = bornes(cle, jour)
     faits = _faits(utilisateur)
-    demandes, estimations, mandats, les_ventes = faits
+    demandes, estimations, mandats, les_ventes, _ = faits
     ici, hier = _compte(faits, periode), _compte(faits, avant)
     plus_haut = max(ici.values()) or 1
     fil = [{"cle": c, "nom": nom, "nombre": ici[c], "avant": hier[c], "part": round(100 * ici[c] / plus_haut),
@@ -187,7 +190,7 @@ def tableau(utilisateur, cle=DEFAUT, maintenant=None):
     delais = {
         "rappelees": len(echues), "a_temps": sum(bool(d.traitee_le) and d.traitee_le <= limite[d.pk] for d in echues),
         "jamais": sum(not d.traitee_le for d in echues),
-        "remises": len(remises), "devenues_mandat": sum(any(s >= e.remise_le for s in signatures.get(e.maison_id, [])) for e in remises),
+        "remises": len(remises), "remises_recentes": sum((jour - e.remise_le).days < 30 for e in remises), "devenues_mandat": sum(any(s >= e.remise_le for s in signatures.get(e.maison_id, [])) for e in remises),
         "mandat_accord": _moyenne([(accord_le(v) - _jour(v.mandat.signe_le)).days for v in actes
                                    if v.mandat.signe_le and accord_le(v)]),
         "accord_acte": _moyenne([(v.acte_le - accord_le(v)).days for v in actes if accord_le(v)]),
