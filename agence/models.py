@@ -392,7 +392,7 @@ class Controle(models.Model):
     pieces_vues = models.TextField(blank=True)  # ce qui a été vu, et où la copie est gardée
     niveau_risque = models.CharField(max_length=20, blank=True)
     gel_avoirs_verifie_le = models.DateField(null=True, blank=True)
-    piece_type = models.CharField(max_length=30, blank=True)  # le type de pièce vue ; ni copie ni numéro
+    piece_type = models.CharField(max_length=30, blank=True)  # le type de pièce vue ; sa copie est dans CopiePiece
     questions = models.JSONField(default=dict, blank=True)  # les réponses qui guident le niveau de risque
     refuse = models.BooleanField(default=False)  # l'agent a refusé d'aller plus loin
     decision = models.CharField(max_length=200, blank=True)
@@ -735,6 +735,7 @@ class Vente(AvecResponsable):
     # Le vendeur est informé de la vente conclue par un écrit dont on garde la preuve de remise, sous huit jours.
     vendeur_avise_le = models.DateField(null=True, blank=True)
     vendeur_avise_comment = models.CharField(max_length=60, blank=True)
+    vendeur_avise_reference = models.CharField(max_length=60, blank=True)  # numéro du recommandé : c'est lui la preuve
     # Ce que chacun a lu en dernier : « vendeur:compromis » → le moment dit, tel que le message l'a écrit.
     dits = models.JSONField(default=dict, blank=True)
     close_le = models.DateTimeField(null=True, blank=True)  # tout est dit aux deux : plus rien à faire ici
@@ -823,7 +824,7 @@ class Reglage(models.Model):
     """Les réglages de départ, modifiables sans développement."""
 
     cle = models.CharField(max_length=60, unique=True)
-    valeur = models.CharField(max_length=120)
+    valeur = models.CharField(max_length=250)
     explication = models.CharField(max_length=200, blank=True)
 
     @classmethod

@@ -14,6 +14,7 @@
 {% elif suspendue %}<p class="etat etat--tete"><span class="pastille pastille--retard">Suspendue</span><span>{{ annonce.motif_etat }}</span></p>
 {% else %}<p class="etat etat--tete"><span class="pastille pastille--retard">Retirée</span><span>{{ annonce.motif_etat }}</span></p>{% endif %}
 </header>
+{% if annonce and mentions_manquantes %}<p class="note note--alerte note--bloc">Mentions de l’agence incomplètes ({{ mentions_manquantes|join:", "|lower }}) : {% if request.user.role == "titulaire" %}<a href="{% url 'reglage_agence' %}">les compléter</a>{% else %}prévenez le titulaire de la carte{% endif %} avant de diffuser.</p>{% endif %}
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if not annonce %}<a class="bouton bouton--doux bouton--large bouton--lien apres-tete" href="{% url 'mandat' maison.pk %}">Voir le mandat</a>{% endif %}
 {% if annonce %}

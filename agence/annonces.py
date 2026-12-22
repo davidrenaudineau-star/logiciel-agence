@@ -439,7 +439,8 @@ def mentions_du_bien(annonce):
 def mentions(annonce):
     """Les mentions du bien, puis qui publie l'annonce et comment la retrouver."""
     lignes = mentions_du_bien(annonce)
-    agence = [Reglage.valeur_de(cle, "") for cle in ("agence_nom", "agence_siren", "agence_carte")]
+    from . import mentions as de_l_agence
+    agence = [Reglage.valeur_de("agence_nom", ""), Reglage.valeur_de("agence_siren", ""), de_l_agence.carte()]
     if agence[0]:
         lignes.append(agence[0] + (f", SIREN {agence[1]}" if agence[1] else "")
                       + (f", {agence[2][0].lower()}{agence[2][1:]}" if agence[2] else "") + ".")

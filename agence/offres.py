@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from . import courriers, pieces, visites
 from .etats import VENTE_ECHOUEE
-from .models import Journal, Mandat, Offre, Recherche, Tache, Vente
+from .models import Controle, Journal, Mandat, Offre, Recherche, Tache, Vente
 
 ECRITS = ["par courriel", "par SMS", "sur papier signé"]
 FINANCEMENTS = {"comptant": "Sans prêt", "pret": "Avec un prêt", "pret_relais": "Avec un prêt relais",
@@ -855,6 +855,10 @@ def _accord(offre, auteur, prix, maintenant):
     mandat = mandat_de(offre.maison)
     if mandat is None:
         raise ValidationError("Le mandat n’est plus en cours : cette offre ne peut pas être acceptée ici.")
+    dernier = Controle.objects.filter(personne=offre.acheteur, maison=offre.maison).order_by("-pk").first()
+    if dernier and dernier.refuse and auteur.role != auteur.Role.TITULAIRE:
+        raise ValidationError("Le contrôle d’identité de cet acheteur a été refusé : seul le titulaire de la carte "
+                              "peut noter cet accord. Appelez-le.")
     offre.etat, offre.prix_convenu = "acceptee", prix
     offre.save()
     Vente.objects.create(mandat=mandat, offre=offre, responsable=offre.responsable or auteur)

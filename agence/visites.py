@@ -286,14 +286,16 @@ def _ancien(visite, qui):
 
 def diagnostics_prets(maison):
     """Vrai si la performance énergétique, l'état des risques et, s'il est dû, l'audit énergétique sont reçus :
-    le dossier peut partir. Ils sont dus au visiteur dès la première visite."""
+    le dossier peut partir. État des risques et audit sont dus au visiteur dès la première visite."""
+    return not diagnostics_manquants(maison)
+
+
+def diagnostics_manquants(maison):
+    """Les noms des diagnostics dus au visiteur et pas encore reçus."""
     lignes = {l["ligne"].cle: l for l in pieces.lignes(maison)}
-
-    def recu(cle):
-        return bool(cle in lignes and lignes[cle]["fait"] and lignes[cle]["piece"])
-
-    audit_du = "audit" in lignes and lignes["audit"].get("etat") != "sans_objet"
-    return recu("dpe") and recu("erp") and (recu("audit") or not audit_du)
+    dus = ["dpe", "erp"] + (["audit"] if "audit" in lignes and lignes["audit"].get("etat") != "sans_objet" else [])
+    return [lignes[cle]["ligne"].nom if cle in lignes else cle for cle in dus
+            if not (cle in lignes and lignes[cle]["fait"] and lignes[cle]["piece"])]
 
 
 def _diagnostics_remis(visite):
@@ -840,7 +842,8 @@ def noter(visite, auteur, quoi, comment="", reponse="", maintenant=None, vu=None
         if _visiteur(visite) is None:
             raise ValidationError("Cette visite n’a pas de visiteur.")
         if not diagnostics_prets(visite.maison):
-            raise ValidationError("Les diagnostics ne sont pas tous reçus : il n’y a pas encore de dossier à remettre.")
+            raise ValidationError("Il n’y a pas encore de dossier à remettre. Il manque : "
+                                  + ", ".join(n[0].lower() + n[1:] for n in diagnostics_manquants(visite.maison)) + ".")
         visite.diagnostics_remis_le = visite.diagnostics_remis_le or maintenant
     elif quoi == "bon":
         if visite.annulee_le:

@@ -195,7 +195,7 @@ class Command(BaseCommand):
         # Les mentions de l'agence, imprimées au pied du dossier d'estimation (fictives ici).
         for cle, valeur in [("nom", "Agence de démonstration"), ("siege", "Siège : 1 cours de la Démonstration, 13100 Aix-en-Provence"),
                             ("carte", "Carte professionnelle CPI 0000 0000 000 000 000 (fictive), CCI Aix-Marseille-Provence"),
-                            ("telephone", "04 39 98 01 00"), ("siren", "000 000 000 (fictif)"),
+                            ("telephone", "04 39 98 01 00"), ("siren", "000 000 000"), ("rcs", "Aix-en-Provence"), ("forme", "SAS au capital de 10 000 € (fictive)"),
                             ("fonds", "Ne détient aucun fonds pour le compte de ses clients"),
                             ("mediateur", "Médiateur de démonstration, mediateur.exemple"),
                             ("bareme", "https://agence-demonstration.exemple/honoraires"), ("courriel", "bonjour@agence-demonstration.exemple")]:

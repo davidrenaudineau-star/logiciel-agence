@@ -46,8 +46,10 @@ def vente(request, pk):
         saisie = {cle: request.POST.get(cle, "").strip() for cle in CHAMPS}
         saisie["oui"] = [cle for cle in ventes.QUESTIONS if request.POST.get(f"q_{cle}")]
         try:
-            if action == "avis":
-                ventes.noter_l_avis(fiche, request.user, request.POST.get("avis", ""))
+            if action in ("avis", "avis_corriger"):
+                ventes.noter_l_avis(fiche, request.user, request.POST.get("avis", ""),
+                                    le=_jour(request.POST.get("avis_le", "").strip()) or None,
+                                    reference=request.POST.get("avis_reference", ""), corriger=action == "avis_corriger")
             elif action == "dire":
                 ventes.noter(fiche, request.user, "dire", vu=request.POST.get("empreinte", ""))
             elif action in ("controle", "refuser"):
@@ -130,6 +132,9 @@ def vente(request, pk):
         "risques": mandats.RISQUES.items(), "pieces_identite": mandats.PIECES.items(),
         "questions": ventes.QUESTIONS.items(), "controle": controle, "copie_manque": identites.manque(controle),
         "avis_avant": ventes.avis_au_vendeur(fiche), "avis_choix": ventes.AVIS.items(),
+        "avis_lettre": ventes.lettre_d_avis(fiche) if fiche.compromis_le else "",
+        "avis_fait": ventes.AVIS.get(fiche.vendeur_avise_comment, "") if fiche.vendeur_avise_le else "",
+        "aujourd_hui_iso": timezone.localdate().isoformat(),
         "avis_en_retard": bool(ventes.avis_au_vendeur(fiche) and ventes.avis_au_vendeur(fiche) < timezone.localdate()),
         "aujourd_hui": timezone.localdate().isoformat(),
         "maintenant": timezone.localtime(maintenant).strftime("%Y-%m-%dT%H:%M"),

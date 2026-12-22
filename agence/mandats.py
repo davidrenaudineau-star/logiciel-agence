@@ -279,7 +279,7 @@ def valider_le_controle(mandat, proprietaire, auteur, piece, ne_le, ne_a, repons
     """Le contrôle contre le blanchiment : la pièce vue, ce qui guide le risque, le registre des gels, la décision.
 
     La décision est celle de l'agent, jamais du logiciel. Chaque validation crée une nouvelle ligne : l'ancienne
-    reste. On ne garde ni copie ni numéro de la pièce, seulement son type et le jour où elle a été vue.
+    reste. La copie de la pièce se range à part (identites.py) ; ici, son type et le jour où elle a été vue.
     Un refus se note à tout moment, même sans pièce. Lever un refus, accepter un risque élevé ou une personne
     exposée : seul le titulaire de la carte le peut, par écrit.
     """

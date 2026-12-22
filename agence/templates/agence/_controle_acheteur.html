@@ -1,5 +1,5 @@
 <form method="post" class="saisie saisie--empile apres-liste" novalidate>{% csrf_token %}
-<p class="note note--avant">Lutte contre le blanchiment : à faire dès que l’acheteur fait une offre, et obligatoire avant d’envoyer le dossier au notaire. C’est vous qui décidez, pas le logiciel.</p>
+<p class="note note--avant">Lutte contre le blanchiment : à faire dès que l’acheteur fait une offre, et obligatoire avant tout compromis. C’est vous qui décidez, pas le logiciel.</p>
 {% if controle.refuse %}<p class="erreur erreur--bloc">Refus déjà noté : {{ controle.decision }}</p>{% endif %}
 <fieldset class="choix"><legend>Pièce de {{ offre.acheteur }} que vous avez vue</legend>
 <div class="choix__options choix__options--pile">

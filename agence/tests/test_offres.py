@@ -57,7 +57,8 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertEqual(Offre.objects.count(), 1)
         tache = Tache.objects.get(offre=offre, faite_le__isnull=True, genre="")
         self.assertIn("Transmettre au vendeur", tache.titre)
-        self.assertContains(self.client.get(reverse("aujourd_hui")), reverse("offre", args=[offre.pk]))
+        if timezone.localtime().hour < 21:  # passé 22 h, la tâche « dans deux heures » est pour demain
+            self.assertContains(self.client.get(reverse("aujourd_hui")), reverse("offre", args=[offre.pk]))
         self.assertContains(self.client.get(self.liste), "À transmettre au vendeur")
         self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "1 en cours")
 
@@ -287,7 +288,8 @@ class Offres(test_ecrans.AcheteursEtVisites):
         offre = offres.noter(offre, self.titulaire, "transmettre")
         # « Je vous appelle aujourd'hui » : une tâche d'appel au vendeur, pour aujourd'hui.
         appel = Tache.objects.get(genre="appel", personne=self.personne, faite_le__isnull=True)
-        self.assertEqual(timezone.localdate(appel.pour_le), timezone.localdate(timezone.now() + timedelta(hours=2)))
+        self.assertIn(timezone.localdate(appel.pour_le),  # tard le soir, l'appel reste au jour même ou passe au lendemain
+                      (timezone.localdate(), timezone.localdate(timezone.now() + timedelta(hours=2))))
         offre = offres.noter(offre, self.titulaire, "accuse")
         # La relance tombe la veille du dernier jour, pas le dernier matin.
         relance = Tache.objects.get(offre=offre, faite_le__isnull=True, genre="")

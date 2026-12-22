@@ -13,7 +13,7 @@
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 <div class="groupe">
-{% for cle, nom, aide, valeur in champs %}<p class="champ"><label for="id_{{ cle }}"><span>{{ nom }}</span>{% if aide %}<i>{{ aide }}</i>{% endif %}</label><input id="id_{{ cle }}" name="{{ cle }}" maxlength="120" value="{{ valeur }}"></p>
+{% for cle, nom, aide, valeur in champs %}<p class="champ champ--aide-dessous"><label for="id_{{ cle }}"><span>{{ nom }}</span>{% if aide %}<i>{{ aide }}</i>{% endif %}</label><textarea id="id_{{ cle }}" name="{{ cle }}" rows="1" maxlength="250" class="js-grandit">{{ valeur }}</textarea></p>
 {% endfor %}</div>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>

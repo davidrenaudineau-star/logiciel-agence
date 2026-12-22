@@ -989,3 +989,6 @@ button.bouton--lien{width:100%}
 .liste--espace a{min-height:64px}
 .lien-discret{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;padding:0;border:0;background:none;color:var(--second);font:600 15px/1 var(--texte);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .e-voir{margin-top:14px}
+
+/* Réglage de l'agence : l'aide passe sous le libellé, la valeur se lit en entier. */
+.champ--aide-dessous label{flex-direction:column;gap:2px}

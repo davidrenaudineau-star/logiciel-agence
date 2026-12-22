@@ -3,22 +3,24 @@
 {% block classe %}sans-barre{% endblock %}
 {% block barre %}{% endblock %}
 {% block contenu %}
-<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ maison.adresse }}</a>
+<a class="retour" href="{{ retour.0 }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ retour.1 }}</a>
 <header class="tete">
-<p class="etiquette">{{ controle.personne }}</p>
+<p class="etiquette">{{ controle.personne }} · {{ maison.adresse }}</p>
 <h1>Copie de la pièce d’identité</h1>
-<p class="guide guide--petit">La loi demande de garder la copie de la pièce vue au contrôle, cinq ans. Seuls le titulaire de la carte et l’agent de la maison peuvent la relire ; chaque lecture est notée.</p>
+<p class="guide guide--petit">La loi demande de garder la copie de la pièce vue au contrôle, cinq ans après la fin de la relation. Seuls le titulaire de la carte et l’agent de la maison peuvent la relire ; chaque lecture est notée.</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if copies %}<ul class="liste">{% for c in copies %}<li><a href="{% url 'copie_identite' c.pk %}" target="_blank" rel="noopener">
 <span class="liste__texte"><b>{{ c.pour|default:controle.personne }}</b><span>Rangée le {{ c.deposee_le|date:"j" }}&nbsp;{{ c.deposee_le|date:"F"|lower }} par {{ c.deposee_par.first_name|default:c.deposee_par.username }}</span></span>
-<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
-{% else %}<p class="note note--alerte note--bloc">Aucune copie rangée pour ce contrôle.</p>{% endif %}
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>{% endif %}
+{% if manque %}<p class="note note--alerte note--bloc">{% if attendues > 1 %}Ils sont deux à acheter : une copie par personne. Il en manque {{ manque }}.{% else %}Aucune copie rangée pour ce contrôle.{% endif %}</p>
+{% elif copies %}<p class="note note--sous-liste">Rien ne manque. <a class="lien" href="{{ retour.0 }}">{{ retour.1 }}</a></p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="saisie saisie--piece" novalidate>{% csrf_token %}
-<p class="champ"><label for="id_fichier"><span>Photo ou PDF de la pièce</span><i>recto et verso, lisibles</i></label>
-<input id="id_fichier" name="fichier" type="file" accept="application/pdf,image/jpeg,image/png"></p>
-<p class="champ"><label for="id_pour"><span>À qui est cette pièce</span><i>à remplir s’ils sont plusieurs</i></label>
-<input id="id_pour" name="pour" maxlength="80" autocapitalize="words"></p>
+<div class="depot"><label for="id_fichier"><b>{% if copies %}Ajouter une copie{% else %}La copie de la pièce{% endif %}</b><span>Recto et verso, lisibles. Un PDF, ou une photo par face : vous pouvez en choisir plusieurs. 15 Mo au plus par fichier.</span></label>
+<input id="id_fichier" name="fichier" type="file" multiple accept="application/pdf,image/jpeg,image/png">
+<label for="id_fichier" class="depot__bouton" hidden>Prendre en photo ou choisir</label><p class="depot__noms" hidden aria-live="polite"></p></div>
+{% if attendues > 1 %}<p class="champ"><label for="id_pour"><span>À qui est cette pièce</span></label>
+<input id="id_pour" name="pour" maxlength="80" autocapitalize="words" placeholder="Son prénom et son nom"></p>{% endif %}
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ranger la copie</button></div>
 </form>
 {% endblock %}

@@ -45,14 +45,23 @@ class ControleDesLOffre(_Socle):
         self.client.post(reverse("offre_controle", args=[offre.pk]), self._saisie())
         controle = Controle.objects.get(personne=self.acheteur)
         adresse = reverse("copies_identite", args=[controle.pk])
-        self.assertContains(self.client.get(adresse), "Aucune copie rangée")
+        self.assertContains(self.client.get(adresse), "une copie par personne. Il en manque 2")
         self.assertContains(self.client.post(adresse, {}), "Choisissez la photo")
         faux = SimpleUploadedFile("piece.jpg", b"pas une image", content_type="image/jpeg")
         self.assertContains(self.client.post(adresse, {"fichier": faux}), "Seuls un PDF ou une photo")
         photo = SimpleUploadedFile("piece.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, content_type="image/png")
         self.assertRedirects(self.client.post(adresse, {"fichier": photo, "pour": "Marc Jourdan"}), adresse)
-        copie = CopiePiece.objects.get(controle=controle)
+        copie = CopiePiece.objects.filter(controle=controle).first()
         self.assertEqual(copie.pour, "Marc Jourdan")
+        # Ils achètent à deux : une seule copie ne suffit pas.
+        self.assertContains(self.client.get(reverse("offre", args=[offre.pk])), "Il manque la copie")
+        seconde = SimpleUploadedFile("piece2.png", b"\x89PNG\r\n\x1a\n" + b"1" * 64, content_type="image/png")
+        self.client.post(adresse, {"fichier": seconde, "pour": "Élise Jourdan"})
+        self.assertNotContains(self.client.get(reverse("offre", args=[offre.pk])), "Il manque la copie")
+        self.assertContains(self.client.get(adresse), "Revenir à l’offre")
+        # Revoir puis valider de nouveau le contrôle ne perd pas les copies déjà rangées.
+        self.client.post(reverse("offre_controle", args=[offre.pk]), self._saisie())
+        self.assertEqual(Controle.objects.filter(personne=self.acheteur).count(), 2)
         self.assertNotContains(self.client.get(reverse("offre", args=[offre.pk])), "Il manque la copie")
         # La lecture est servie après contrôle des droits, et notée au journal.
         reponse = self.client.get(reverse("copie_identite", args=[copie.pk]))
@@ -101,14 +110,14 @@ class MentionsEtAvis(_Socle):
     def test_les_mentions_de_l_agence_se_reglent_une_fois(self):
         adresse = reverse("reglage_agence")
         self.assertContains(self.client.get(adresse), "Encore à remplir")
-        saisie = {"nom": "Agence Essai", "siege": "Siège : 1 rue Essai, 13100 Aix-en-Provence", "siren": "123 456 789",
+        saisie = {"nom": "Agence Essai", "siege": "Siège : 1 rue Essai, 13100 Aix-en-Provence", "siren": "123 456 789", "rcs": "Aix-en-Provence", "forme": "SAS au capital de 10 000 €",
                   "carte": "CPI 1310 2027 000 000 001, CCI Aix-Marseille-Provence",
                   "fonds": "Ne détient aucun fonds pour le compte de ses clients",
                   "mediateur": "Médiateur Essai, mediateur.exemple", "bareme": "agence.exemple/honoraires"}
         self.assertContains(self.client.post(adresse, saisie), "commence par https://")
         self.assertRedirects(self.client.post(adresse, dict(saisie, bareme="https://agence.exemple/honoraires")), adresse)
         lignes = "\n".join(mentions.lignes())
-        for mot in ("Agence Essai", "SIREN 123 456 789", "Ne détient aucun fonds", "Médiateur de la consommation : Médiateur Essai",
+        for mot in ("SIREN 123 456 789 RCS Aix-en-Provence", "Agence Essai, SAS au capital", "Transactions sur immeubles", "Ne détient aucun fonds", "Médiateur de la consommation : Médiateur Essai",
                     "Barème des honoraires : https://agence.exemple/honoraires"):
             self.assertIn(mot, lignes)
         self.assertEqual(mentions.manquantes(), [])
@@ -131,9 +140,59 @@ class MentionsEtAvis(_Socle):
         self.assertEqual(ventes.avis_au_vendeur(vente), vente.compromis_le + timedelta(days=8))
         page = self.client.get(reverse("vente", args=[vente.pk]))
         self.assertContains(page, "preuve de remise")
-        self.assertContains(self.client.post(reverse("vente", args=[vente.pk]), {"action": "avis"}), "preuve de remise")
-        self.client.post(reverse("vente", args=[vente.pk]), {"action": "avis", "avis": "recommande"})
+        self.assertContains(page, "Copier la lettre")
+        adresse = reverse("vente", args=[vente.pk])
+        self.assertContains(self.client.post(adresse, {"action": "avis"}), "preuve de remise")
+        # Un recommandé sans son numéro ne prouve rien.
+        self.assertContains(self.client.post(adresse, {"action": "avis", "avis": "recommande"}), "numéro du recommandé")
+        hier = (timezone.localdate() - timedelta(days=1)).isoformat()
+        self.client.post(adresse, {"action": "avis", "avis": "recommande", "avis_le": hier, "avis_reference": "1A 234 567 8901 2"})
         vente = Vente.objects.get(pk=vente.pk)
-        self.assertEqual(vente.vendeur_avise_comment, "recommande")
+        self.assertEqual((vente.vendeur_avise_comment, vente.vendeur_avise_le.isoformat(), vente.vendeur_avise_reference),
+                         ("recommande", hier, "1A 234 567 8901 2"))
         self.assertIsNone(ventes.avis_au_vendeur(vente))
-        self.assertNotContains(self.client.get(reverse("vente", args=[vente.pk])), "Noter que le vendeur est informé")
+        page = self.client.get(adresse)
+        self.assertNotContains(page, "Noter que le vendeur est informé")
+        self.assertContains(page, "1A 234 567 8901 2")
+        # Un second appui ne l'écrase pas ; la correction est un geste à part.
+        with self.assertRaises(ValidationError):
+            ventes.noter_l_avis(vente, self.titulaire, "remis")
+        ventes.noter_l_avis(vente, self.titulaire, "remis", corriger=True)
+        self.assertEqual(Vente.objects.get(pk=vente.pk).vendeur_avise_comment, "remis")
+
+    def test_l_avis_ne_se_demande_ni_apres_l_acte_ni_sur_une_vente_echouee(self):
+        from datetime import timedelta
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
+        offre = self._chez_le_vendeur()
+        offre = offres.noter(offre, self.titulaire, "reponse", reponse="acceptee", comment="par courriel", tous=True)
+        vente = Vente.objects.get(offre=offre)
+        jour = timezone.localdate() - timedelta(days=40)
+        Vente.objects.filter(pk=vente.pk).update(etat="compromis", compromis_le=jour, acte_le=timezone.localdate())
+        self.assertIsNone(ventes.avis_au_vendeur(Vente.objects.get(pk=vente.pk)))
+        from agence import etats
+        Vente.objects.filter(pk=vente.pk).update(etat=sorted(etats.VENTE_ECHOUEE)[0], acte_le=None)
+        vente = Vente.objects.get(pk=vente.pk)
+        self.assertIsNone(ventes.avis_au_vendeur(vente))
+        with self.assertRaises(ValidationError):
+            ventes.noter_l_avis(vente, self.titulaire, "remis")
+
+    def test_apres_un_controle_refuse_seul_le_titulaire_note_l_accord(self):
+        from django.core.exceptions import ValidationError
+        offre = self._chez_le_vendeur()
+        ventes.controler_acheteur(offre, self.titulaire, accepte=False, decision="Refuse de montrer sa pièce.")
+        with self.assertRaises(ValidationError):
+            offres.noter(offre, self.nego, "reponse", reponse="acceptee", comment="par courriel", tous=True)
+        self.assertFalse(Vente.objects.filter(offre=offre).exists())
+        offres.noter(offre, self.titulaire, "reponse", reponse="acceptee", comment="par courriel", tous=True)
+        self.assertTrue(Vente.objects.filter(offre=offre).exists())
+
+    def test_une_mention_trop_longue_est_refusee_pas_coupee(self):
+        from django.core.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            mentions.regler(self.titulaire, {"nom": "Agence Essai", "fonds": "x" * 251})
+        with self.assertRaises(ValidationError):
+            mentions.regler(self.titulaire, {"nom": "Agence Essai", "siren": "abc"})
+        mentions.regler(self.titulaire, {"nom": "Agence Essai", "carte": "CPI 1310 2027 000 000 001"})
+        self.assertIn("Carte professionnelle CPI 1310", "\n".join(mentions.lignes()))
+        self.assertEqual(mentions.carte(), "Carte professionnelle CPI 1310 2027 000 000 001")

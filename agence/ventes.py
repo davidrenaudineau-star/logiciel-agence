@@ -1045,6 +1045,8 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
             vente.pret_avant = pret_avant
         if not vente.acte_heure:
             vente.acte_prevu_le = acte_avant
+        if not vente.vendeur_avise_le and not Tache.objects.filter(vente=vente, titre=AVIS_TACHE).exists():
+            _suivi(vente, auteur, AVIS_TACHE, signe_le + timedelta(days=1), maintenant)
         if quoi == "remise":
             _suivi(vente, auteur, "Vérifier avec le notaire que le dépôt de garantie est versé",
                    timezone.localdate(_matin(notifie_le + timedelta(days=7))), maintenant)
@@ -1146,12 +1148,14 @@ def _controler(vente, auteur, maintenant, **dit):
 
 def controler_acheteur(offre, auteur, maintenant=None, piece="", ne_le=None, ne_a="", reponses=None, risque="", gel=False,
                        decision="", accepte=True, second=False, **_):
-    """Le contrôle contre le blanchiment de l'acheteur. Il se fait dès son offre, et au plus tard avant tout envoi au
-    notaire. La décision est celle de l'agent."""
+    """Le contrôle contre le blanchiment de l'acheteur. Il se fait dès son offre, et avant tout compromis.
+    La décision est celle de l'agent."""
     maintenant = maintenant or timezone.now()
     vente = getattr(offre, "vente", None)
     acheteur, reponses = offre.acheteur, {cle: bool(valeur_) for cle, valeur_ in (reponses or {}).items()}
     deux = offres.a_plusieurs(offre)
+    if vente is None and offre.etat not in ("recue", "transmise"):
+        raise ValidationError("Cette offre ne court plus : il n’y a plus de contrôle à faire ici.")
     if not accepte:
         if not decision.strip():
             raise ValidationError("Écrivez en une phrase pourquoi vous refusez.")
@@ -1188,30 +1192,56 @@ def controler_acheteur(offre, auteur, maintenant=None, piece="", ne_le=None, ne_
 
 
 AVIS = {"recommande": "Lettre recommandée avec avis de réception",
-        "recommande_electronique": "Lettre recommandée électronique",
-        "remis": "Écrit remis contre signature"}
+        "recommande_electronique": "Lettre recommandée électronique, avec son accord préalable",
+        "remis": "Écrit remis contre récépissé ou émargement"}
 AVIS_JOURS = 8
+AVIS_TACHE = "Informer le vendeur de la vente conclue, par un écrit avec preuve de remise (huit jours au plus)"
 
 
 def avis_au_vendeur(vente):
-    """La date limite pour informer le vendeur de la vente conclue, avec preuve de remise ; None si c'est fait ou sans objet."""
-    if vente.vendeur_avise_le or not vente.compromis_le or echouee(vente):
+    """La date limite pour informer le vendeur de la vente conclue, avec preuve de remise ; None si c'est fait ou sans
+    objet (pas de compromis, vente non aboutie, acte signé, dossier clos)."""
+    if vente.vendeur_avise_le or not vente.compromis_le or echouee(vente) or vente.acte_le or vente.close_le:
         return None
     return vente.compromis_le + timedelta(days=AVIS_JOURS)
 
 
-def noter_l_avis(vente, auteur, comment, le=None):
+def lettre_d_avis(vente):
+    """Le texte à coller dans la lettre : un projet, à faire relire par l'avocat avant le premier usage."""
+    from .models import Reglage
+    maison, offre = vente.mandat.maison, vente.offre
+    lignes = [f"Objet : vente conclue, {maison.adresse}", "", "Madame, Monsieur,", "",
+              f"Conformément au mandat que vous nous avez confié, nous vous informons que le compromis de vente de votre "
+              f"bien situé {maison.adresse} a été signé le {vente.compromis_le.strftime('%d/%m/%Y')} avec "
+              f"{offres.nom_de(offre)}, au prix de {offres._euros(offre.prix_convenu or offre.montant)}."]
+    if vente.acte_prevu_le:
+        lignes.append(f"La signature de l’acte chez le notaire est prévue au plus tard le {vente.acte_prevu_le.strftime('%d/%m/%Y')}.")
+    lignes += ["", "Nous restons à votre disposition.", "", Reglage.valeur_de("agence_nom", "") or "L’agence"]
+    return "\n".join(lignes)
+
+
+def noter_l_avis(vente, auteur, comment, le=None, reference="", corriger=False, maintenant=None):
+    maintenant = maintenant or timezone.now()
     if not vente.compromis_le:
         raise ValidationError("Le compromis n’est pas encore signé.")
+    if echouee(vente):
+        raise ValidationError("Cette vente n’a pas abouti : il n’y a plus d’information à noter.")
+    if vente.vendeur_avise_le and not corriger:
+        raise ValidationError("C’est déjà noté. Pour changer la date ou le numéro, utilisez « Corriger ».")
     if comment not in AVIS:
         raise ValidationError("Indiquez comment le vendeur a été informé : il faut une preuve de remise.")
-    jour = le or timezone.localdate()
-    if jour < vente.compromis_le or jour > timezone.localdate():
-        raise ValidationError("La date est entre la signature du compromis et aujourd’hui.")
-    vente.vendeur_avise_le, vente.vendeur_avise_comment = jour, comment
-    vente.save(update_fields=["vendeur_avise_le", "vendeur_avise_comment"])
-    Journal.objects.create(auteur=auteur, action="vendeur informé de la vente conclue", objet=f"Vente {vente.pk}",
-                           detail=AVIS[comment])
+    reference = " ".join((reference or "").split())[:60]
+    if comment != "remis" and not reference:
+        raise ValidationError("Recopiez le numéro du recommandé : c’est lui qui prouve l’envoi.")
+    jour = le or timezone.localdate(maintenant)
+    if jour < vente.compromis_le or jour > timezone.localdate(maintenant):
+        raise ValidationError("La date d’envoi est entre la signature du compromis et aujourd’hui.")
+    vente.vendeur_avise_le, vente.vendeur_avise_comment, vente.vendeur_avise_reference = jour, comment, reference
+    vente.save(update_fields=["vendeur_avise_le", "vendeur_avise_comment", "vendeur_avise_reference"])
+    Tache.objects.filter(vente=vente, genre="suivi", titre=AVIS_TACHE, faite_le__isnull=True).update(faite_le=maintenant)
+    Journal.objects.create(auteur=auteur, action="vendeur informé de la vente conclue" + (" (corrigé)" if corriger else ""),
+                           objet=f"Vente {vente.pk}", detail=f"{AVIS[comment]}, le {jour.strftime('%d/%m/%Y')}"
+                           + (f", n° {reference}" if reference else ""))
     return vente
 
 

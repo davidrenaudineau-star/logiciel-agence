@@ -84,6 +84,7 @@ def annonce(request, pk):
         "a_enlever": annonces.parutions_a_enlever(maison),
         "titre_a_copier": fiche.titre, "texte_a_copier": annonces.texte_seul(fiche),
         "mentions_a_copier": "\n".join(annonces.mentions(fiche)),
+        "mentions_manquantes": __import__("agence.mentions", fromlist=["x"]).manquantes(),
         "courrier": annonces.message_en_ligne(fiche, request.user),
         "photos": maison.photos.count(), "saisie": request.POST if erreur else {},
         "mise_en_ligne_le": fin, "jour_venu": not fin or bool(fiche.en_ligne_le) or timezone.localdate() >= fin}))

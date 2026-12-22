@@ -34,8 +34,7 @@
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
 <p class="note note--sous-liste">Le vendeur les compare ; aucun acheteur n’apprend le montant ni le nom d’un autre.</p></section>{% endif %}
 
-{% if en_cours and not vente %}{% if identite == "a_faire" %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'offre_controle' offre.pk %}">Vérifier l’identité de l’acheteur</a>
-<p class="note note--sous-liste">Lutte contre le blanchiment : à faire dès l’offre, sans attendre la réponse du vendeur.</p>
+{% if en_cours and not vente %}{% if identite == "a_faire" %}<ul class="liste"><li><a href="{% url 'offre_controle' offre.pk %}"><span class="liste__texte"><b>Vérifier l’identité de l’acheteur</b><span>Lutte contre le blanchiment : à faire dès l’offre</span></span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
 {% elif identite == "refuse" %}<p class="note note--alerte note--bloc">Contrôle d’identité refusé : seul le titulaire de la carte décide de la suite. <a href="{% url 'offre_controle' offre.pk %}">Voir</a></p>
 {% else %}<p class="note note--sous-liste">Identité de l’acheteur vérifiée. <a href="{% url 'offre_controle' offre.pk %}">Revoir</a></p>{% endif %}{% endif %}
 {% if copie_manque %}<p class="note note--alerte note--bloc">Il manque la copie de la pièce d’identité de l’acheteur. <a href="{% url 'copies_identite' controle_acheteur.pk %}">La joindre</a></p>{% endif %}
