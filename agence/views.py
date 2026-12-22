@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import espace, estimer, mentions as les_mentions
+from . import constats, espace, estimer, mentions as les_mentions
 from .models import (CompteRendu, Demande, Echange, Financement, Maison, Recherche, Reglage, Tache, VenteReelle,
                      Visite)
 from datetime import timedelta
@@ -513,6 +513,7 @@ def fiche_maison(request, pk):
         "estimation": estimer.resume(maison),
         "resume_mandat": _resume_mandat(maison),
         "resume_pieces": _resume_pieces(maison),
+        "resume_constat": constats.resume(maison),
         "resume_annonce": _resume_annonce(maison),
         "resume_acheteurs": _resume_acheteurs(maison, request.user),
         "resume_offres": _resume_offres(maison), **_vente_de(maison),

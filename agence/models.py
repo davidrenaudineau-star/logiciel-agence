@@ -835,3 +835,56 @@ class Reglage(models.Model):
     def valeur_de(cls, cle, defaut=None):
         reglage = cls.objects.filter(cle=cle).first()
         return reglage.valeur if reglage else defaut
+
+
+class Constat(models.Model):
+    """Ce que l'agent a vu de la maison le jour où il la prend en mandat : des vues datées, zone par zone, et la liste
+    de ce qui reste ou part avec la vente. Une fois scellé, il ne change plus : on en ouvre un autre."""
+
+    maison = models.ForeignKey(Maison, on_delete=models.PROTECT, related_name="constats")
+    commence_le = models.DateTimeField(default=timezone.now)
+    commence_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    sans_objet = models.CharField(max_length=300, blank=True)  # les zones que la maison n'a pas, séparées par des virgules
+    compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là
+    remarques = models.TextField(blank=True)  # les défauts visibles, dits par écrit
+    scelle_le = models.DateTimeField(null=True, blank=True)
+    scelle_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    empreinte = models.CharField(max_length=64, blank=True)  # de tout le constat, au moment du scellé
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class VueConstat(models.Model):
+    class Genre(models.TextChoices):
+        PHOTO = "photo", "Photo"
+        VIDEO = "video", "Vidéo"
+
+    constat = models.ForeignKey(Constat, on_delete=models.CASCADE, related_name="vues")
+    zone = models.CharField(max_length=30)
+    genre = models.CharField(max_length=10, choices=Genre.choices, default=Genre.PHOTO)
+    fichier = models.CharField(max_length=300)
+    nom = models.CharField(max_length=120, blank=True)
+    empreinte = models.CharField(max_length=64)  # du fichier tel qu'il a été déposé
+    deposee_le = models.DateTimeField(default=timezone.now)
+    prise_le = models.DateTimeField(null=True, blank=True)  # la date écrite par l'appareil, quand il en donne une
+    alertes = models.CharField(max_length=60, blank=True)  # sombre, petite, floue : à refaire peut-être
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [models.UniqueConstraint(fields=["constat", "empreinte"], name="une_fois_chaque_vue")]
+
+
+class ObjetConstat(models.Model):
+    class Sort(models.TextChoices):
+        RESTE = "reste", "Reste dans la maison"
+        PART = "part", "Part avec le vendeur"
+        A_VOIR = "a_voir", "À décider"
+
+    constat = models.ForeignKey(Constat, on_delete=models.CASCADE, related_name="objets")
+    nom = models.CharField(max_length=80)
+    sort = models.CharField(max_length=10, choices=Sort.choices, default=Sort.A_VOIR)
+
+    class Meta:
+        ordering = ["pk"]

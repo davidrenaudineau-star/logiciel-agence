@@ -3,7 +3,7 @@ from django.contrib.auth import views as connexion
 from django.urls import path
 from django.views.generic import RedirectView
 
-from agence import (views, vues_agenda, vues_annonce, vues_chiffres, vues_espace, vues_identite, vues_offres, vues_ventes,
+from agence import (views, vues_agenda, vues_annonce, vues_chiffres, vues_constat, vues_espace, vues_identite, vues_offres, vues_ventes,
                     vues_visites)
 
 urlpatterns = [
@@ -50,6 +50,8 @@ urlpatterns = [
     path("agence/maisons/<int:pk>/pieces/questions/", views.questions_maison, name="questions_maison"),
     path("agence/reglages/termites/", views.reglage_termites, name="reglage_termites"),
     path("agence/reglages/agence/", views.reglage_agence, name="reglage_agence"),
+    path("agence/maisons/<int:pk>/constat/", vues_constat.constat, name="constat"),
+    path("agence/maisons/<int:pk>/constat/vues/<int:vue>/", vues_constat.constat_vue, name="constat_vue"),
     path("agence/maisons/<int:pk>/annonce/", vues_annonce.annonce, name="annonce"),
     path("agence/maisons/<int:pk>/annonce/photos/", vues_annonce.annonce_photos, name="annonce_photos"),
     path("agence/maisons/<int:pk>/annonce/photos/toutes/", vues_annonce.annonce_photos_zip, name="annonce_photos_zip"),

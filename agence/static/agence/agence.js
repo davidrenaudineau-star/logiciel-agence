@@ -104,3 +104,17 @@ document.querySelectorAll("textarea.js-grandit").forEach(function (zone) {
   };
   zone.addEventListener("input", ajuster); ajuster();
 });
+
+// Constat de la maison : les photos partent dès qu'elles sont choisies, sans second geste.
+document.querySelectorAll(".js-envoi-direct").forEach(function (formulaire) {
+  var champ = formulaire.querySelector('input[type="file"]');
+  if (!champ) { return; }
+  formulaire.classList.add("zone--js");
+  champ.addEventListener("change", function () {
+    if (!champ.files || !champ.files.length) { return; }
+    formulaire.classList.add("zone--envoi");
+    var libelle = formulaire.querySelector(".zone__ajout");
+    if (libelle) { libelle.textContent = "Envoi de " + champ.files.length + (champ.files.length > 1 ? " fichiers…" : " fichier…"); }
+    formulaire.submit();
+  });
+});
