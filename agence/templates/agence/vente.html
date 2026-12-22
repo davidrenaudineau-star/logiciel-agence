@@ -16,7 +16,7 @@
 </dl>{% endif %}
 <ul class="liste liste--fixe"><li><a href="{% url 'fiche_personne' offre.acheteur.pk %}">
 {% include "agence/_vignette.html" with maison=None personne=offre.acheteur %}
-<span class="liste__texte"><b>{{ qui }}</b><span>{% if deux_noms %}Acheteurs{% else %}Acheteur{% endif %}{% if offre.acheteur.telephone %} · {{ offre.acheteur.telephone }}{% endif %}</span></span>
+<span class="liste__texte"><b>{{ qui }}</b><span>{% if deux_noms %}Acheteurs{% else %}Acheteur{% endif %}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li><li><a href="{% url 'offre' offre.pk %}">
 {% include "agence/_vignette.html" with maison=maison personne=None %}
 <span class="liste__texte"><b>{{ maison.adresse }}</b><span>L’offre acceptée et ses conditions</span></span>
