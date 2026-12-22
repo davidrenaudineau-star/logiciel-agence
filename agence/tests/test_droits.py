@@ -32,7 +32,7 @@ class VosDroits(_Socle):
         page = self.client.get(reverse("espace_droits"))
         self.assertContains(page, "Vous pouvez encore changer d’avis")
         self.assertContains(page, droits.jour_long(mandat.dernier_jour_retractation))
-        self.assertContains(page, "ne commande rien et ne diffuse rien")
+        self.assertContains(page, "ne commande aucun diagnostic et ne publie aucune annonce")
         self.assertContains(page, "Votre mandat")
         # Le lien est au pied de son espace.
         self.assertContains(self.client.get(reverse("espace")), reverse("espace_droits"))
@@ -43,7 +43,7 @@ class VosDroits(_Socle):
         page = self.client.get(reverse("espace_droits"))
         self.assertNotContains(page, "Vous pouvez encore changer d’avis")
         self.assertContains(page, "a pris fin le " + droits.jour_long(mandat.dernier_jour_retractation))
-        self.assertContains(page, "5 % du prix de vente")
+        self.assertContains(page, "5 % du prix auquel la maison est vendue")
 
     def test_mediateur_et_donnees_viennent_des_reglages(self):
         mentions.regler(self.titulaire, {"nom": "Agence Essai", "mediateur": "Médiateur Essai, mediateur.exemple",
@@ -60,6 +60,28 @@ class VosDroits(_Socle):
         # L'agent la relit par l'aperçu, pas le négociateur d'un autre dossier.
         self.client.force_login(self.titulaire)
         self.assertContains(self.client.get(reverse("espace_apercu_droits", args=[self.vendeur.pk])), "Vos droits")
+
+    def test_un_mandat_dont_les_trois_mois_sont_passes_ne_dit_plus_de_date_au_present(self):
+        self._mandat(120)
+        self._entrer()
+        page = self.client.get(reverse("espace_droits"))
+        self.assertNotContains(page, "à l’agence seule jusqu’au")
+        self.assertContains(page, "Ses trois premiers mois sont passés")
+
+    def test_un_vendeur_sans_mandat_signe_reste_un_vendeur(self):
+        Mandat.objects.filter(maison=self.maison).update(etat=Mandat.Etat.TERMINE)
+        contenu = droits.page(self.vendeur)
+        self.assertEqual(contenu["ventes"], [])
+        texte = " ".join(ligne for s in contenu["communs"] for ligne in s["lignes"])
+        self.assertIn("les pièces de votre maison", texte)
+        self.assertNotIn("votre recherche", texte)
+
+    def test_un_mandat_simple_n_est_pas_dit_exclusif(self):
+        mandat = self._mandat(5)
+        Mandat.objects.filter(pk=mandat.pk).update(exclusif=False)
+        texte = " ".join(l for v in droits.page(self.vendeur)["ventes"] for s in v["sections"] for l in s["lignes"])
+        self.assertIn("Mandat simple", texte)
+        self.assertNotIn("exclusi", texte)
 
     def test_un_acheteur_lit_ses_dix_jours_et_pas_de_mandat(self):
         from agence import espace

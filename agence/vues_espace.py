@@ -159,6 +159,8 @@ def espace_de(request, pk):
 def apercu_droits(request, pk):
     """La page « Vos droits » telle que le client la lit."""
     personne = _son_vendeur(request, pk)
+    if not droits.concerne(personne):
+        raise Http404
     contexte = droits.page(personne)
     contexte.update({"personne": personne, "apercu": True, "retour": reverse("espace_apercu", args=[personne.pk])})
     return render(request, "espace/droits.html", contexte)

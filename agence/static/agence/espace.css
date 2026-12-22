@@ -109,12 +109,17 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 @media (max-width:359px){.e-fiche > div{grid-template-columns:1fr;gap:2px}}
 /* Tablette et ordinateur : la même page, plus large. L'ordre de lecture ne change pas. */
 .e-agent__coordonnees{display:none}
-/* Vos droits : des cartes de texte, une par droit. */
+/* Vos droits : des cartes de texte, une par droit ; la première phrase porte l'essentiel. */
 .e-droit{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:16px 16px 18px;margin-bottom:12px}
-.e-droit h3{font:600 17px/23px var(--texte);color:var(--encre);margin:0 0 6px}
-.e-droit p{font:400 16px/24px var(--texte);color:#3F4963;text-wrap:pretty;overflow-wrap:anywhere}
+.e-droit h3{font:500 20px/26px var(--titre);color:var(--encre);margin:0 0 8px}
+.e-droit p{font:400 16px/24px var(--texte);color:#3F4963;text-wrap:pretty;overflow-wrap:break-word}
+.e-droit h3 + p{color:var(--encre);font-weight:500}
 .e-droit p + p{margin-top:8px}
 .e-droit--attend{border-color:#E8C68F;background:#FFFBF3}
+.e-droit--agence{background:none;border:0;padding:8px 0 0;margin-bottom:4px}
+.e-droit--agence h3{font:600 14px/20px var(--texte);color:var(--second);margin-bottom:4px}
+.e-droit--agence p,.e-droit--agence h3 + p{font:400 14px/20px var(--texte);color:var(--second)}
+.e-droit--agence p + p{margin-top:4px}
 .e-droits__volet{margin:22px 0 10px}
 .e-droits-page .retour{margin-bottom:4px}
 .e-pied__droits{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font-weight:600}
@@ -172,3 +177,4 @@ body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-agent{max-height:calc(1
 body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-apercu ~ .e-agent{max-height:calc(100vh - 120px)}
 .e-agent__coordonnees{padding-left:14px}
 }
+@media (min-width:640px){.e-droits-page .e-droit p{max-width:62ch}.e-droits__volet{margin-top:32px}}
