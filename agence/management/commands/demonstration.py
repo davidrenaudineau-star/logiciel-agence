@@ -349,10 +349,10 @@ class Command(BaseCommand):
         annonces.noter_l_envoi(fiche, agent, maintenant - timedelta(days=22))
         annonces.noter_l_accord(fiche, agent, "par SMS", maintenant - timedelta(days=21))
         annonces.lancer_l_avant_premiere(fiche, agent, maintenant - timedelta(days=20))
-        annonces.mettre_en_ligne(fiche, agent, maintenant - timedelta(days=17))
+        annonces.mettre_en_ligne(fiche, agent, maintenant - timedelta(days=13))
         annonces.noter_une_parution(fiche, agent, "Site de l’agence", "https://exemple.fr/annonces/eguilles-maison",
-                                    maintenant - timedelta(days=17))
-        annonces.noter_une_parution(fiche, agent, "Portail d’annonces", "", maintenant - timedelta(days=16))
+                                    maintenant - timedelta(days=13))
+        annonces.noter_une_parution(fiche, agent, "Portail d’annonces", "", maintenant - timedelta(days=12))
         # La troisième maison commence : quatre photos, le reste à faire.
         annonces.ajouter_des_photos(maisons[2], agent, [photo(rang) for rang in (3, 2, 5, 4)])
         # Les reconnaissances approuvées gardent leur texte, tel qu'il a été lu.

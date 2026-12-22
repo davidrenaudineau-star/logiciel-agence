@@ -150,7 +150,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertIn("875\u00a0000\u00a0€", offres.message(offre, None, self.titulaire)[3])  # confirmation à l'acheteur
         offres.noter(offre, self.titulaire, "acheteur")
         au_vendeur = offres.message(Offre.objects.get(pk=offre.pk), None, self.titulaire)[3]
-        self.assertIn("accepte par écrit votre proposition", au_vendeur)
+        self.assertIn("Marc Jourdan et Élise Jourdan acceptent par écrit votre proposition", au_vendeur)
         self.assertIn("831\u00a0250\u00a0€ pour vous", au_vendeur)
 
     def test_refus_du_vendeur_puis_de_l_acheteur(self):
@@ -170,7 +170,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         seconde = offres.noter(seconde, self.titulaire, "suite", reponse="refusee", comment="par SMS")
         a_qui, _, _, texte = offres.message(seconde, None, self.titulaire)
         self.assertEqual(a_qui, "vendeur")
-        self.assertIn("ne donne pas suite à votre proposition de 880\u00a0000\u00a0€", texte)
+        self.assertIn("ne donnent pas suite à votre proposition de 880\u00a0000\u00a0€", texte)
         seconde = offres.noter(seconde, self.titulaire, "vendeur")
         self.assertTrue(seconde.close_le)
         self.assertFalse(Vente.objects.exists())
@@ -216,7 +216,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertEqual(offres.etape(offre, apres), "reponse")
         plus_tard = apres + timedelta(days=5)
         texte = offres.message(offre, None, self.titulaire, plus_tard)[3]
-        self.assertIn("vous n’êtes plus engagé", texte)
+        self.assertIn("elle ne vous engage plus", texte)
         offre = offres.noter(offre, self.titulaire, "expiree", maintenant=plus_tard)
         self.assertEqual((offre.etat, bool(offre.close_le)), ("caduque", True))
         self.assertEqual(self._messages(self.acheteur)[-1], texte)
@@ -225,7 +225,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         offre = self._chez_le_vendeur()
         offre = offres.noter(offre, self.titulaire, "retirer", comment="par SMS")
         self.assertEqual(offres.etape(offre), "vendeur")  # il l'avait lue : il apprend qu'elle est retirée
-        self.assertIn("retire par écrit son offre", offres.message(offre, None, self.titulaire)[3])
+        self.assertIn("retirent par écrit leur offre", offres.message(offre, None, self.titulaire)[3])
         offre = offres.noter(offre, self.titulaire, "vendeur")
         self.assertTrue(offre.close_le)
         premiere = self._chez_le_vendeur(montant=855000)

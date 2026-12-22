@@ -332,7 +332,7 @@ class Agenda(test_ecrans.AcheteursEtVisites):
         if (timezone.localdate(rappel.pour_le) - timezone.localdate()).days > 1:
             self.assertIn(f"au plus tard {pieces._jour_long(timezone.localdate(rappel.pour_le))}", texte)
         else:
-            self.assertTrue("d’ici ce soir" in texte or "au plus tard demain, " in texte)
+            self.assertTrue("Je vous rappelle aujourd’hui" in texte or "au plus tard demain, " in texte, texte)
         self.assertNotIn("demain soir", texte)
 
     def test_annuler_un_rendez_vous(self):
