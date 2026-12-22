@@ -44,7 +44,10 @@ def suivi(personne, maintenant=None):
     # Une offre refusée sans qu'on le lui ait encore dit reste « chez le vendeur » pour lui : l'espace ne se ferme pas avant.
     return (Offre.objects.filter(acheteur=personne, close_le__isnull=True,
                                  etat__in=("recue", "transmise", "contre_proposition", "refusee")).exists()
-            or personne.visites.filter(annulee_le__isnull=True, creneau__gte=maintenant).exists())
+            or personne.visites.filter(annulee_le__isnull=True, creneau__gte=maintenant).exists()
+            # Une visite annulée par un autre, pas encore dite : elle se lit toujours dans son espace.
+            or any(v.annulee_par != "visiteur" and "visiteur" in visites.annulation_a_dire(v)
+                   for v in personne.visites.filter(annulee_le__isnull=False, connu_visiteur__gte=maintenant)))
 
 
 def _lu(vente, sujet):
@@ -151,7 +154,7 @@ def _acte_su(vente):
         return None, ""
 
 
-def etapes(vente):
+def etapes(vente, maintenant=None):
     su = _lu(vente, "signe").split("|")
     signe = bool(su[0] and vente.compromis_le)
     acte = vente.etat == Vente.Etat.ACTE
@@ -166,8 +169,9 @@ def etapes(vente):
             pret = bool(_lu(vente, "pret"))
             lignes.append((libres[1], pret, espace._jour(_lu(vente, "pret")) if pret else None))
         if ventes.vend_son_bien(vente):
-            bien = bool(_lu(vente, "condition"))
-            lignes.append((libres[2], bien, espace._jour(_lu(vente, "condition")) if bien else None))
+            # La vente de son bien, c'est lui qui nous l'apprend : rien à attendre d'un message de l'agence.
+            bien = bool(vente.condition_levee_le)
+            lignes.append((libres[2], bien, vente.condition_levee_le))
     lignes.append((ACTE, acte and signe, vente.acte_le if acte else None))
     resultat, coupe = [], False
     for nom, fait, quand in lignes:
@@ -180,7 +184,8 @@ def etapes(vente):
     if suivante:
         suivante["en_cours"] = True
     if not acte:
-        resultat[-1]["prevu"] = _acte_su(vente)[0]
+        prevu = _acte_su(vente)[0]
+        resultat[-1]["prevu"] = prevu if prevu and prevu >= (maintenant or timezone.now()) else None
     return resultat
 
 
@@ -205,7 +210,10 @@ def phrase(personne, vente, chemin, les_offres, prochaine, qui, maintenant):
                 jusqu = f" Votre délai de rétractation court jusqu’au {jour_long(fin)}." if fin else ""
                 return f"{debut}{jusqu} {qui} vous confirmera qu’il est passé."
             if ventes.a_un_pret(vente) and "Offre de prêt reçue" not in faites:
-                jusqu = f" avant le {jour_long(limite)}" if limite and limite >= jour else ""
+                if limite and limite < jour:
+                    return (f"{debut} La date prévue au compromis pour obtenir votre prêt est passée : appelez {qui} "
+                            "aujourd’hui.")
+                jusqu = f" avant le {jour_long(limite)}" if limite else ""
                 return (f"{debut} Il vous reste à obtenir votre prêt{jusqu} : dès que vous recevez l’offre de prêt, "
                         f"envoyez-la à {qui}.")
             if ventes.vend_son_bien(vente) and "Votre bien vendu" not in faites:
@@ -213,7 +221,7 @@ def phrase(personne, vente, chemin, les_offres, prochaine, qui, maintenant):
             if prevu and prevu >= maintenant:
                 return f"L’achat se signe {jour_long(prevu)} à {heure(prevu)} chez le notaire."
             if prevu:
-                return f"{debut} {qui} vous confirme la signature de l’achat."
+                return f"{debut} {qui} revient vers vous au sujet de la signature de l’achat."
             return f"{debut} Prochaine étape : la date de signature de l’achat, que les notaires fixent."
         return "Votre offre est acceptée. Prochaine étape : la signature du compromis chez le notaire."
     reponse = next((o for o in les_offres if o["ton"] == "reponse"), None)
@@ -276,8 +284,12 @@ def a_savoir(vente, chemin, les_offres, qui, maintenant):
                 "Passé ce jour, l’achat vous engage, aux conditions écrites dans le compromis."] + ([depot] if depot else [])
     if ventes.a_un_pret(vente) and "Offre de prêt reçue" not in faites:
         limite = espace._jour(su[2]) if len(su) > 2 else None
-        avant = f" avant le {jour_long(limite)}" if limite and limite >= jour else ""
-        return [depot, f"Si une banque refuse, prévenez {qui} tout de suite par écrit, avec sa lettre{avant}, et prévenez le notaire.",
+        if limite and limite < jour:
+            return [f"La date prévue au compromis pour obtenir votre prêt est passée : appelez {qui} aujourd’hui. "
+                    "Un délai de plus se décide avec le vendeur et s’écrit chez le notaire.",
+                    f"Si une banque a refusé, envoyez sa lettre à {qui} et au notaire sans attendre."]
+        avant = f" avant le {jour_long(limite)}" if limite else ""
+        return [depot, f"Si une banque refuse, prévenez {qui} tout de suite par écrit{avant}, en joignant sa lettre, et prévenez le notaire.",
                 "Si le refus correspond au prêt prévu au compromis, la vente prend fin et votre dépôt de garantie vous est rendu."]
     if ventes.vend_son_bien(vente) and "Votre bien vendu" not in faites:
         return [f"L’achat dépend encore de la vente de votre bien, aux conditions écrites dans le compromis : tenez {qui} "
@@ -374,7 +386,7 @@ def carnet(personne, maintenant=None):
     maintenant = maintenant or timezone.now()
     les_offres = _offres(personne, maintenant)
     vente = _achat(les_offres)
-    chemin = etapes(vente) if vente is not None else []
+    chemin = etapes(vente, maintenant) if vente is not None else []
     faites = [e for e in chemin if e["fait"]]
     recherche = personne.recherches.order_by("-pk").first()
     agent = ((vente.responsable if vente is not None else None) or (recherche.responsable if recherche else None)

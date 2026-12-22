@@ -97,7 +97,12 @@ def tenu_par_une_vente(personne, maintenant=None):
     if espace_acheteur.suivi(personne, maintenant):
         siennes = siennes | Vente.objects.filter(offre__acheteur=personne)
     jour = timezone.localdate(maintenant)
-    return any(vente.compromis_le and vente.compromis_le <= compte.espace_jusqu_au and not ventes.echouee(vente)
+    def echec_su(vente):
+        # Une vente tombée dont on ne lui a encore rien dit tient toujours son lien : il ne l'apprend pas par une porte fermée.
+        role = "acheteur" if vente.offre.acheteur_id == personne.pk else "vendeur"
+        return ventes.echouee(vente) and bool(ventes.lu(vente, role, "echec"))
+
+    return any(vente.compromis_le and vente.compromis_le <= compte.espace_jusqu_au and not echec_su(vente)
                and not (vente.etat == Vente.Etat.ACTE and vente.acte_le
                         and vente.acte_le + timedelta(days=APRES_L_ACTE_JOURS) < jour)
                for vente in siennes.distinct())
