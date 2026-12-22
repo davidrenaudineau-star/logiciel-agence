@@ -247,7 +247,7 @@ class Ventes(_Socle):
         self.assertEqual(ventes.etape(vente), "echec:vendeur")
         _, _, _, texte = ventes.message(vente, "echec:vendeur", self.titulaire)
         self.assertIn("renonce", texte)
-        self.assertIn("Je vous appelle aujourd’hui", texte)
+        self.assertIn("Je vous appelle", texte)  # aujourd’hui avant 17 h, sinon le prochain jour ouvré
         vente = self._dire(vente)
         self.assertTrue(Tache.objects.filter(vente=vente, genre="appel", personne=self.personne, faite_le__isnull=True).exists())
         a_l_acheteur = self._messages(self.acheteur)[-1]
