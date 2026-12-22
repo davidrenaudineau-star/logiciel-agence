@@ -134,6 +134,8 @@
 </div></fieldset>
 <div class="actions actions--collees"><button type="submit" name="action" value="condition" class="bouton bouton--plein">Son bien est vendu</button></div>
 </form>
+{% elif geste == "acter" and acte_a_venir %}
+<p class="note note--avant">Rien à faire d’ici la signature. Le jour même, après le rendez-vous, vous noterez ici que l’acte est signé&nbsp;; si la date change, déplacez la signature ci-dessous.</p>
 {% elif geste == "acter" %}
 <form method="post" class="saisie saisie--empile apres-liste" novalidate>{% csrf_token %}
 <div class="groupe"><p class="champ"><label for="id_acte_le"><span>Acte signé le</span></label><input type="date" id="id_acte_le" name="acte_le" max="{{ aujourd_hui }}" value="{{ saisie.acte_le|default:acte_par_defaut }}"></p></div>
