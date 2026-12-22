@@ -1296,7 +1296,7 @@ def avis_blocs(vente, auteur=None):
     """Les blocs de l'écran de la vente : l'information après le compromis, puis après l'acte."""
     blocs = []
     for temps, ancre, titre, fait in (
-            ("compromis", "avis", "Informer le vendeur de la vente conclue", "Vendeur informé de la vente le"),
+            ("compromis", "avis", "Informer le vendeur que le compromis est signé", "Vendeur informé du compromis le"),
             ("acte", "avis-acte", "Informer le vendeur que l’acte est signé", "Vendeur informé de l’acte le")):
         avant, note = avis_au_vendeur(vente, temps), avis_note(vente, temps)
         if not avant and not (note and not echouee(vente)):
