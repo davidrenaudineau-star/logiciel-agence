@@ -5,7 +5,7 @@
 {% if mel and mel_d_abord %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}
 {% if tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={% if court %}{{ court|urlencode:'' }}{% else %}{{ texte|urlencode:'' }}{% endif %}">{% if court %}Rappel par SMS{% else %}Par SMS{% endif %}</a>{% endif %}
 {% if mel and not mel_d_abord %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}
-</div>{% if court and tel %}<p class="note note--serre">Le SMS ne porte que la date et le lieu : le message entier part par courriel.</p>{% endif %}{% endif %}
+</div>{% if court and tel %}<p class="note note--serre">Le SMS est court : le message entier part par courriel.</p>{% endif %}{% endif %}
 {% if geste %}<form method="post">{% csrf_token %}{% if cache %}<input type="hidden" name="{{ cache }}" value="{{ cache_valeur }}">{% endif %}
 <button type="submit" name="action" value="{{ geste }}" class="bouton {% if plein %}bouton--plein{% else %}bouton--doux bouton--attente{% endif %} bouton--large">{{ libelle }}</button></form>{% endif %}
 </details>

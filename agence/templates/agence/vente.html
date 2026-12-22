@@ -77,7 +77,7 @@
 </form>
 {% elif geste == "dossier" %}
 {% if manques %}<p class="note note--alerte note--bloc">Il manque encore pour le compromis : {{ manques|join:", "|lower }}. Le message le dit au notaire.</p>{% endif %}
-{% include "agence/_courrier.html" with titre="Au notaire : le dossier de la vente" texte=notaire.2 mel=notaire.0 sujet=notaire.1 ouvert=True mel_d_abord=True pli="notaire" %}
+{% include "agence/_courrier.html" with titre="Au notaire : le dossier de la vente" texte=notaire.2 mel=notaire.0 sujet=notaire.1 ouvert=True mel_d_abord=True pli="notaire" geste="" %}
 <a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="{% url 'dossier_des_pieces' maison.pk 'notaire' %}">Télécharger les pièces à joindre</a>
 <form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="dossier" class="bouton bouton--plein bouton--large">Le dossier est parti chez le notaire</button></form>
 {% elif geste == "date_compromis" or geste == "date_acte" %}
@@ -114,7 +114,7 @@
 {% if question %}<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="mailto:{{ question.0|urlencode:',@' }}?subject={{ question.1|urlencode:'' }}&amp;body={{ question.2|urlencode:'' }}">Préparer la question à l’étude</a>{% endif %}
 {% elif geste == "retractation" %}
 <p class="note note--avant">Le délai est passé depuis le {{ fin|date:"j F"|lower }} au soir. Une lettre postée le dernier jour peut encore arriver : faites-le confirmer par le notaire avant de l’écrire au vendeur.</p>
-{% if question %}<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="mailto:{{ question.0|urlencode:',@' }}?subject={{ question.1|urlencode:'' }}&amp;body={{ question.2|urlencode:'' }}">Demander la confirmation à l’étude</a>{% endif %}
+{% if question %}<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="mailto:{{ question.0|urlencode:',@' }}?subject={{ question.1|urlencode:'' }}&amp;body={{ question.2|urlencode:'' }}">Demander à l’étude</a>{% endif %}
 <form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="retractation" class="bouton bouton--plein bouton--large">Le notaire confirme : rien reçu</button></form>
 {% elif geste == "pret" %}
 {% if pret_en_retard %}<p class="note note--alerte note--bloc">La date limite du prêt est dépassée depuis le {{ vente.pret_avant|date:"j F"|lower }} : appelez l’acheteur et le notaire aujourd’hui. Si un avenant prolonge le délai, notez la nouvelle date dans « Corriger les dates du compromis ».</p>{% endif %}
