@@ -1,0 +1,6 @@
+{% load affichage %}{% if rendez_vous %}<section aria-labelledby="t-rdv"><h2 id="t-rdv">{% if rendez_vous|length == 1 %}Votre prochain rendez-vous{% else %}Vos prochains rendez-vous{% endif %}</h2>
+<ul class="e-liste">{% for r in rendez_vous %}<li>
+<span class="e-date" aria-hidden="true"><b>{{ r.quand|date:"j" }}</b>{{ r.quand|date:"N"|lower }}</span>
+<span class="e-liste__texte"><b>{{ r.nom }}</b><span>{{ r.quand|jour_long|capfirst }}, {{ r.quand|heure }}</span>{% if r.lieu %}<span>{{ r.lieu }}</span>{% endif %}{% if r.detail %}<span>{{ r.detail }}</span>{% endif %}</span>
+</li>{% endfor %}</ul>
+</section>{% endif %}

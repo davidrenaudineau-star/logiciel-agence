@@ -136,6 +136,7 @@ class EspaceAcheteur(_Socle):
     def test_l_espace_se_referme(self):
         self._vue()
         Vente.objects.filter(pk=self.vente.pk).update(etat=Vente.Etat.ACTE, acte_le=timezone.localdate() - timedelta(days=45))
+        Recherche.objects.filter(personne=self.acheteur).update(etat=Recherche.Etat.A_ACHETE)  # comme le fait le geste de l'acte
         self.assertEqual(self.client.get(reverse("espace_achat")).status_code, 403)
         self.assertEqual(self.client.get(reverse("espace_entrer", args=[self.cle])).status_code, 404)
 

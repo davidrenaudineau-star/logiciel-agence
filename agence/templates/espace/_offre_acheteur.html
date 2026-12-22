@@ -1,0 +1,14 @@
+{% load affichage %}{% if offres or offres_closes %}<section aria-labelledby="t-offres"><h2 id="t-offres">Votre offre</h2>
+{% if offres %}<ul class="e-liste e-liste--offres">{% for o in offres %}<li>
+<span class="e-etat e-etat--{% if o.ton == "reponse" %}attente{% else %}{{ o.ton }}{% endif %}{% if o.ton == "attente" %} e-etat--calme{% endif %}">{% if o.ton == "fait" %}<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}{{ o.etat }}</span>
+<span class="e-liste__texte"><b>{{ o.montant|montant }}&nbsp;€</b>
+<span>{% if o.maison != maison or offres|length > 1 %}{{ o.lieu }}{% if o.financement %}, {% endif %}{% endif %}{% if o.financement %}{{ o.financement }}{% endif %}</span>
+<span>Reçue par l’agence le {{ o.recue_le|jour_mois }}</span>
+{% if o.jusqu_au %}<span class="e-terme">{% if o.ton == "reponse" %}Votre réponse est attendue jusqu’au {{ o.jusqu_au|jour_mois }}{% else %}Valable jusqu’au {{ o.jusqu_au|jour_mois }}{% endif %}</span>{% endif %}</span>
+</li>{% endfor %}</ul>{% endif %}
+{% if a_repondre %}{% if agent.email %}<a class="bouton bouton--plein bouton--large e-geste" href="mailto:{{ agent.email }}?subject={{ sujet_offre|urlencode }}">Répondre à {{ agent_prenom }}</a>{% elif agent.telephone %}<a class="bouton bouton--plein bouton--large e-geste" href="tel:{{ agent.telephone }}">Appeler {{ agent_prenom }}</a>{% endif %}
+<p class="note">Vous pouvez accepter ce prix, le refuser ou proposer le vôtre. Votre réponse se donne par écrit : un courriel suffit. Pour en parler d’abord, {% if agent.telephone %}<a href="tel:{{ agent.telephone }}">appelez {{ agent_prenom }}</a>{% else %}appelez {{ agent_prenom }}{% endif %}.</p>
+{% endif %}
+{% if offres_closes %}<details class="e-pli e-pli--seul"><summary><b>{{ offres_closes|length }} offre{{ offres_closes|length|pluralize }} passée{{ offres_closes|length|pluralize }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<ul class="e-pli__liste">{% for o in offres_closes %}<li><b>{{ o.montant|montant }}&nbsp;€</b>, {{ o.lieu }}<br>{{ o.etat }}</li>{% endfor %}</ul></details>{% endif %}
+</section>{% endif %}

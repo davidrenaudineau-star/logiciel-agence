@@ -37,7 +37,7 @@
 
 {% if agent %}<section class="e-agent" aria-labelledby="t-agent"><h2 id="t-agent" class="invisible">Votre agent</h2>
 <div class="e-agent__carte"><span class="vignette vignette--lettres" aria-hidden="true">{{ agent.first_name|slice:":1" }}{{ agent.last_name|slice:":1" }}</span>
-<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Pour toute question, c’est à {{ agent_prenom }} qu’il faut le dire.</span></span></div>
+<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Une question ? {{ agent_prenom }} vous répond.</span></span></div>
 <div class="e-agent__gestes{% if not agent.telephone or not agent.email %} e-agent__gestes--seul{% endif %}">
 {% if agent.telephone %}<a class="bouton {% if a_repondre or a_fournir and apres_compromis and agent.email %}bouton--doux{% else %}bouton--plein{% endif %}" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
 {% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Courriel</a>{% endif %}

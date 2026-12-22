@@ -103,3 +103,7 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 .e-fiche dt{font:400 15px/21px var(--texte);color:var(--second)}
 .e-fiche dd{margin:0;font:600 16px/22px var(--texte)}
 .e-fiche + .note{margin:10px 0 0}
+.e-savoir{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:4px 14px}
+.e-savoir li{padding:10px 0;font:400 15px/22px var(--texte);color:var(--encre);text-wrap:pretty}
+.e-savoir li + li{border-top:1px solid var(--filet)}
+@media (max-width:359px){.e-fiche > div{grid-template-columns:1fr;gap:2px}}

@@ -25,31 +25,16 @@
 </div>{% endif %}
 </section>
 
-{% if offres or offres_closes %}<section aria-labelledby="t-offres"><h2 id="t-offres">{% if achat %}Votre offre acceptée{% else %}Votre offre{% endif %}</h2>
-{% if offres %}<ul class="e-liste e-liste--offres">{% for o in offres %}<li>
-<span class="e-etat e-etat--{% if o.ton == "reponse" %}attente{% else %}{{ o.ton }}{% endif %}{% if o.ton == "attente" %} e-etat--calme{% endif %}">{% if o.ton == "fait" %}<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}{{ o.etat }}</span>
-<span class="e-liste__texte"><b>{{ o.montant|montant }}&nbsp;€</b>
-<span>{{ o.lieu }}{% if o.financement %} · {{ o.financement|lower }}{% endif %}</span>
-<span>Reçue le {{ o.recue_le|jour_mois }}</span>
-{% if o.jusqu_au %}<span class="e-terme">{% if o.ton == "reponse" %}Votre réponse est attendue jusqu’au {{ o.jusqu_au|jour_mois }}{% else %}Valable jusqu’au {{ o.jusqu_au|jour_mois }}{% endif %}</span>{% endif %}</span>
-</li>{% endfor %}</ul>{% endif %}
-{% if a_repondre %}{% if agent.email %}<a class="bouton bouton--plein bouton--large e-geste" href="mailto:{{ agent.email }}?subject={{ sujet_offre|urlencode }}">Répondre à {{ agent_prenom }}</a>{% elif agent.telephone %}<a class="bouton bouton--plein bouton--large e-geste" href="tel:{{ agent.telephone }}">Appeler {{ agent_prenom }}</a>{% endif %}
-<p class="note">Vous pouvez accepter ce prix, le refuser ou proposer le vôtre. Votre réponse se donne par écrit : un courriel suffit. Pour en parler d’abord, {% if agent.telephone %}<a href="tel:{{ agent.telephone }}">appelez {{ agent_prenom }}</a>{% else %}appelez {{ agent_prenom }}{% endif %}.</p>
-{% elif offres and not achat %}<p class="note">Tant que le vendeur n’a pas répondu, vous pouvez retirer votre offre par écrit. S’il l’accepte, la vente se poursuit chez le notaire.</p>{% endif %}
-{% if offres_closes %}<details class="e-pli e-pli--seul"><summary><b>{{ offres_closes|length }} offre{{ offres_closes|length|pluralize }} passée{{ offres_closes|length|pluralize }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<ul class="e-pli__liste">{% for o in offres_closes %}<li><b>{{ o.montant|montant }}&nbsp;€</b>, {{ o.lieu }}<br>{{ o.etat }}</li>{% endfor %}</ul></details>{% endif %}
+{% if achat %}{% include "espace/_rendez_vous.html" %}{% endif %}
+{% if a_savoir %}<section aria-labelledby="t-savoir"><h2 id="t-savoir">{% if achat %}Ce qu’il vous reste à savoir{% else %}Ce qui vous engage{% endif %}</h2>
+<ul class="e-savoir">{% for ligne in a_savoir %}<li>{{ ligne }}</li>{% endfor %}</ul>
 </section>{% endif %}
-
-{% if rendez_vous %}<section aria-labelledby="t-rdv"><h2 id="t-rdv">{% if rendez_vous|length == 1 %}Votre prochain rendez-vous{% else %}Vos prochains rendez-vous{% endif %}</h2>
-<ul class="e-liste">{% for r in rendez_vous %}<li>
-<span class="e-date" aria-hidden="true"><b>{{ r.quand|date:"j" }}</b>{{ r.quand|date:"N"|lower }}</span>
-<span class="e-liste__texte"><b>{{ r.nom }}</b><span>{{ r.quand|jour_long|capfirst }}, {{ r.quand|heure }}</span>{% if r.lieu %}<span>{{ r.lieu }}</span>{% endif %}{% if r.detail %}<span>{{ r.detail }}</span>{% endif %}</span>
-</li>{% endfor %}</ul>
-</section>{% endif %}
+{% include "espace/_offre_acheteur.html" %}
+{% if not achat %}{% include "espace/_rendez_vous.html" %}{% endif %}
 
 {% if agent %}<section class="e-agent" aria-labelledby="t-agent"><h2 id="t-agent" class="invisible">Votre agent</h2>
 <div class="e-agent__carte"><span class="vignette vignette--lettres" aria-hidden="true">{{ agent.first_name|slice:":1" }}{{ agent.last_name|slice:":1" }}</span>
-<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Pour toute question, c’est à {{ agent_prenom }} qu’il faut le dire.</span></span></div>
+<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Une question ? {{ agent_prenom }} vous répond.</span></span></div>
 <div class="e-agent__gestes{% if not agent.telephone or not agent.email %} e-agent__gestes--seul{% endif %}">
 {% if agent.telephone %}<a class="bouton {% if a_repondre %}bouton--doux{% else %}bouton--plein{% endif %}" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
 {% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Courriel</a>{% endif %}
@@ -58,7 +43,7 @@
 
 {% if recherche %}<section aria-labelledby="t-recherche"><h2 id="t-recherche">Votre recherche</h2>
 <dl class="e-fiche">{% for nom, valeur in recherche %}<div><dt>{{ nom }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}</dl>
-<p class="note">C’est ce que nous avons noté. Si votre projet change, dites-le à {{ agent_prenom }}.</p>
+<p class="note">C’est ce que nous avons noté. Le vendeur d’une maison ne voit jamais votre budget. Si votre projet change, dites-le à {{ agent_prenom }}.</p>
 </section>{% endif %}
 
 {% if ecrits %}<section aria-labelledby="t-ecrits"><h2 id="t-ecrits">Ce que nous vous avons écrit</h2>

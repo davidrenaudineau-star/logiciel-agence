@@ -923,9 +923,11 @@ def ecrire(request, pk):
         elif action == "envoye":
             # La maison du message : celle dont il est propriétaire, s'il n'y en a qu'une dans les dossiers de l'agent.
             siennes = list(a_lui(Maison.objects.filter(proprietaires__personne=personne), request.user).distinct()[:2])
+            from . import espace_acheteur
+            achete = espace_acheteur.suivi(personne)  # il vend et il achète : on ne devine pas de quoi parle le message
             try:
                 courriers.noter_l_envoi(personne, request.user, texte, canal, modele,
-                                        maison=siennes[0] if len(siennes) == 1 else None)
+                                        maison=siennes[0] if len(siennes) == 1 and not achete else None)
             except ValidationError as refus:
                 erreur, pret = " ".join(refus.messages), True
             else:

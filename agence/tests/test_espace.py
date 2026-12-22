@@ -124,7 +124,7 @@ class Espace(_Socle):
         # Seuls ses messages : ni les notes, ni ce qui est écrit à l'acheteur.
         Echange.objects.create(personne=self.vendeur, maison=self.maison, canal="note", texte="Vendeur pressé, à ménager.")
         Echange.objects.create(personne=self.acheteur, maison=self.maison, canal="message", texte="Message pour l’acheteur seul.")
-        Echange.objects.create(personne=self.vendeur, maison=self.maison, canal="message", texte="Bonjour, voici le point.")
+        Echange.objects.create(personne=self.vendeur, maison=self.maison, canal="message", suite="Le point", texte="Bonjour, voici le point.")
         page = self._page()
         self.assertIn("voici le point", page)
         self.assertNotIn("à ménager", page)

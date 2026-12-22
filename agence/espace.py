@@ -34,7 +34,7 @@ def refus_d_ouvrir(personne):
     if personne.proprietes.exists() and courriers.represente_par(personne):
         return f"On n’écrit pas à cette personne en direct : l’espace se propose à {courriers.represente_par(personne)}."
     from . import espace_acheteur
-    if not personne.proprietes.exists() and not espace_acheteur.est_acheteur(personne):
+    if not personne.proprietes.exists() and not espace_acheteur.suivi(personne):
         return "Cette personne n’a ni maison ni projet d’achat au dossier : il n’y a encore rien à lui montrer."
     if not (personne.courriel or personne.telephone):
         return "Il faut un téléphone ou un courriel pour lui envoyer son lien."
@@ -464,7 +464,7 @@ def sans_salut(personne, texte):
 
 
 def _ecrits(personne, maison):
-    ecrits = list(Echange.objects.filter(personne=personne, canal="message", maison=maison)
+    ecrits = list(Echange.objects.filter(personne=personne, canal="message", maison=maison).exclude(suite="")
                   .order_by("-quand")[:MESSAGES_MONTRES])
     if maisons_de(personne).count() == 1:  # un message sans maison ne s'affiche que s'il n'y a pas de doute
         ecrits += list(Echange.objects.filter(personne=personne, canal="message", maison__isnull=True)
