@@ -1,7 +1,7 @@
 {% extends "espace/base.html" %}{% load static affichage %}
 {% block titre %}{{ maison.adresse }}{% endblock %}
 {% block contenu %}
-{% if apercu %}<p class="e-apercu"><a href="{% url 'espace_de' personne.pk %}">Retour</a><span>Aperçu : ce que {{ personne }} voit dans son espace.</span></p>{% endif %}
+{% if apercu %}<p class="e-apercu"><a href="{% url 'espace_de' personne.pk %}">Retour</a><span>Aperçu : ce que {{ personne }} {% if ferme %}verrait : son espace n’est pas ouvert{% else %}voit dans son espace{% endif %}.</span></p>{% endif %}
 <header class="e-tete">
 {% if maison.photo %}<img class="e-tete__photo" src="{% static maison.photo %}" alt="" width="480" height="360">{% endif %}
 <div class="e-tete__texte">
@@ -10,7 +10,7 @@
 <p class="e-tete__adresse">{{ maison.adresse }}, {{ maison.commune }}</p>
 </div>
 </header>
-{% if maisons %}<nav class="e-maisons" aria-label="Vos maisons">{% for m in maisons %}<a href="{% url 'espace_maison' m.pk %}" {% if m.pk == maison.pk %}aria-current="true"{% endif %}>{{ m.adresse }}</a>{% endfor %}</nav>{% endif %}
+{% if maisons %}<nav class="e-maisons" aria-label="Vos maisons">{% for m in maisons %}<a href="{% if apercu %}{% url 'espace_apercu_maison' personne.pk m.pk %}{% else %}{% url 'espace_maison' m.pk %}{% endif %}" {% if m.pk == maison.pk %}aria-current="true"{% endif %}>{{ m.adresse }}</a>{% endfor %}</nav>{% endif %}
 
 <section class="e-ou" aria-labelledby="t-ou"><h2 id="t-ou" class="invisible">Où en est votre vente</h2>
 <p class="e-ou__phrase">{{ phrase }}</p>
@@ -20,68 +20,56 @@
 <ol>{% for etape in montrees %}<li class="{% if etape.fait %}est-fait{% elif etape.en_cours %}est-en-cours{% endif %}">
 <span class="e-chemin__point" aria-hidden="true">{% if etape.fait %}<svg class="icone" viewBox="0 0 24 24"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}</span>
 <span class="e-chemin__nom">{{ etape.nom }}{% if etape.fait %}<span class="invisible"> : fait</span>{% endif %}</span>
-{% if etape.fait and etape.quand %}<span class="e-chemin__quand">{{ etape.quand|jour_mois }}</span>{% elif etape.prevu %}<span class="e-chemin__quand e-chemin__quand--suite">Prévue le {{ etape.prevu|jour_mois }}</span>{% elif etape.en_cours %}<span class="e-chemin__quand e-chemin__quand--suite">À venir</span>{% endif %}
+{% if etape.fait and etape.quand %}<span class="e-chemin__quand">{{ etape.quand|jour_mois }}</span>{% elif etape.prevu %}<span class="e-chemin__quand e-chemin__quand--suite">Prévue le {{ etape.prevu|jour_mois }}</span>{% elif etape.note %}<span class="e-chemin__quand e-chemin__quand--suite">{{ etape.note }}</span>{% elif etape.en_cours %}<span class="e-chemin__quand e-chemin__quand--suite">À venir</span>{% endif %}
 </li>{% endfor %}</ol>
 </div>
 </section>
 
-{% if rendez_vous %}<section aria-labelledby="t-rdv"><h2 id="t-rdv">Vos prochains rendez-vous</h2>
+{% if a_repondre %}{% include "espace/_offres.html" %}{% endif %}
+
+{% if rendez_vous %}<section aria-labelledby="t-rdv"><h2 id="t-rdv">{% if rendez_vous|length == 1 %}Votre prochain rendez-vous{% else %}Vos prochains rendez-vous{% endif %}</h2>
 <ul class="e-liste">{% for r in rendez_vous %}<li>
 <span class="e-date" aria-hidden="true"><b>{{ r.quand|date:"j" }}</b>{{ r.quand|date:"N"|lower }}</span>
-<span class="e-liste__texte"><b>{{ r.nom }}</b><span>{{ r.quand|jour_long|capfirst }}, {{ r.quand|heure }}{% if r.detail %} · {{ r.detail|lower }}{% endif %}</span>{% if r.lieu %}<span>{{ r.lieu }}</span>{% endif %}</span>
+<span class="e-liste__texte"><b>{{ r.nom }}</b><span>{{ r.quand|jour_long|capfirst }}, {{ r.quand|heure }}</span>{% if r.lieu %}<span>{{ r.lieu }}</span>{% endif %}{% if r.detail %}<span>{{ r.detail }}</span>{% endif %}</span>
 </li>{% endfor %}</ul>
 </section>{% endif %}
 
 {% if agent %}<section class="e-agent" aria-labelledby="t-agent"><h2 id="t-agent" class="invisible">Votre agent</h2>
 <div class="e-agent__carte"><span class="vignette vignette--lettres" aria-hidden="true">{{ agent.first_name|slice:":1" }}{{ agent.last_name|slice:":1" }}</span>
-<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Une question, un empêchement, une réponse à donner : c’est à {{ agent_prenom }} qu’il faut le dire.</span></span></div>
+<span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Pour toute question, c’est à {{ agent_prenom }} qu’il faut le dire.</span></span></div>
 <div class="e-agent__gestes{% if not agent.telephone or not agent.email %} e-agent__gestes--seul{% endif %}">
-{% if agent.telephone %}<a class="bouton bouton--plein" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
-{% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Écrire</a>{% endif %}
+{% if agent.telephone %}<a class="bouton {% if a_repondre %}bouton--doux{% else %}bouton--plein{% endif %}" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
+{% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Courriel</a>{% endif %}
 </div>
 </section>{% endif %}
 
 {% if a_fournir or recus %}<section aria-labelledby="t-pieces"><h2 id="t-pieces">Vos papiers</h2>
 {% if a_fournir %}<div class="e-papiers"><p class="e-papiers__titre">{{ a_fournir|length }} papier{{ a_fournir|length|pluralize }} à nous transmettre</p>
 <ul>{% for nom in a_fournir %}<li>{{ nom }}</li>{% endfor %}</ul></div>
-<p class="note">Le notaire en a besoin pour préparer la signature. Une photo de chaque page suffit, par message ou par courriel. Si l’un d’eux ne vous concerne pas, dites-le simplement à {{ agent_prenom }}.</p>{% endif %}
+<p class="note">Le notaire en a besoin pour préparer la signature. Une photo de chaque page suffit. Si l’un d’eux ne vous concerne pas, dites-le à {{ agent_prenom }}.</p>
+{% if agent.email %}<a class="bouton bouton--doux bouton--large e-geste" href="mailto:{{ agent.email }}?subject={{ sujet_papiers|urlencode }}">Envoyer mes papiers par courriel</a>{% endif %}{% endif %}
 {% if recus %}<details class="e-pli e-pli--seul"><summary><b>{{ recus|length }} papier{{ recus|length|pluralize }} bien reçu{{ recus|length|pluralize }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
 <ul class="e-pli__liste">{% for nom in recus %}<li>{{ nom }}</li>{% endfor %}</ul></details>{% endif %}
 </section>{% endif %}
 
-{% if offres or offres_closes %}<section aria-labelledby="t-offres"><h2 id="t-offres">{% if apres_compromis %}L’offre que vous avez acceptée{% else %}Les offres reçues{% endif %}</h2>
-{% if offres %}<ul class="e-liste e-liste--offres">{% for o in offres %}<li>
-<span class="e-etat e-etat--{{ o.ton }}">{% if o.ton == "fait" %}<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}{{ o.etat }}</span>
-<span class="e-liste__texte"><b>{{ o.montant|montant }}&nbsp;€</b>
-<span>{% if o.nom %}{{ o.nom }} · {% endif %}transmise le {{ o.transmise_le|jour_mois }}{% if o.financement %} · {{ o.financement }}{% endif %}</span>
-{% if o.jusqu_au %}<span>Valable jusqu’au {{ o.jusqu_au|jour_mois }}</span>{% endif %}
-{% if o.net %}<span class="e-net">Net vendeur : <b>{{ o.net|montant }}&nbsp;€</b><br>Le prix moins nos honoraires, avant le remboursement d’un prêt et l’impôt éventuel.</span>{% endif %}</span>
-</li>{% endfor %}</ul>{% endif %}
-{% if offres_closes %}<details class="e-pli e-pli--seul"><summary><b>{{ offres_closes|length }} offre{{ offres_closes|length|pluralize }} sans suite</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<ul class="e-pli__liste">{% for o in offres_closes %}<li>{{ o.montant|montant }}&nbsp;€, transmise le {{ o.transmise_le|jour_mois }} · {{ o.etat|lower }}</li>{% endfor %}</ul></details>{% endif %}
-{% if not apres_compromis %}<p class="note">Pour répondre à une offre, écrivez à {{ agent_prenom }} : votre réponse se donne par écrit.</p>{% endif %}
-</section>{% endif %}
+{% if not a_repondre %}{% include "espace/_offres.html" %}{% endif %}
 
-{% if points or ecrits %}<section aria-labelledby="t-ecrits"><h2 id="t-ecrits">Ce que nous vous avons écrit</h2>
+{% if ecrits %}<section aria-labelledby="t-ecrits"><h2 id="t-ecrits">Ce que nous vous avons écrit</h2>
 <div class="e-plis">
-{% for cr in points|slice:":1" %}<details class="e-pli"><summary><b>Le point de la semaine du {{ cr.semaine_du|jour_mois }}</b><span>{{ cr.texte|truncatechars:70 }}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<div class="e-pli__texte"><p>{{ cr.texte|linebreaksbr }}</p>{% if cr.ecrit_par_ia %}<p class="e-pli__note">Préparé avec l’aide d’un assistant, relu et validé par {{ agent_nom|default:"votre agent" }}.</p>{% endif %}</div></details>{% endfor %}
-{% for e in ecrits %}<details class="e-pli"><summary><b>{{ e.objet }}</b><span>{{ e.quand|jour_mois }}, {{ e.quand|heure }} · {{ e.apercu|truncatechars:60 }}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<div class="e-pli__texte"><p>{{ e.texte|linebreaksbr }}</p></div></details>{% endfor %}
+{% for e in ecrits %}{% include "espace/_ecrit.html" %}{% endfor %}
 </div>
-{% if ecrits_avant or points|length > 1 %}<details class="e-pli e-pli--seul e-pli--suite"><summary><b>Voir les messages précédents</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+{% if ecrits_avant %}<details class="e-pli e-pli--seul e-pli--suite"><summary><b>Voir les messages précédents</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
 <div class="e-plis e-plis--dedans">
-{% for e in ecrits_avant %}<details class="e-pli"><summary><b>{{ e.objet }}</b><span>{{ e.quand|jour_mois }}, {{ e.quand|heure }} · {{ e.apercu|truncatechars:60 }}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<div class="e-pli__texte"><p>{{ e.texte|linebreaksbr }}</p></div></details>{% endfor %}
-{% for cr in points|slice:"1:" %}<details class="e-pli"><summary><b>Le point de la semaine du {{ cr.semaine_du|jour_mois }}</b><span>{{ cr.texte|truncatechars:70 }}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<div class="e-pli__texte"><p>{{ cr.texte|linebreaksbr }}</p></div></details>{% endfor %}
+{% for e in ecrits_avant %}{% include "espace/_ecrit.html" %}{% endfor %}
 </div></details>{% endif %}
 </section>{% endif %}
 
 {% if visites_faites %}<section aria-labelledby="t-visites"><h2 id="t-visites">Les visites</h2>
 {% if apres_compromis %}<details class="e-pli e-pli--seul"><summary><b>{{ visites_faites }} visite{{ visites_faites|pluralize }} avant la vente</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
 <ul class="e-pli__liste">{% for r in retours %}<li><b>{{ r.quand|jour_long|capfirst }}</b><br>{{ r.texte|linebreaksbr }}</li>{% empty %}<li>Aucun retour écrit.</li>{% endfor %}</ul></details>
-{% else %}<p class="e-compte"><b>{{ visites_faites }}</b> visite{{ visites_faites|pluralize }} faite{{ visites_faites|pluralize }}{% if retours_attendus %} · le retour de {% if retours_attendus == 1 %}la dernière{% else %}{{ retours_attendus }} visites{% endif %} vous sera donné par {{ agent_prenom }}{% endif %}</p>
+{% else %}<p class="e-compte"><b>{{ visites_faites }}</b> visite{{ visites_faites|pluralize }} faite{{ visites_faites|pluralize }}</p>
+{% if retours_attendus %}<p class="note e-compte__suite">{% if retours_attendus == 1 %}Le retour d’une visite vous sera donné{% else %}Les retours de {{ retours_attendus }} visites vous seront donnés{% endif %} par {{ agent_prenom }}.</p>{% endif %}
+{% if sites %}<p class="note e-compte__suite">{{ sites }}</p>{% endif %}
 {% if retours %}<ul class="e-retours">{% for r in retours %}<li><p class="e-retours__quand">{{ r.quand|jour_long|capfirst }}</p><p>{{ r.texte|linebreaksbr }}</p></li>{% endfor %}</ul>{% endif %}{% endif %}
 </section>{% endif %}
 
@@ -89,6 +77,6 @@
 <p>{{ agent_prenom|capfirst }} vous annonce toujours les nouvelles de vive voix ou par écrit avant qu’elles n’apparaissent ici.</p>
 {% if mentions %}<p>{{ mentions|join:" · " }}</p>{% endif %}
 {% if not apercu %}<form method="post" action="{% url 'espace_quitter' %}">{% csrf_token %}<button type="submit" class="e-pied__quitter">Refermer mon espace sur cet appareil</button></form>
-<p>Vous y reviendrez avec le même lien.</p>{% endif %}
+<p>Utile sur un téléphone partagé. Vous y reviendrez avec le même lien.</p>{% endif %}
 </footer>
 {% endblock %}

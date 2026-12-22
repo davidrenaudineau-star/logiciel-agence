@@ -8,6 +8,7 @@ import hashlib
 import secrets
 from datetime import datetime, time, timedelta
 
+from django.db.models import Max
 from django.utils import timezone
 
 from . import courriers, offres, pieces, ventes
@@ -69,16 +70,24 @@ def _fermer_les_visites(compte):
 
 def termine(personne, maintenant=None):
     """Toutes ses maisons sont vendues depuis plus de trente jours : l'espace se referme de lui-même."""
-    jour = timezone.localdate(maintenant)
-    maisons = list(maisons_de(personne))
-    if not maisons:
-        return True
-    for maison in maisons:
-        acte = (Vente.objects.filter(mandat__maison=maison, etat=Vente.Etat.ACTE).order_by("-acte_le")
-                .values_list("acte_le", flat=True).first())
+    return not maisons_ouvertes(personne, maintenant)
+
+
+def maisons_ouvertes(personne, maintenant=None):
+    """Ses maisons encore lisibles : chacune se referme un mois après son acte, même si une autre est encore en vente."""
+    jour, ouvertes = timezone.localdate(maintenant), []
+    for maison in maisons_de(personne):
+        acte = (Vente.objects.filter(mandat__maison=maison, etat=Vente.Etat.ACTE, acte_le__isnull=False)
+                .aggregate(dernier=Max("acte_le"))["dernier"])
         if acte is None or acte + timedelta(days=APRES_L_ACTE_JOURS) >= jour:
-            return False
-    return True
+            ouvertes.append(maison)
+    return ouvertes
+
+
+def tenu_par_une_vente(personne, maintenant=None):
+    """Du compromis signé à un mois après l'acte, le lien ne tombe pas de lui-même : ce n'est pas le moment de le refaire."""
+    return any(vente.compromis_le and not ventes.echouee(vente)
+               for vente in Vente.objects.filter(mandat__maison__in=maisons_ouvertes(personne, maintenant)))
 
 
 def fermer(personne, auteur, maintenant=None):
@@ -106,7 +115,9 @@ def compte_du_lien(secret, maintenant=None):
 def ouvert(compte, maintenant=None):
     """L'accès tient-il encore ? Un lien fermé ou échu ferme aussi la visite en cours."""
     if not (compte.role == Utilisateur.Role.CLIENT and compte.is_active and compte.personne_id and compte.jeton_espace
-            and compte.espace_jusqu_au and compte.espace_jusqu_au >= timezone.localdate(maintenant)):
+            and compte.espace_jusqu_au):
+        return False
+    if compte.espace_jusqu_au < timezone.localdate(maintenant) and not tenu_par_une_vente(compte.personne, maintenant):
         return False
     # Ce qui interdit d'ouvrir un espace le referme aussi : mise sous protection, maison retirée, vente finie.
     return not refus_d_ouvrir(compte.personne) and not termine(compte.personne, maintenant)
@@ -209,15 +220,19 @@ def etapes(maison, vente):
                        _jour(_lu(vente, "retractation")) if delai else None))
     if signe and ventes.a_un_pret(vente):
         lignes.append(("Prêt de l’acheteur accordé", pret, _jour(_lu(vente, "pret")) if pret else None))
+    if signe and ventes.vend_son_bien(vente):
+        bien = bool(_lu(vente, "condition"))
+        lignes.append(("Bien de l’acheteur vendu", bien, _jour(_lu(vente, "condition")) if bien else None))
     lignes.append(("Vente signée chez le notaire", acte, vente.acte_le if acte else None))
     # Une étape n'est « faite » que si celles d'avant le sont, sauf le délai et le prêt, qui arrivent dans le désordre.
-    libres = ("Délai de rétractation de l’acheteur passé", "Prêt de l’acheteur accordé")
+    libres = ("Délai de rétractation de l’acheteur passé", "Prêt de l’acheteur accordé", "Bien de l’acheteur vendu")
     resultat, coupe = [], False
     for nom, fait, quand in lignes:
         fait = fait and (not coupe or nom in libres)
         if not fait and nom not in libres:
             coupe = True
-        resultat.append({"nom": nom, "fait": fait, "quand": quand if fait else None, "en_cours": False, "prevu": None})
+        resultat.append({"nom": nom, "fait": fait, "quand": quand if fait else None, "en_cours": False, "prevu": None,
+                         "note": ""})
     suivante = next((e for e in resultat if not e["fait"]), None)
     if suivante:
         suivante["en_cours"] = True
@@ -228,8 +243,8 @@ def etapes(maison, vente):
     return resultat, faites, mandat
 
 
-def phrase(maison, vente, chemin, agent_prenom, maintenant):
-    """En deux phrases : où l'on en est, et ce qu'on attend maintenant."""
+def phrase(maison, vente, chemin, agent_prenom, maintenant, attendent=(), manquent=0):
+    """En deux phrases : où l'on en est, et ce qu'on attend maintenant (de lui d'abord, s'il a une réponse à donner)."""
     from .templatetags.affichage import jour_long
     faites = {e["nom"] for e in chemin if e["fait"]}
     qui = agent_prenom or "Votre agent"
@@ -240,16 +255,30 @@ def phrase(maison, vente, chemin, agent_prenom, maintenant):
         su = _lu(vente, "signe").split("|")
         prevu, lieu = _acte_su(vente)
         if "Délai de rétractation de l’acheteur passé" not in faites:
-            return f"{debut} L’acheteur dispose de dix jours pour se rétracter : {qui} vous confirmera la fin de ce délai."
+            return (f"{debut} L’acheteur a dix jours pour se rétracter, à compter de la notification du compromis : "
+                    f"{qui} vous confirmera la fin de ce délai.")
         if ventes.a_un_pret(vente) and "Prêt de l’acheteur accordé" not in faites:
             limite = _jour(su[2]) if len(su) > 2 else None
             jusqu = f" L’acheteur a jusqu’au {jour_long(limite)} pour obtenir son prêt." if limite else ""
             return f"{debut}{jusqu} {qui} vous appellera dès la réponse de la banque."
+        if ventes.vend_son_bien(vente) and "Bien de l’acheteur vendu" not in faites:
+            return (f"{debut} La vente dépend encore de celle du bien de l’acheteur : {qui} vous préviendra dès "
+                    "qu’elle sera faite.")
         if prevu:
-            return f"Tout est prêt. La vente se signe {jour_long(prevu)} chez le notaire."
+            reste = (f" Il nous manque encore {manquent} papier{'s' if manquent > 1 else ''}." if manquent else "")
+            return f"La vente se signe {jour_long(prevu)} chez le notaire.{reste}"
         return f"{debut} Prochaine étape : la date de signature de la vente, que le notaire fixe avec {qui}."
     if "Offre acceptée" in faites:
-        return "Vous avez accepté une offre. Prochaine étape : la signature du compromis chez le notaire."
+        return "L’offre est acceptée. Prochaine étape : la signature du compromis chez le notaire."
+    if attendent:  # ce qui attend sa réponse passe avant tout le reste
+        if len(attendent) > 1:
+            return f"Vous avez reçu {len(attendent)} offres. Elles attendent votre réponse."
+        offre = attendent[0]
+        if offre["contre"]:
+            return (f"Vous avez proposé {offres._euros(offre['contre'])} à l’acheteur. "
+                    f"{qui} vous dira sa réponse dès qu’elle arrive.")
+        jusqu = f" jusqu’au {jour_long(offre['jusqu_au'])}" if offre["jusqu_au"] else ""
+        return f"Vous avez reçu une offre à {offres._euros(offre['montant'])}. Elle attend votre réponse{jusqu}."
     if "Annonce en ligne" in faites:
         return "Votre maison est en vente. Vos rendez-vous de visite et leurs retours s’inscrivent ici."
     if "Mandat signé" in faites:
@@ -259,14 +288,15 @@ def phrase(maison, vente, chemin, agent_prenom, maintenant):
     return "Votre demande est reçue. Nous préparons l’estimation de votre maison."
 
 
-def _rendez_vous(personne, maison, vente, maintenant):
+def _rendez_vous(personne, maison, vente, maintenant, agent_prenom=""):
     """Les moments à venir, tels que le vendeur les connaît : un changement non redit n'apparaît pas encore."""
     lignes = []
     for visite in maison.visites.filter(connu_vendeur__isnull=False):
         # Une visite annulée reste affichée tant que personne ne le lui a dit : c'est à l'agent de l'appeler.
         if visite.connu_vendeur >= maintenant and (visite.annulee_le is None or visite.annulation_dite_le is None):
             lignes.append({"quand": visite.connu_vendeur, "nom": "Visite de votre maison", "lieu": "",
-                           "detail": f"Environ {visite.duree} minutes"})
+                           "detail": f"Environ {visite.duree} minutes"
+                           + (f", avec {agent_prenom}" if agent_prenom else "")})
     for tache in (Tache.objects.filter(personne=personne, genre="rendez_vous", faite_le__isnull=True,
                                        annulee_le__isnull=True, confirme_le__isnull=False, vente__isnull=True)
                   .filter(maison__in=[maison]) | Tache.objects.filter(
@@ -274,17 +304,22 @@ def _rendez_vous(personne, maison, vente, maintenant):
                       confirme_le__isnull=False, vente__isnull=True, maison__isnull=True)):
         quand = tache.su_pour or tache.pour_le
         if quand >= maintenant:
-            lignes.append({"quand": quand, "nom": tache.titre, "detail": "",
-                           "lieu": (tache.su_lieu if tache.su_pour else tache.lieu) or "Chez vous"})
+            # Le titre est écrit pour l'agent (« Rendez-vous avec Bernard Castellan ») : ici, il se retourne.
+            nom = (f"Rendez-vous avec {agent_prenom or 'votre agent'}" if str(personne) in tache.titre else tache.titre)
+            lignes.append({"quand": quand, "nom": nom, "detail": "",
+                           "lieu": (tache.su_lieu if tache.su_pour else tache.lieu)
+                           or ("Chez vous" if tache.maison_id else "")})
     if vente is not None:  # « vente » est celle qu'il connaît : un arrêt non encore dit ne retire rien ici
         su = _lu(vente, "compromis").split("|")
         quand = _moment(su[0]) if su[0] else None
         if quand and quand >= maintenant and not _lu(vente, "signe"):
-            lignes.append({"quand": quand, "nom": "Signature du compromis", "detail": "",
+            lignes.append({"quand": quand, "nom": "Signature du compromis",
+                           "detail": "À apporter : votre pièce d’identité.",
                            "lieu": su[1] if len(su) > 1 else ""})
         quand, lieu = _acte_su(vente)
         if quand and quand >= maintenant and vente.etat != Vente.Etat.ACTE:
-            lignes.append({"quand": quand, "nom": "Signature de la vente", "detail": "", "lieu": lieu})
+            lignes.append({"quand": quand, "nom": "Signature de la vente", "lieu": lieu, "detail":
+                           "À apporter : votre pièce d’identité, un RIB, toutes les clés et le relevé des compteurs."})
     return sorted(lignes, key=lambda l: l["quand"])
 
 
@@ -304,6 +339,9 @@ FINANCEMENTS = {"comptant": "sans prêt", "pret": "avec un prêt", "pret_relais"
 def _etat_offre(offre, jour):
     """Où en est l'offre, pour le vendeur : ce qu'il a fait lui-même, ou ce qu'on lui a dit."""
     sait = bool(offre.vendeur_informe_le)
+    # La vente née de cette offre n'a pas abouti, et il le sait : l'offre n'est plus « acceptée ».
+    if any(ventes.echouee(v) and _lu(v, "echec") for v in Vente.objects.filter(offre=offre)):
+        return "Sans suite", "clos"
     if offre.etat == "acceptee" and (sait or not offre.contre_montant):
         return "Acceptée", "fait"
     if offre.etat == "refusee" and (sait or not offre.contre_montant):
@@ -329,6 +367,7 @@ def _offres(maison, maintenant):
             "nom": offre.au_nom_de if ton != "clos" else "",  # une offre close ne garde pas le nom de son auteur ici
             "financement": FINANCEMENTS.get(offre.financement, "") if ton != "clos" else "",
             "jusqu_au": offre.valable_jusqu_au if etat == "Elle attend votre réponse" and not offre.date_a_redire else None,
+            "contre": offre.contre_montant if etat.startswith("Vous avez proposé") else None,
             "transmise_le": offre.transmise_au_vendeur_le, "etat": etat, "ton": ton})
     ordre = {"fait": 0, "attente": 1, "clos": 2}
     return sorted(lignes, key=lambda l: ordre[l["ton"]])
@@ -364,8 +403,21 @@ def _ecrits(personne, maison):
             corps = corps[len(salut_):].strip()
         elif corps.startswith("Bonjour"):
             corps = corps.split("\n", 1)[-1].strip() if "\n" in corps else corps
-        e.objet, e.apercu = (e.suite or "Message"), " ".join(corps.split())
+        objet = e.suite or "Message"  # le titre est écrit pour l'agent : ni le canal ni « remis à » ne se lisent ici
+        for canal in courriers.CANAUX.values():
+            objet = objet.removesuffix(f", {canal}")
+        e.objet, e.apercu = objet.split(", remis à ")[0], " ".join(corps.split())
+        e.ia = objet.startswith("Compte rendu") and CompteRendu.objects.filter(
+            mandat__maison=maison, envoye_le=e.quand, ecrit_par_ia=True).exists()
     return ecrits
+
+
+def _sites(maison):
+    """Les vues et les demandes des sites d'annonces, telles que le dernier point envoyé les lui a données."""
+    from .comptes_rendus import _chiffres_des_sites, _jour as jour_ecrit
+    dernier = CompteRendu.objects.filter(mandat__maison=maison, envoye_le__isnull=False).order_by("-semaine_du").first()
+    dit = _chiffres_des_sites(dernier) if dernier else ""
+    return dit.replace("la même semaine", f"la semaine du {jour_ecrit(dernier.semaine_du).split(' ', 1)[1]}") if dit else ""
 
 
 def carnet(personne, maison, maintenant=None):
@@ -374,25 +426,35 @@ def carnet(personne, maison, maintenant=None):
     vente = _vente_connue(maison)
     chemin, faites, mandat = etapes(maison, vente)
     agent = maison.responsable or (mandat.responsable if mandat else None)
+    prenom = (agent.first_name or agent.get_full_name()) if agent else ""
     nombre, retours, attendus = _retours(maison, maintenant)
-    points = list(CompteRendu.objects.filter(mandat__maison=maison, envoye_le__isnull=False).order_by("-semaine_du")[:12])
     demandes, recus = _pieces(maison)
     ecrits = _ecrits(personne, maison)
     les_offres = _offres(maison, maintenant)
     apres_compromis = any(e["nom"] == "Compromis signé" and e["fait"] for e in chemin)
+    accord = any(e["nom"] == "Offre acceptée" and e["fait"] for e in chemin)
+    attendent = [] if accord else [o for o in les_offres if o["ton"] == "attente"]
+    for etape in chemin:
+        if etape["nom"] == "Offre acceptée" and etape["en_cours"] and attendent:
+            etape["note"] = "1 offre reçue" if len(attendent) == 1 else f"{len(attendent)} offres reçues"
+    a_repondre = [o for o in attendent if not o["contre"]]
     mentions = [Reglage.valeur_de(cle, "") for cle in ("agence_nom", "agence_siege", "agence_carte")]
     return {
         "maison": maison, "salut": salut(personne), "etapes": chemin,
         "passees": faites[:-1] if len(faites) > 3 else [], "montrees": [e for e in chemin if len(faites) <= 3
                                                                     or e not in faites[:-1]],
-        "phrase": phrase(maison, vente, chemin, agent.first_name if agent else "", maintenant),
-        "rendez_vous": _rendez_vous(personne, maison, vente, maintenant),
+        "phrase": phrase(maison, vente, chemin, prenom, maintenant, attendent, len(demandes)),
+        "rendez_vous": _rendez_vous(personne, maison, vente, maintenant, prenom),
         "a_fournir": demandes, "recus": recus,
-        "visites_faites": nombre, "retours": retours, "retours_attendus": attendus, "points": points,
+        "visites_faites": nombre, "retours": retours, "retours_attendus": attendus, "sites": _sites(maison),
         "offres": [o for o in les_offres if o["ton"] != "clos"], "offres_closes": [o for o in les_offres if o["ton"] == "clos"],
+        "a_repondre": bool(a_repondre), "accord": accord,
+        "sujet_offre": (f"Réponse à l’offre de {offres._euros(a_repondre[0]['montant'])}" if len(a_repondre) == 1
+                        else "Réponse aux offres reçues"),
+        "sujet_papiers": f"Papiers, {maison.adresse}",
         "ecrits": ecrits[:MESSAGES_OUVERTS], "ecrits_avant": ecrits[MESSAGES_OUVERTS:],
         "agent": agent, "agent_nom": (agent.get_full_name() or agent.username) if agent else "",
-        "agent_prenom": (agent.first_name or agent.get_full_name() or "votre agent") if agent else "votre agent",
+        "agent_prenom": prenom or "votre agent",
         "agence": Reglage.valeur_de("agence_nom", "") or "Votre agence", "mentions": [m for m in mentions if m],
         "mandat": mandat, "apres_compromis": apres_compromis,
     }

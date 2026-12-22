@@ -1,5 +1,6 @@
 """L'espace du client, et l'écran où l'agent lui en donne le lien."""
 
+import secrets
 from datetime import timedelta
 from functools import wraps
 
@@ -72,7 +73,7 @@ def reserve_au_client(vue):
 @reserve_au_client
 def accueil(request, pk=None):
     personne = request.user.personne
-    maisons = list(espace.maisons_de(personne))
+    maisons = espace.maisons_ouvertes(personne)
     if not maisons:
         return render(request, "espace/ferme.html", status=403)
     maison = next((m for m in maisons if m.pk == pk), None) if pk else maisons[0]
@@ -90,11 +91,20 @@ def quitter(request):
     return render(request, "espace/ferme.html", {"quitte": True})
 
 
+def _son_vendeur(request, pk):
+    """La personne, si l'agent peut ouvrir sa fiche et chacune de ses maisons : sinon, comme si elle n'existait pas."""
+    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
+    maisons = espace.maisons_de(personne)
+    if a_lui(maisons, request.user).count() != maisons.count():
+        raise Http404
+    return personne
+
+
 @reserve_a_l_agence
 @never_cache
 def espace_de(request, pk):
     """Pour l'agent : donner à un vendeur le lien de son espace, le refaire ou le fermer."""
-    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
+    personne = _son_vendeur(request, pk)
     refus = espace.refus_d_ouvrir(personne)
     contexte = {"personne": personne, "refus": refus, "onglet": "dossiers"}
     if request.method == "POST" and request.POST.get("action") == "fermer":
@@ -102,16 +112,19 @@ def espace_de(request, pk):
         messages.success(request, "L’espace est fermé : le lien ne répond plus.")
         return redirect("espace_de", personne.pk)
     if request.method == "POST" and request.POST.get("action") == "creer" and not refus:
-        # Le lien s'affiche une fois, après une redirection : recharger la page ne le refait pas.
-        request.session["lien_espace"] = [personne.pk, espace.ouvrir(personne, request.user)]
-        return redirect("espace_de", personne.pk)
-    garde = request.session.pop("lien_espace", None)
-    if garde and garde[0] == personne.pk and not refus:
-        lien = request.build_absolute_uri(reverse("espace_entrer", args=[garde[1]]))
+        # Le lien s'affiche dans cette seule réponse : il n'est gardé nulle part, pas même le temps d'une redirection.
+        # Le bon ne sert qu'une fois : recharger la page ne refait pas un lien par mégarde.
+        bon = request.session.pop("espace_bon", None)
+        if not bon or request.POST.get("bon") != bon:
+            return redirect("espace_de", personne.pk)
+        lien = request.build_absolute_uri(reverse("espace_entrer", args=[espace.ouvrir(personne, request.user)]))
         contexte.update({"lien": lien, "texte": espace.invitation(personne, lien, request.user),
                          "tel": personne.telephone_normalise or personne.telephone, "mel": personne.courriel})
+    else:
+        request.session["espace_bon"] = contexte["bon"] = secrets.token_hex(8)
     compte = getattr(personne, "compte", None)
     contexte["compte"] = compte if compte is not None and espace.ouvert(compte) else None
+    contexte["tenu"] = bool(contexte["compte"]) and espace.tenu_par_une_vente(personne)
     return _sans_trace(render(request, "agence/espace_personne.html", contexte))
 
 
@@ -119,11 +132,13 @@ def espace_de(request, pk):
 @never_cache
 def apercu(request, pk, maison=None):
     """« Voir ce qu'il voit » : la page du vendeur, telle qu'elle s'affiche chez lui, sans rien y changer."""
-    personne = get_object_or_404(a_lui(Personne.objects.all(), request.user), pk=pk)
-    maisons = list(espace.maisons_de(personne))
+    personne = _son_vendeur(request, pk)
+    maisons = espace.maisons_ouvertes(personne)
     choisie = next((m for m in maisons if m.pk == maison), None) if maison else (maisons[0] if maisons else None)
     if choisie is None:
         raise Http404
+    compte = getattr(personne, "compte", None)
     contexte = espace.carnet(personne, choisie)
-    contexte.update({"personne": personne, "maisons": [], "apercu": True})
+    contexte.update({"personne": personne, "maisons": maisons if len(maisons) > 1 else [], "apercu": True,
+                     "ferme": compte is None or not espace.ouvert(compte)})
     return render(request, "espace/vendeur.html", contexte)

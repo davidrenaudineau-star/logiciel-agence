@@ -92,7 +92,7 @@ class Espace(_Socle):
     def test_il_ne_lit_que_ce_qu_on_lui_a_dit(self):
         self._entrer()
         page = self._page()
-        self.assertIn("Vous avez accepté une offre", page)  # il a répondu lui-même
+        self.assertIn("L’offre est acceptée", page)  # il a répondu lui-même
         self.assertNotIn(self.acheteur.telephone or "06 00", page)
         self.assertNotIn("400", page.replace("\u00a0", ""))  # l'apport de l'acheteur n'est jamais dit
         self.assertNotIn("Signature du compromis", page)
@@ -187,7 +187,7 @@ class Espace(_Socle):
         from agence.models import Vente
         self._entrer()
         Vente.objects.filter(pk=self.vente.pk).update(etat=Vente.Etat.PRET_REFUSE)
-        self.assertIn("Vous avez accepté une offre", self._page())  # pas encore dit : rien ne change
+        self.assertIn("L’offre est acceptée", self._page())  # pas encore dit : rien ne change
         vente = Vente.objects.get(pk=self.vente.pk)
         vente.dits = dict(vente.dits or {}, **{"vendeur:echec": ventes.valeur(vente, "echec")})
         vente.save()
@@ -197,8 +197,13 @@ class Espace(_Socle):
         self.client.force_login(self.titulaire)
         ecran = reverse("espace_de", args=[self.vendeur.pk])
         self.assertContains(self.client.get(ecran), "Son espace est ouvert")
-        page = self.client.post(ecran, {"action": "creer"}, follow=True)
+        bon = self.client.session["espace_bon"]
+        page = self.client.post(ecran, {"action": "creer", "bon": bon})
         self.assertContains(page, "/espace/entrer/")
+        self.assertNotIn("/espace/entrer/", str(dict(self.client.session)))  # pas même dans la session de l'agent
+        liens = Echange.objects.filter(texte__startswith="Lien d’accès").count()
+        self.client.post(ecran, {"action": "creer", "bon": bon})  # la page rechargée ne refait pas un lien
+        self.assertEqual(Echange.objects.filter(texte__startswith="Lien d’accès").count(), liens)
         self.assertNotContains(self.client.get(ecran), "/espace/entrer/")  # le lien ne s'affiche qu'une fois
         self.assertContains(self.client.get(reverse("espace_apercu", args=[self.vendeur.pk])), "Aperçu")
         self.assertIn("no-store", page["Cache-Control"])

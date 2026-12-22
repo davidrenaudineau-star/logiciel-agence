@@ -1,0 +1,14 @@
+{% load affichage %}{% if offres or offres_closes %}<section aria-labelledby="t-offres"><h2 id="t-offres">{% if apres_compromis or accord %}L’offre acceptée{% elif offres|length == 1 and not offres_closes %}L’offre reçue{% else %}Les offres reçues{% endif %}</h2>
+{% if offres %}<ul class="e-liste e-liste--offres">{% for o in offres %}<li>
+<span class="e-etat e-etat--{{ o.ton }}">{% if o.ton == "fait" %}<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}{{ o.etat }}</span>
+<span class="e-liste__texte"><b>{{ o.montant|montant }}&nbsp;€</b>
+{% if o.nom %}<span>{{ o.nom }}{% if o.financement %}, {{ o.financement }}{% endif %}</span>{% endif %}
+<span>Transmise le {{ o.transmise_le|jour_mois }}</span>
+{% if o.jusqu_au %}<span class="e-terme">Valable jusqu’au {{ o.jusqu_au|jour_mois }}</span>{% endif %}
+{% if o.net %}<span class="e-net">Net vendeur : <b>{{ o.net|montant }}&nbsp;€</b><br>Le prix moins nos honoraires, avant le remboursement d’un prêt en cours, ses frais et l’impôt éventuel.</span>{% endif %}</span>
+</li>{% endfor %}</ul>{% endif %}
+{% if offres_closes %}<details class="e-pli e-pli--seul"><summary><b>{{ offres_closes|length }} offre{{ offres_closes|length|pluralize }} sans suite</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<ul class="e-pli__liste">{% for o in offres_closes %}<li>{{ o.montant|montant }}&nbsp;€, transmise le {{ o.transmise_le|jour_mois }} · {{ o.etat|lower }}</li>{% endfor %}</ul></details>{% endif %}
+{% if a_repondre %}{% if agent.email %}<a class="bouton bouton--plein bouton--large e-geste" href="mailto:{{ agent.email }}?subject={{ sujet_offre|urlencode }}">Répondre à {{ agent_prenom }}</a>{% elif agent.telephone %}<a class="bouton bouton--plein bouton--large e-geste" href="tel:{{ agent.telephone }}">Appeler {{ agent_prenom }}</a>{% endif %}
+<p class="note">Votre réponse se donne par écrit : un courriel suffit. Pour en parler d’abord, appelez {{ agent_prenom }}.</p>{% endif %}
+</section>{% endif %}

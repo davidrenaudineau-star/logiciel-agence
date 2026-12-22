@@ -3,7 +3,7 @@
 {% block classe %}e-seuil{% endblock %}
 {% block contenu %}
 <div class="e-seuil__carte">
-{% if maison and maison.photo %}<img class="e-seuil__photo" src="{% static maison.photo %}" alt="" width="88" height="88">{% endif %}
+{% if maison and maison.photo %}<img class="e-seuil__photo" src="{% static maison.photo %}" alt="" width="112" height="112">{% endif %}
 <p class="etiquette">{{ agence }}</p>
 <h1>{{ salut }}</h1>
 {% if maison %}<p class="e-seuil__adresse">{{ maison.adresse }}, {{ maison.commune }}</p>{% endif %}

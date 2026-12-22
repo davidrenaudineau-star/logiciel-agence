@@ -1,0 +1,2 @@
+{% load affichage %}<details class="e-pli"><summary><b>{{ e.objet }}</b><span>{{ e.quand|jour_mois }} · {{ e.apercu|truncatechars:60 }}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<div class="e-pli__texte"><p>{{ e.texte|linebreaksbr }}</p>{% if e.ia %}<p class="e-pli__note">Préparé avec l’aide d’un assistant, relu et validé par {{ agent_nom|default:"votre agent" }}.</p>{% endif %}</div></details>

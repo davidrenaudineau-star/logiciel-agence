@@ -16,6 +16,7 @@ urlpatterns = [
     path("espace/quitter/", vues_espace.quitter, name="espace_quitter"),
     path("agence/personnes/<int:pk>/espace/", vues_espace.espace_de, name="espace_de"),
     path("agence/personnes/<int:pk>/espace/apercu/", vues_espace.apercu, name="espace_apercu"),
+    path("agence/personnes/<int:pk>/espace/apercu/<int:maison>/", vues_espace.apercu, name="espace_apercu_maison"),
     path("agence/", views.aujourd_hui, name="aujourd_hui"),
     path("agence/taches/<int:pk>/faite/", views.tache_faite, name="tache_faite"),
     path("agence/taches/<int:pk>/rouverte/", views.tache_rouverte, name="tache_rouverte"),
