@@ -84,29 +84,41 @@ def _dernier_changement():
     return Journal.objects.filter(action=BLOC_CHANGE).order_by("-quand").first()
 
 
-def a_recolle(agent):
-    """Vrai si cet agent a dit avoir recollé le bloc depuis son dernier changement."""
+JAMAIS = timezone.datetime(2000, 1, 1, tzinfo=timezone.get_fixed_timezone(0))
+
+
+def _reference():
+    """Le moment depuis lequel chacun doit avoir collé le bloc : son dernier changement ; ou, si les mentions étaient
+    déjà complètes avant que le logiciel ne suive ce bloc, depuis toujours (personne ne l'a encore collé)."""
     dernier = _dernier_changement()
-    return bool(dernier) and Journal.objects.filter(action=BLOC_RECOLLE, auteur=agent, quand__gte=dernier.quand).exists()
+    if dernier:
+        return dernier.quand
+    return None if manquantes() else JAMAIS
+
+
+def a_recolle(agent):
+    """Vrai si cet agent a dit avoir collé le bloc depuis son dernier changement."""
+    depuis = _reference()
+    return bool(depuis) and Journal.objects.filter(action=BLOC_RECOLLE, auteur=agent, quand__gte=depuis).exists()
 
 
 def bloc_a_recoller(agent):
     """La date du dernier changement tant que cet agent n'a pas dit l'avoir recollé : le rappel suit la personne,
     pas le calendrier. Rien tant qu'une mention manque : il n'y a alors rien à copier."""
-    dernier = _dernier_changement()
-    if not dernier or manquantes() or a_recolle(agent):
+    depuis = _reference()
+    if not depuis or manquantes() or a_recolle(agent):
         return None
-    return timezone.localdate(dernier.quand)
+    return timezone.localdate(depuis)  # l'an 2000 : le bloc n'a jamais été collé, il n'a pas « changé »
 
 
 def noter_le_recollage(agent):
-    if _dernier_changement() and not a_recolle(agent):
+    if _reference() and not a_recolle(agent):
         Journal.objects.create(auteur=agent, par_ia=False, action=BLOC_RECOLLE, objet="Agence")
 
 
 def reste_dans_l_equipe(agents):
     """Pour l'écran du jour du titulaire : les noms de ceux qui n'ont pas recollé, tant qu'il y en a."""
-    if not _dernier_changement() or manquantes():
+    if not _reference() or manquantes():
         return []
     return a_jour(agents)["restent"]
 
@@ -117,11 +129,11 @@ def a_jour(agents):
     restent = [agent.get_full_name() or agent.username for agent in agents if not a_recolle(agent)]
     faits = len(agents) - len(restent)
     if not restent:
-        phrase = "Toute l’équipe a recollé le bloc depuis ce changement."
+        phrase = "Toute l’équipe a ce bloc dans sa messagerie."
     elif not faits:
-        phrase = "Personne n’a encore recollé le bloc depuis ce changement."
+        phrase = "Personne n’a encore dit l’avoir collé."
     else:
-        phrase = f"{faits} sur {len(agents)} dans l’équipe {'a' if faits == 1 else 'ont'} recollé le bloc."
+        phrase = f"{faits} sur {len(agents)} dans l’équipe {'a' if faits == 1 else 'ont'} dit l’avoir collé."
     return {"phrase": phrase, "restent": restent}
 
 

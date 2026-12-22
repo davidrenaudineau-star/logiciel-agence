@@ -1312,7 +1312,7 @@ def reglage_agence(request):
         "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "titulaire": titulaire, "reglees_le": mentions.reglees_le(),
         "a_recoller": mentions.bloc_a_recoller(request.user),
         "equipe": mentions.a_jour(get_user_model().objects.filter(is_active=True).exclude(role="client"))
-        if titulaire and mentions.reglees_le() else None,
+        if titulaire and not mentions.manquantes() else None,
         "pied": "\n".join(mentions.pied_de_courriel(request.user)) if mentions.lignes() else "",
         "pied_lignes": [re.sub(r"(?<=\d) (?=\d{3} ?€|€)", "\u00a0", ligne)
                         for ligne in mentions.pied_de_courriel(request.user)],

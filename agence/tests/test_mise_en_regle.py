@@ -174,6 +174,19 @@ class MentionsEtAvis(_Socle):
         self.assertNotContains(page, "Copier ce bloc")
         self.assertContains(page, "n’a pas fini de remplir")
 
+    def test_des_mentions_deja_completes_invitent_chacun_a_coller_le_bloc_une_premiere_fois(self):
+        from agence.models import Reglage
+        for cle, _, _ in mentions.CHAMPS:  # remplies avant que le logiciel ne suive ce bloc : rien au journal
+            Reglage.objects.update_or_create(cle=f"agence_{cle}", defaults={"valeur": "https://a.exemple/b" if cle == "bareme" else "123456789" if cle == "siren" else "Essai"})
+        self.assertEqual(mentions.manquantes(), [])
+        self.assertEqual(mentions.bloc_a_recoller(self.nego).year, 2000)
+        self.client.force_login(self.nego)
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "Un bloc à coller dans votre messagerie")
+        self.assertContains(self.client.get(reverse("reglage_agence")), "Je l’ai collé")
+        self.client.post(reverse("reglage_agence"), {"action": "recolle"})
+        self.assertIsNone(mentions.bloc_a_recoller(self.nego))
+        self.assertIsNotNone(mentions.bloc_a_recoller(self.titulaire))
+
     def test_le_vendeur_est_informe_de_la_vente_avec_preuve(self):
         from datetime import timedelta
         from django.core.exceptions import ValidationError
