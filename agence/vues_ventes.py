@@ -51,7 +51,8 @@ def vente(request, pk):
                     raise ValidationError("La date d’envoi n’est pas lisible : écrivez-la comme 21/12/2026.")
                 ventes.noter_l_avis(fiche, request.user, request.POST.get("avis", ""),
                                     le=_jour(request.POST.get("avis_le", "").strip()) or None,
-                                    reference=request.POST.get("avis_reference", ""), corriger=action == "avis_corriger")
+                                    reference=request.POST.get("avis_reference", ""), corriger=action == "avis_corriger",
+                                    temps=request.POST.get("avis_temps", "compromis"))
             elif action == "dire":
                 ventes.noter(fiche, request.user, "dire", vu=request.POST.get("empreinte", ""))
             elif action in ("controle", "refuser"):
@@ -133,18 +134,9 @@ def vente(request, pk):
         "deux_noms": offres.a_plusieurs(fiche.offre), "plusieurs": offres.signataires(maison) > 1,
         "risques": mandats.RISQUES.items(), "pieces_identite": mandats.PIECES.items(),
         "questions": ventes.QUESTIONS.items(), "controle": controle, "copie_manque": identites.manque(controle),
-        "avis_avant": ventes.avis_au_vendeur(fiche), "avis_choix": ventes.AVIS.items(),
-        "avis_lettre": ventes.lettre_d_avis(fiche) if fiche.compromis_le else "",
-        "avis_fait": (ventes.AVIS.get(fiche.vendeur_avise_comment, "")
-                      if fiche.vendeur_avise_le and not ventes.echouee(fiche) else ""),
-        "avis_ouvert": bool(ventes.avis_au_vendeur(fiche) and (
-            "avis" in request.GET or request.POST.get("action") == "avis"
-            or (ventes.avis_au_vendeur(fiche) - timezone.localdate()).days <= 3)),
-        "avis_saisi": {cle: request.POST.get(cle, "").strip() for cle in ("avis", "avis_le", "avis_reference")}
-        if request.POST.get("action") in ("avis", "avis_corriger") else {},
+        "avis_blocs": _avis(request, fiche, erreur), "avis_choix": ventes.AVIS.items(),
         "avis_erreur": erreur if request.POST.get("action") in ("avis", "avis_corriger") else "",
         "aujourd_hui_iso": timezone.localdate().isoformat(),
-        "avis_en_retard": bool(ventes.avis_au_vendeur(fiche) and ventes.avis_au_vendeur(fiche) < timezone.localdate()),
         "aujourd_hui": timezone.localdate().isoformat(),
         "maintenant": timezone.localtime(maintenant).strftime("%Y-%m-%dT%H:%M"),
         "fin": fiche.fin_retractation_acheteur, "terminee": bool(fiche.close_le),
@@ -152,3 +144,19 @@ def vente(request, pk):
         "acte_deplacable": fiche.etat == "compromis" and bool(fiche.acte_heure) and geste != "date_acte",
         "compromis_a": timezone.localtime(fiche.compromis_prevu_le).strftime("%Y-%m-%dT%H:%M") if fiche.compromis_prevu_le else "",
     })
+
+
+def _avis(request, fiche, erreur):
+    """Les blocs « informer le vendeur » : lequel est ouvert, ce qui vient d'être saisi, l'erreur à sa place."""
+    saisi_pour = request.POST.get("avis_temps", "compromis") if request.POST.get("action") in ("avis", "avis_corriger") else ""
+    blocs = ventes.avis_blocs(fiche)
+    for bloc in blocs:
+        ici = saisi_pour == bloc["temps"]
+        bloc["saisi"] = ({cle: request.POST.get(cle, "").strip() for cle in ("avis", "avis_le", "avis_reference")}
+                         if ici else {})
+        bloc["erreur"] = erreur if ici else ""
+        reste = (bloc["avant"] - timezone.localdate()).days if bloc["avant"] else None
+        bloc["en_retard"] = reste is not None and reste < 0
+        bloc["ouvert"] = bool(bloc["erreur"]) or (reste is not None and (
+            ici or request.GET.get("avis") in (bloc["temps"], "1") or reste <= 3))
+    return blocs

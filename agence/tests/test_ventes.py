@@ -205,8 +205,29 @@ class Ventes(_Socle):
         self.assertEqual(Recherche.objects.get(personne=self.acheteur).etat, "a_achete")
         vente = self._dire(vente, le_jour)
         self.assertTrue(vente.close_le)
-        self.assertEqual([t.titre for t in Tache.objects.filter(vente=vente, faite_le__isnull=True)],
-                         ["Envoyer la facture d’honoraires au notaire", "Vérifier que les honoraires sont encaissés"])
+        self.assertCountEqual([t.titre for t in Tache.objects.filter(vente=vente, faite_le__isnull=True)],
+                              ["Envoyer la facture d’honoraires au notaire", "Vérifier que les honoraires sont encaissés",
+                               ventes.AVIS_TACHE_ACTE])
+        # L'acte signé se redit au vendeur par un écrit avec preuve, même dossier clos ; la tâche se ferme par la preuve.
+        self.assertEqual(ventes.avis_au_vendeur(vente, "acte"), vente.acte_le + timedelta(days=8))
+        self.assertIsNone(ventes.avis_au_vendeur(vente))
+        self.assertIn("acte de vente", ventes.lettre_d_avis(vente, "acte"))
+        tache = Tache.objects.get(vente=vente, titre=ventes.AVIS_TACHE_ACTE)
+        self.client.force_login(self.titulaire)
+        self.assertRedirects(self.client.post(reverse("tache_faite", args=[tache.pk])),
+                             reverse("vente", args=[vente.pk]) + "?avis=acte#avis-acte", fetch_redirect_response=False)
+        page = self.client.get(reverse("vente", args=[vente.pk]) + "?avis=acte")
+        self.assertContains(page, "Informer le vendeur que l’acte est signé")
+        with self.assertRaises(ValidationError):
+            ventes.noter_l_avis(vente, self.titulaire, "recommande", temps="acte")
+        ventes.noter_l_avis(vente, self.titulaire, "recommande", reference="1A 234 567 8901 2", temps="acte",
+                            maintenant=le_jour + timedelta(days=1))
+        vente.refresh_from_db()
+        tache.refresh_from_db()
+        self.assertEqual(vente.vendeur_avise_acte_reference, "1A 234 567 8901 2")
+        self.assertIsNone(vente.vendeur_avise_le)
+        self.assertIsNotNone(tache.faite_le)
+        self.assertContains(self.client.get(reverse("vente", args=[vente.pk])), "Vendeur informé de l’acte le")
         page = self.client.get(self.adresse)
         self.assertContains(page, "Vendue")
         self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "Vendue le")
@@ -387,7 +408,7 @@ class Ventes(_Socle):
         vente = self._signe()
         tache = Tache.objects.get(vente=vente, titre=ventes.AVIS_TACHE, faite_le__isnull=True)
         reponse = self.client.post(reverse("tache_faite", args=[tache.pk]))
-        self.assertRedirects(reponse, reverse("vente", args=[vente.pk]) + "?avis=1#avis", fetch_redirect_response=False)
+        self.assertRedirects(reponse, reverse("vente", args=[vente.pk]) + "?avis=compromis#avis", fetch_redirect_response=False)
         tache.refresh_from_db()
         self.assertIsNone(tache.faite_le)
         ventes.noter_l_avis(Vente.objects.get(pk=vente.pk), self.titulaire, "remis")

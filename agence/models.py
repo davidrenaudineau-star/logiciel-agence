@@ -736,6 +736,10 @@ class Vente(AvecResponsable):
     vendeur_avise_le = models.DateField(null=True, blank=True)
     vendeur_avise_comment = models.CharField(max_length=60, blank=True)
     vendeur_avise_reference = models.CharField(max_length=60, blank=True)  # numéro du recommandé : c'est lui la preuve
+    # La même information, redite dans les huit jours de l'acte : le texte ne dit pas lequel des deux est « l'opération ».
+    vendeur_avise_acte_le = models.DateField(null=True, blank=True)
+    vendeur_avise_acte_comment = models.CharField(max_length=60, blank=True)
+    vendeur_avise_acte_reference = models.CharField(max_length=60, blank=True)
     # Ce que chacun a lu en dernier : « vendeur:compromis » → le moment dit, tel que le message l'a écrit.
     dits = models.JSONField(default=dict, blank=True)
     close_le = models.DateTimeField(null=True, blank=True)  # tout est dit aux deux : plus rien à faire ici

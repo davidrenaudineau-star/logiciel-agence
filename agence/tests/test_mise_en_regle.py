@@ -1,5 +1,6 @@
 """Mise en règle : ce que la loi demande et que le logiciel ne faisait pas encore."""
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase
 from django.urls import reverse
 
 from agence import mentions, offres, ventes
@@ -109,6 +110,12 @@ class ControleDesLOffre(_Socle):
         self.maison.responsable = self.nego
         self.maison.save()
         self.assertContains(self.client.post(adresse, self._saisie(decision="Pièce revue")), "seul le titulaire")
+
+
+class PiecesAcceptees(SimpleTestCase):
+    def test_le_permis_de_conduire_ne_prouve_pas_l_identite(self):
+        from agence import mandats
+        self.assertEqual(list(mandats.PIECES), ["cni", "passeport", "sejour"])
 
 
 class MentionsEtAvis(_Socle):

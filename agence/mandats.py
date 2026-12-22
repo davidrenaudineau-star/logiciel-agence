@@ -20,8 +20,8 @@ from .models import Controle, Estimation, Journal, Mandat, Personne, Proprietair
 from .verrous import Verrou
 
 RISQUES = {"faible": "Faible", "moyen": "Moyen", "eleve": "Élevé"}
-PIECES = {"cni": "Carte d’identité", "passeport": "Passeport", "sejour": "Titre de séjour",
-          "permis": "Permis de conduire"}
+# Le permis de conduire n'est pas retenu : seuls ces trois titres prouvent l'identité pour le contrôle.
+PIECES = {"cni": "Carte d’identité", "passeport": "Passeport", "sejour": "Titre de séjour"}
 # Ce qui doit faire monter le niveau de risque. La liste guide l'agent ; la décision reste la sienne.
 QUESTIONS = {
     "expose": "Exerce ou a exercé une haute fonction publique ou politique, ou en est un proche",

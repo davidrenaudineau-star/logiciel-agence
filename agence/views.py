@@ -127,10 +127,11 @@ def _retour(request, **parametres):
 def tache_faite(request, pk):
     tache = get_object_or_404(_taches_de(request.user), pk=pk)
     from . import ventes
-    if tache.titre == ventes.AVIS_TACHE and tache.vente_id and not tache.vente.vendeur_avise_le and not tache.faite_le:
+    temps = {ventes.AVIS_TACHE: "compromis", ventes.AVIS_TACHE_ACTE: "acte"}.get(tache.titre)
+    if temps and tache.vente_id and not tache.faite_le and not ventes.avis_note(tache.vente, temps):
         # Cette tâche se ferme par sa preuve : le mode d'envoi, la date et le numéro du recommandé.
         messages.info(request, "Notez d’abord comment le vendeur a été informé, en bas de cet écran.")
-        return redirect(reverse("vente", args=[tache.vente_id]) + "?avis=1#avis")
+        return redirect(reverse("vente", args=[tache.vente_id]) + f"?avis={temps}#avis" + ("-acte" if temps == "acte" else ""))
     tache = cocher_tache(tache, request.user)
     return _retour(request, faite=tache.pk)
 
