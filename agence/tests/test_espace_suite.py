@@ -150,7 +150,7 @@ class Suite(Espace):
         self.assertNotIn("Durand", page)
         self.assertNotIn("lui faire accepter", page)
 
-    def test_5_prolongation_non_redite_rouvre_l_offre(self):
+    def test_q5_prolongation_non_redite_rouvre_l_offre(self):
         offre = self._sans_vente()
         Offre.objects.filter(pk=offre.pk).update(valable_jusqu_au=timezone.localdate() - timedelta(days=1),
                                                  accuse_le=timezone.now())
@@ -202,3 +202,118 @@ class Suite(Espace):
         self._entrer()
         page = _propre(self._page())
         self.assertNotIn("Elles attendent votre réponse", page)
+
+    # Quatrième passage du contradicteur : l'état des offres, tel que le vendeur le connaît
+
+    def _vue(self):
+        self.client.logout()
+        self._entrer()
+        return _propre(self._page())
+
+    def test_q1_prolongee_non_redite_puis_retiree(self):
+        """Arrivée à son terme, prolongée (non redit), puis retirée (non dit) : elle ne doit pas se rouvrir."""
+        offre = self._sans_vente()
+        Offre.objects.filter(pk=offre.pk).update(valable_jusqu_au=timezone.localdate() - timedelta(days=1),
+                                                 accuse_le=timezone.now())
+        self.assertIn("arrivée à son terme", self._vue())
+        offre = offres.noter(Offre.objects.get(pk=offre.pk), self.titulaire, "prolonger",
+                             jusqu_au=timezone.localdate() + timedelta(days=5), comment="par courriel", tous=True)
+        self.assertNotIn("Vous avez reçu une offre", self._vue())
+        offres.noter(offre, self.titulaire, "retirer", comment="par courriel", tous=True)
+        page = self._vue()
+        self.assertNotIn("Vous avez reçu une offre", page)
+        self.assertNotIn("Valable jusqu’au", page)
+        self.assertNotIn("Répondre à", page)
+
+    def test_1b_prolongee_en_cours_puis_retiree_devoile_la_date(self):
+        from agence.templatetags.affichage import jour_mois
+        offre = self._sans_vente()
+        Offre.objects.filter(pk=offre.pk).update(accuse_le=timezone.now())
+        nouvelle = self.dans + timedelta(days=4)
+        offre = offres.noter(Offre.objects.get(pk=offre.pk), self.titulaire, "prolonger", jusqu_au=nouvelle,
+                             comment="par courriel", tous=True)
+        self.assertNotIn(_propre(f"Valable jusqu’au {jour_mois(nouvelle)}"), self._vue())
+        offres.noter(offre, self.titulaire, "retirer", comment="par courriel", tous=True)
+        self.assertNotIn(_propre(f"Valable jusqu’au {jour_mois(nouvelle)}"), self._vue())  # jamais redite
+
+    def test_q2_autre_dit_avant_que_le_vendeur_sache_l_accord(self):
+        """L'acheteur A accepte la contre-proposition ; l'agent prévient B avant de le dire au vendeur."""
+        autre = self._acheteur(nom="Durand", budget=990000).personne
+        self._passee(autre, jours=2)
+        a = self._sans_vente()
+        a = offres.noter(a, self.titulaire, "accuse")
+        a = offres.noter(a, self.titulaire, "reponse", reponse="contre_proposition", comment="par SMS", tous=True,
+                         montant=880000, jusqu_au=timezone.localdate() + timedelta(days=3))
+        a = offres.noter(a, self.titulaire, "acheteur")
+        b = self._offre(montant=840000, acheteur=autre)
+        b = offres.noter(b, self.titulaire, "transmettre")
+        b = offres.noter(b, self.titulaire, "accuse")
+        avant = self._vue()
+        self.assertIn("Vous avez proposé", avant)
+        self.assertNotIn("sans suite", avant)
+        a = offres.noter(a, self.titulaire, "suite", reponse="acceptee", comment="par courriel", tous=True)
+        self.assertEqual(offres.etape(Offre.objects.get(pk=b.pk)), "autre")
+        offres.noter(Offre.objects.get(pk=b.pk), self.titulaire, "autre")
+        self.assertEqual(offres.etape(Offre.objects.get(pk=a.pk)), "vendeur")  # il ne sait encore rien
+        page = self._vue()
+        self.assertNotIn("L’offre est acceptée", page)
+        self.assertNotIn("refusée", page)  # il n'a rien refusé, et ne sait pas qu'une offre est acceptée
+        self.assertNotIn("sans suite", page)
+
+    def test_q3_remplacante_jamais_transmise_puis_retiree_et_dite(self):
+        """Il a lu A ; l'acheteur la refait (B, pas transmise) puis retire tout ; on le lui dit : A attend-elle encore ?"""
+        a = self._sans_vente()
+        Offre.objects.filter(pk=a.pk).update(accuse_le=timezone.now())
+        b = self._offre(montant=860000)
+        b = offres.noter(b, self.titulaire, "retirer", comment="par courriel", tous=True)
+        self.assertEqual(offres.etape(b), "vendeur")
+        b = offres.noter(b, self.titulaire, "vendeur")
+        self.assertIsNotNone(b.vendeur_informe_le)
+        page = self._vue()
+        self.assertNotIn("Vous avez reçu une offre", page)
+        self.assertNotIn("Elle attend votre réponse", page)
+        self.assertNotIn("Répondre à", page)
+
+    def test_q4_contre_echue_il_n_est_plus_tenu(self):
+        """Sa proposition a passé sa date : il peut de nouveau répondre à l'autre offre, la page le dit-elle ?"""
+        autre = self._acheteur(nom="Durand", budget=990000).personne
+        self._passee(autre, jours=2)
+        a = self._sans_vente()
+        a = offres.noter(a, self.titulaire, "accuse")
+        a = offres.noter(a, self.titulaire, "reponse", reponse="contre_proposition", comment="par SMS", tous=True,
+                         montant=880000, jusqu_au=timezone.localdate() + timedelta(days=1))
+        a = offres.noter(a, self.titulaire, "acheteur")
+        b = self._offre(montant=840000, acheteur=autre)
+        b = offres.noter(b, self.titulaire, "transmettre")
+        offres.noter(b, self.titulaire, "accuse")
+        Offre.objects.filter(pk=a.pk).update(contre_jusqu_au=timezone.localdate() - timedelta(days=1))  # deux jours passent
+        self.assertIsNone(offres.contre_en_cours(self.maison))
+        page = self._vue()
+        self.assertNotIn("vous dira sa réponse dès qu’elle arrive", page)
+        self.assertIn("Vous pouvez accepter, refuser", page)
+
+    def test_q5_echec_non_dit_et_nouvelle_offre(self):
+        autre = self._acheteur(nom="Durand", budget=990000).personne
+        self._passee(autre, jours=2)
+        ventes.noter(Vente.objects.get(pk=self.vente.pk), self.titulaire, "echouer", pourquoi="offre_abandonnee",
+                     par="acheteur", comment="par SMS", tous=True)
+        b = self._offre(montant=840000, acheteur=autre)
+        offres.noter(b, self.titulaire, "transmettre")
+        page = self._vue()
+        self.assertNotIn("1 offre sans suite", page)  # une offre qu'on vient de lui transmettre
+
+    def test_q6_refusee_par_un_autre_accord(self):
+        """Il a accepté A ; B est close par « autre » : il lit « refusée », alors qu'il n'a rien refusé."""
+        autre = self._acheteur(nom="Durand", budget=990000).personne
+        self._passee(autre, jours=2)
+        self._sans_vente()
+        b = self._offre(montant=840000, acheteur=autre)
+        b = offres.noter(b, self.titulaire, "transmettre")
+        a = Offre.objects.exclude(pk=b.pk).get(maison=self.maison)
+        a = offres.noter(a, self.titulaire, "accuse")
+        offres.noter(a, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
+        self.assertIn("· sans suite", self._vue())
+        b = Offre.objects.get(pk=b.pk)
+        while offres.etape(b):
+            b = offres.noter(b, self.titulaire, offres.etape(b))
+        self.assertNotIn("· refusée", self._vue())

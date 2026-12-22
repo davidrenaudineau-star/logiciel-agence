@@ -349,7 +349,8 @@ FINANCEMENTS = {"comptant": "sans prêt", "pret": "avec un prêt", "pret_relais"
 
 
 def _date_lue(offre):
-    return offre.date_dite if offre.date_a_redire else offre.valable_jusqu_au
+    """La date de validité qu'il a lue : celle d'avant, tant qu'une prolongation ne lui a pas été redite."""
+    return offre.date_dite or (None if offre.date_a_redire else offre.valable_jusqu_au)
 
 
 def _remplacee(offre):
@@ -361,9 +362,11 @@ def _remplacee(offre):
             continue
         vues.add(suivante.pk)
         if suivante.transmise_au_vendeur_le:
-            return True
+            return "Remplacée par une nouvelle offre"
+        if suivante.vendeur_informe_le:  # refaite sans lui être transmise, puis retirée : on le lui a dit
+            return "Retirée par l’acheteur"
         suivantes += list(Offre.objects.filter(remplace=suivante))
-    return False
+    return ""
 
 
 def _etat_offre(offre, jour):
@@ -373,13 +376,17 @@ def _etat_offre(offre, jour):
     if any(ventes.echouee(v) and _lu(v, "echec") for v in Vente.objects.filter(offre=offre)):
         return "Sans suite", "clos"
     if _remplacee(offre):
-        return "Remplacée par une nouvelle offre", "clos"
+        return _remplacee(offre), "clos"
     if offre.etat == "acceptee" and (sait or not offre.contre_montant):
         return "Acceptée", "fait"
-    if offre.etat == "refusee" and (sait or not offre.contre_montant):
+    # Close parce qu'une autre est acceptée : il n'a rien refusé, elle suit le sort de l'accord qu'il connaît.
+    par_une_autre = offre.motif.startswith("Une autre offre")
+    if offre.etat == "refusee" and (sait or not offre.contre_montant) and not par_une_autre:
         return "Refusée", "clos"
     if offre.etat == "retiree" and sait:
         return "Retirée par l’acheteur", "clos"
+    if offre.contre_montant and offre.contre_jusqu_au and offre.contre_jusqu_au < jour:
+        return "Votre proposition est arrivée à son terme", "clos"  # il n'est plus tenu par ce prix
     if offre.contre_montant:
         return f"Vous avez proposé {offres._euros(offre.contre_montant)}", "attente"
     # La date de validité qu'il a lue : passée, l'offre ne peut plus être acceptée, tant qu'une prolongation ne lui est pas redite.
@@ -401,10 +408,12 @@ def _offres(maison, maintenant):
             "financement": FINANCEMENTS.get(offre.financement, "") if ton != "clos" else "",
             "jusqu_au": _date_lue(offre) if etat == "Elle attend votre réponse" else None,
             "contre": offre.contre_montant if etat.startswith("Vous avez proposé") else None,
+            "accord_le": offre.suite_le or offre.reponse_le,
             "transmise_le": offre.transmise_au_vendeur_le, "etat": etat, "ton": ton})
+    accords = [l["accord_le"] for l in lignes if l["ton"] == "fait" and l["accord_le"]]
     if any(l["ton"] == "fait" for l in lignes):  # son accord donné, les autres offres n'attendent plus rien de lui
-        for l in lignes:
-            if l["ton"] == "attente":
+        for l in lignes:  # sauf celle qu'on lui a transmise après cet accord : elle lui a été annoncée pour ce qu'elle est
+            if l["ton"] == "attente" and not (accords and l["transmise_le"] > max(accords)):
                 l.update(etat="Sans suite", ton="clos", nom="", financement="", net=None, jusqu_au=None)
     ordre = {"fait": 0, "attente": 1, "clos": 2}
     return sorted(lignes, key=lambda l: ordre[l["ton"]])

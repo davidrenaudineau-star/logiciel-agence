@@ -904,6 +904,8 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
     elif quoi == "redire":
         parti("redire")
         offre.date_a_redire = False
+        if offre.etat != "contre_proposition":
+            offre.date_dite = None  # la nouvelle date est lue : c'est elle qui vaut désormais
     elif quoi == "confirmer":
         parti("confirmer")
         offre.a_confirmer = ""
