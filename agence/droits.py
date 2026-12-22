@@ -53,14 +53,15 @@ def _vendeur(maison, prenom, maintenant, ambre):
     if mandat.exclusif and fin and fin >= jour:
         lignes.append(f"Il confie la vente à l’agence seule jusqu’au {jour_long(fin)}. Pendant ce temps, toute personne "
                       "intéressée par votre maison passe par l’agence.")
-        lignes.append("Avant cette date, le mandat vous engage, une fois le délai de rétractation passé. Si votre projet "
+        lignes.append("Une fois le délai de rétractation passé, le mandat vous engage jusqu’à cette date. Si votre projet "
                       f"change, dites-le à {prenom}.")
-        lignes.append("Passé cette date, il continue tant que vous n’y mettez pas fin, dans la limite de durée écrite dans "
-                      "votre mandat. Vous pouvez l’arrêter à tout moment : envoyez une lettre recommandée avec avis de "
-                      "réception, il s’arrête quinze jours après.")
+        lignes.append("Passé cette date, regardez votre mandat : soit il s’arrête de lui-même, soit il continue pour la "
+                      "durée qui y est écrite. S’il continue, vous pouvez l’arrêter à tout moment par lettre recommandée "
+                      "avec avis de réception : il s’arrête quinze jours après que l’agence l’a reçue.")
     elif mandat.exclusif:
-        lignes.append("Ses trois premiers mois sont passés : vous pouvez l’arrêter à tout moment. Envoyez une lettre "
-                      "recommandée avec avis de réception, il s’arrête quinze jours après.")
+        lignes.append("Ses trois premiers mois sont passés. Si votre mandat continue, vous pouvez l’arrêter à tout moment "
+                      "par lettre recommandée avec avis de réception : il s’arrête quinze jours après que l’agence l’a "
+                      "reçue.")
     lignes.append("Les conditions exactes sont écrites dans votre exemplaire du mandat : c’est lui qui fait foi.")
     if dernier and not mandat.en_retractation(maintenant):
         lignes.append(f"Votre délai de rétractation a pris fin le {jour_long(dernier)}.")
@@ -71,9 +72,9 @@ def _vendeur(maison, prenom, maintenant, ambre):
     lignes = [f"{taux:g}".replace(".", ",") + f" % du prix auquel la maison est vendue, toutes taxes comprises, à votre "
               f"charge{exemple}.",
               "Ils ne sont dus que si la vente est signée chez le notaire, et se paient ce jour-là."]
-    lignes.append("Attention : si vous vendez sans l’agence à un acheteur qu’elle vous a présenté, pendant le mandat ou "
-                  "dans le délai écrit après sa fin, l’indemnité prévue par votre mandat s’applique. Son montant y est "
-                  "écrit." + (" Il en va de même si vous vendez sans l’agence pendant l’exclusivité."
+    lignes.append("Attention : si vous vendez sans l’agence à un acheteur qu’elle vous a présenté, pendant le mandat, ou "
+                  "après sa fin pendant la durée que votre mandat indique, vous devez à l’agence l’indemnité prévue par "
+                  "votre mandat. Son montant y est écrit." + (" Il en va de même si vous vendez sans l’agence pendant l’exclusivité."
                               if mandat.exclusif else ""))
     sections.append({"cle": "honoraires", "titre": "Les honoraires de l’agence", "lien_bareme": True, "lignes": lignes})
     return sections
@@ -87,14 +88,16 @@ def _acheteur(prenom):
             "notaire s’y ajoutent : environ 7 à 8 % du prix pour une maison ancienne, le notaire vous donne le montant "
             "exact.",
             "Une offre se fait par écrit, avec une date limite. Aucune somme ne peut vous être demandée à ce stade.",
-            "Le vendeur peut l’accepter, la refuser ou vous proposer un autre prix. Sans réponse à la date limite, "
-            "votre offre s’arrête d’elle-même.",
+            "Le vendeur peut l’accepter, la refuser ou vous proposer un autre prix, que vous êtes libre de refuser. "
+            "Sans réponse à la date limite, votre offre s’arrête d’elle-même.",
+            f"Vous voulez retirer votre offre avant sa date limite ? Parlez-en tout de suite à {prenom}.",
             "Une offre acceptée vous engage : vous signez ensuite un compromis, le premier contrat avec le vendeur, "
             "avant l’acte chez le notaire."]},
         {"cle": "dix_jours", "titre": "Dix jours pour changer d’avis après le compromis", "lignes": [
             "Après la signature du compromis, vous avez dix jours pour y renoncer, sans donner de raison et sans rien "
-            "payer : si vous avez versé une somme au compromis (le dépôt de garantie, chez le notaire), elle vous est "
-            "rendue dans les vingt et un jours.",
+            "payer.",
+            "Si vous avez versé une somme au compromis (le dépôt de garantie, chez le notaire), elle vous est rendue "
+            "dans les vingt et un jours qui suivent votre rétractation.",
             "Le délai part du lendemain du jour où le compromis vous est remis en main propre, ou du lendemain du jour où "
             "la lettre recommandée, papier ou électronique, vous est présentée pour la première fois, même si vous la "
             "retirez plus tard. S’il finit un samedi, un dimanche ou un jour férié, il va jusqu’au jour ouvrable suivant.",
@@ -119,10 +122,10 @@ def _pour_tous(prenom, vendeur, acheteur=False):
                + " : l’agence les garde pour suivre votre dossier.",
                "Elle ne les transmet qu’à l’autre partie de la vente (votre nom et ce qu’il faut pour l’offre et le "
                "contrat), aux notaires, aux prestataires qui travaillent pour elle (par exemple hébergement, signature "
-               "en ligne, diagnostics) et aux autorités quand la loi l’exige.",
+               "en ligne, diagnostics) et aux autorités quand la loi l’exige.",
                "Vous pouvez demander à les lire, à les faire corriger, à vous opposer à leur usage ou, quand la loi le "
                f"permet, à les faire effacer : {ecrire}. L’agence répond sous un mois. Vous pouvez aussi vous adresser à "
-               "la CNIL (cnil.fr), à tout moment."]
+               "la CNIL (cnil.fr), à tout moment."]
     if vendeur:
         donnees.insert(2, "La copie de votre pièce d’identité est gardée cinq ans après la fin du dossier, comme la loi "
                           "contre le blanchiment d’argent le demande. Elle n’est consultée que par le responsable de "
@@ -164,7 +167,9 @@ def page(personne, maintenant=None):
     agent = next((a for a in agents if a), None)
     if agent is None and achete:
         agent = espace_acheteur.carnet(personne)["agent"]
-    prenom = _prenom(agent)
+    achat_agent = espace_acheteur.carnet(personne)["agent"] if achete else None
+    differents = {a.pk for a in agents + [achat_agent] if a}
+    prenom = _prenom(agent) if len(differents) < 2 else "votre agent"
     ventes, ambre = [], True
     for maison, le_sien in zip(maisons, agents):
         sections = _vendeur(maison, _prenom(le_sien or agent), maintenant, ambre)
@@ -173,6 +178,6 @@ def page(personne, maintenant=None):
             ambre = ambre and not any(s.get("attend") for s in sections)  # une seule carte ambre par écran
     lignes = [m for m in mentions.lignes() if not m.startswith("Barème des honoraires")]
     return {"salut": espace.salut(personne), "ventes": ventes, "plusieurs": len(ventes) > 1,
-            "achat": _acheteur(prenom) if achete else [], "vend_et_achete": bool(ventes) and achete,
+            "achat": _acheteur(_prenom(achat_agent or agent)) if achete else [], "vend_et_achete": bool(ventes) and achete,
             "communs": _pour_tous(prenom, bool(maisons), achete), "agence": mentions.valeurs()["nom"] or "Votre agence",
             "mentions": lignes, "bareme": mentions.valeurs()["bareme"], "agent_prenom": prenom}
