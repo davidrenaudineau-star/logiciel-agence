@@ -1129,8 +1129,9 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
         if vente.mandat.etat in (vente.mandat.Etat.SIGNE, vente.mandat.Etat.TERMINE):
             etats.changer_etat(vente.mandat, vente.mandat.Etat.VENDU, auteur)
         _fin_des_rendez_vous(vente, maintenant)
+        # La lettre due après le compromis ne se ferme que par sa preuve, même une fois l'acte signé.
         Tache.objects.filter(vente=vente, genre="suivi", faite_le__isnull=True).exclude(
-            titre__contains="honoraires").update(faite_le=maintenant)
+            titre__contains="honoraires").exclude(titre=AVIS_TACHE).update(faite_le=maintenant)
         Recherche.objects.filter(personne=acheteur).exclude(etat="desinscrit").update(etat="a_achete")
         _suivi(vente, auteur, "Vérifier que les honoraires sont encaissés", acte_le + timedelta(days=10), maintenant)
         _suivi(vente, auteur, AVIS_TACHE_ACTE, acte_le + timedelta(days=1), maintenant)
@@ -1214,35 +1215,43 @@ def avis_note(vente, temps="compromis"):
 
 def avis_au_vendeur(vente, temps="compromis"):
     """La date limite pour informer le vendeur, avec preuve de remise : huit jours après le compromis, puis de nouveau
-    huit jours après l'acte. None si c'est fait ou sans objet (vente non aboutie ; pour le compromis, acte déjà signé
-    ou dossier clos : c'est alors l'information de l'acte qui compte)."""
+    huit jours après l'acte. None si c'est fait ou sans objet (vente non aboutie). Aucune des deux ne s'efface avec
+    le temps : une lettre oubliée reste à noter, même après l'acte, même dossier clos."""
     if avis_note(vente, temps) or echouee(vente):
         return None
     if temps == "acte":  # le dossier se clôt le jour où chacun sait que l'acte est signé : cette lettre reste due
         return vente.acte_le + timedelta(days=AVIS_JOURS) if vente.acte_le else None
-    if not vente.compromis_le or vente.acte_le or vente.close_le:
-        return None
-    return vente.compromis_le + timedelta(days=AVIS_JOURS)
+    return vente.compromis_le + timedelta(days=AVIS_JOURS) if vente.compromis_le else None
 
 
-def lettre_d_avis(vente, temps="compromis"):
+def lettre_d_avis(vente, temps="compromis", auteur=None):
     """Le texte à coller dans la lettre : un projet, à faire relire avant le premier usage."""
     from .models import Reglage
     maison, offre = vente.mandat.maison, vente.offre
     prix = offres._euros(offre.prix_convenu or offre.montant)
-    lignes = [f"Objet : vente conclue, {maison.adresse}", "", "Madame, Monsieur,", ""]
+    mandat = vente.mandat
+    du_mandat = f"au mandat n° {mandat.numero}" if mandat.numero else "au mandat"
+    objet = "acte de vente signé" if temps == "acte" else "compromis de vente signé"
+    lignes = [f"Objet : {objet}, {maison.adresse}", "", "Madame, Monsieur,", ""]
     if temps == "acte":
-        lignes.append(f"Conformément au mandat que vous nous avez confié, nous vous informons que l’acte de vente de votre "
-                      f"bien situé {maison.adresse} a été signé chez le notaire le {vente.acte_le.strftime('%d/%m/%Y')} "
+        chez = f"chez {vente.notaire_vendeur}" if vente.notaire_vendeur else "chez le notaire"
+        lignes.append(f"Conformément {du_mandat} que vous nous avez confié, nous vous informons que l’acte de vente de votre "
+                      f"bien situé {maison.adresse} a été signé {chez} le {vente.acte_le.strftime('%d/%m/%Y')} "
                       f"avec {offres.nom_de(offre)}, au prix de {prix}. La vente est conclue.")
+        if mandat.taux_honoraires:
+            du = round((offre.prix_convenu or offre.montant) * float(mandat.taux_honoraires) / 100)
+            lignes.append(f"Les honoraires de l’agence, prévus par le mandat, s’élèvent à {offres._euros(du)} toutes taxes "
+                          "comprises.")
     else:
-        lignes.append(f"Conformément au mandat que vous nous avez confié, nous vous informons que le compromis de vente de "
+        lignes.append(f"Conformément {du_mandat} que vous nous avez confié, nous vous informons que le compromis de vente de "
                       f"votre bien situé {maison.adresse} a été signé le {vente.compromis_le.strftime('%d/%m/%Y')} avec "
                       f"{offres.nom_de(offre)}, au prix de {prix}.")
         if vente.acte_prevu_le:
             lignes.append("La signature de l’acte chez le notaire est prévue au plus tard le "
                           f"{vente.acte_prevu_le.strftime('%d/%m/%Y')}.")
-    lignes += ["", "Nous restons à votre disposition.", "", Reglage.valeur_de("agence_nom", "") or "L’agence"]
+    signataire = auteur.get_full_name() if auteur else ""
+    lignes += ["", "Nous restons à votre disposition.", "", f"Le {timezone.localdate().strftime('%d/%m/%Y')}"]
+    lignes += [ligne for ligne in (signataire, Reglage.valeur_de("agence_nom", "") or "L’agence") if ligne]
     return "\n".join(lignes)
 
 
@@ -1259,6 +1268,8 @@ def noter_l_avis(vente, auteur, comment, le=None, reference="", corriger=False, 
         raise ValidationError("Cette vente n’a pas abouti : il n’y a plus d’information à noter.")
     if avis_note(vente, temps) and not corriger:
         raise ValidationError("C’est déjà noté. Pour changer la date ou le numéro, utilisez « Corriger ».")
+    if corriger and not avis_note(vente, temps):
+        raise ValidationError("Rien n’est encore noté : il n’y a rien à corriger.")
     if comment not in AVIS:
         raise ValidationError("Indiquez comment le vendeur a été informé : il faut une preuve de remise.")
     reference = " ".join((reference or "").split())[:60]
@@ -1281,7 +1292,7 @@ def noter_l_avis(vente, auteur, comment, le=None, reference="", corriger=False, 
     return vente
 
 
-def avis_blocs(vente):
+def avis_blocs(vente, auteur=None):
     """Les blocs de l'écran de la vente : l'information après le compromis, puis après l'acte."""
     blocs = []
     for temps, ancre, titre, fait in (
@@ -1292,7 +1303,7 @@ def avis_blocs(vente):
             continue
         blocs.append({"temps": temps, "ancre": ancre, "titre": titre, "fait_titre": fait, "avant": avant,
                       "note": note, "mode": AVIS.get(note[1], "") if note else "",
-                      "lettre": lettre_d_avis(vente, temps)})
+                      "lettre": lettre_d_avis(vente, temps, auteur)})
     return blocs
 
 

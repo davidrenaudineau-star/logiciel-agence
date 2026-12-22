@@ -134,8 +134,8 @@ def vente(request, pk):
         "deux_noms": offres.a_plusieurs(fiche.offre), "plusieurs": offres.signataires(maison) > 1,
         "risques": mandats.RISQUES.items(), "pieces_identite": mandats.PIECES.items(),
         "questions": ventes.QUESTIONS.items(), "controle": controle, "copie_manque": identites.manque(controle),
-        "avis_blocs": _avis(request, fiche, erreur), "avis_choix": ventes.AVIS.items(),
-        "avis_erreur": erreur if request.POST.get("action") in ("avis", "avis_corriger") else "",
+        "avis_blocs": (blocs := _avis(request, fiche, erreur)), "avis_choix": ventes.AVIS.items(),
+        "avis_erreur": any(bloc["erreur"] for bloc in blocs),  # sinon l'erreur se lit en tête d'écran
         "aujourd_hui_iso": timezone.localdate().isoformat(),
         "aujourd_hui": timezone.localdate().isoformat(),
         "maintenant": timezone.localtime(maintenant).strftime("%Y-%m-%dT%H:%M"),
@@ -149,7 +149,7 @@ def vente(request, pk):
 def _avis(request, fiche, erreur):
     """Les blocs « informer le vendeur » : lequel est ouvert, ce qui vient d'être saisi, l'erreur à sa place."""
     saisi_pour = request.POST.get("avis_temps", "compromis") if request.POST.get("action") in ("avis", "avis_corriger") else ""
-    blocs = ventes.avis_blocs(fiche)
+    blocs = ventes.avis_blocs(fiche, request.user)
     for bloc in blocs:
         ici = saisi_pour == bloc["temps"]
         bloc["saisi"] = ({cle: request.POST.get(cle, "").strip() for cle in ("avis", "avis_le", "avis_reference")}

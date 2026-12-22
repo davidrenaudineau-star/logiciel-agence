@@ -207,11 +207,18 @@ class Ventes(_Socle):
         self.assertTrue(vente.close_le)
         self.assertCountEqual([t.titre for t in Tache.objects.filter(vente=vente, faite_le__isnull=True)],
                               ["Envoyer la facture d’honoraires au notaire", "Vérifier que les honoraires sont encaissés",
-                               ventes.AVIS_TACHE_ACTE])
+                               ventes.AVIS_TACHE, ventes.AVIS_TACHE_ACTE])
         # L'acte signé se redit au vendeur par un écrit avec preuve, même dossier clos ; la tâche se ferme par la preuve.
         self.assertEqual(ventes.avis_au_vendeur(vente, "acte"), vente.acte_le + timedelta(days=8))
-        self.assertIsNone(ventes.avis_au_vendeur(vente))
-        self.assertIn("acte de vente", ventes.lettre_d_avis(vente, "acte"))
+        # La lettre du compromis, jamais notée, reste due après l'acte : sa tâche ne s'est pas fermée seule.
+        self.assertIsNotNone(ventes.avis_au_vendeur(vente))
+        self.assertTrue(Tache.objects.filter(vente=vente, titre=ventes.AVIS_TACHE, faite_le__isnull=True).exists())
+        ventes.noter_l_avis(vente, self.titulaire, "remis", le=vente.compromis_le, maintenant=le_jour)
+        with self.assertRaises(ValidationError):  # rien à corriger tant que rien n'est noté
+            ventes.noter_l_avis(vente, self.titulaire, "remis", temps="acte", corriger=True, maintenant=le_jour)
+        lettre = ventes.lettre_d_avis(vente, "acte", self.titulaire)
+        self.assertIn("Objet : acte de vente signé", lettre)
+        self.assertIn("honoraires", lettre)
         tache = Tache.objects.get(vente=vente, titre=ventes.AVIS_TACHE_ACTE)
         self.client.force_login(self.titulaire)
         self.assertRedirects(self.client.post(reverse("tache_faite", args=[tache.pk])),
@@ -225,7 +232,6 @@ class Ventes(_Socle):
         vente.refresh_from_db()
         tache.refresh_from_db()
         self.assertEqual(vente.vendeur_avise_acte_reference, "1A 234 567 8901 2")
-        self.assertIsNone(vente.vendeur_avise_le)
         self.assertIsNotNone(tache.faite_le)
         self.assertContains(self.client.get(reverse("vente", args=[vente.pk])), "Vendeur informé de l’acte le")
         page = self.client.get(self.adresse)

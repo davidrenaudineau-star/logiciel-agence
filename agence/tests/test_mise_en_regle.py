@@ -182,7 +182,7 @@ class MentionsEtAvis(_Socle):
         ventes.controler_acheteur(Offre.objects.get(pk=offre.pk), self.titulaire, accepte=False, decision="Refuse sa pièce.")
         self.assertTrue(Controle.objects.filter(personne=self.acheteur, refuse=True).exists())
 
-    def test_l_avis_ne_se_demande_ni_apres_l_acte_ni_sur_une_vente_echouee(self):
+    def test_l_avis_oublie_reste_du_apres_l_acte_mais_pas_sur_une_vente_echouee(self):
         from datetime import timedelta
         from django.core.exceptions import ValidationError
         from django.utils import timezone
@@ -191,11 +191,14 @@ class MentionsEtAvis(_Socle):
         vente = Vente.objects.get(offre=offre)
         jour = timezone.localdate() - timedelta(days=40)
         Vente.objects.filter(pk=vente.pk).update(etat="compromis", compromis_le=jour, acte_le=timezone.localdate())
-        self.assertIsNone(ventes.avis_au_vendeur(Vente.objects.get(pk=vente.pk)))
+        self.assertEqual(ventes.avis_au_vendeur(Vente.objects.get(pk=vente.pk)), jour + timedelta(days=8))
+        self.assertEqual(ventes.avis_au_vendeur(Vente.objects.get(pk=vente.pk), "acte"),
+                         timezone.localdate() + timedelta(days=8))
         from agence import etats
         Vente.objects.filter(pk=vente.pk).update(etat=sorted(etats.VENTE_ECHOUEE)[0], acte_le=None)
         vente = Vente.objects.get(pk=vente.pk)
         self.assertIsNone(ventes.avis_au_vendeur(vente))
+        self.assertIsNone(ventes.avis_au_vendeur(vente, "acte"))
         with self.assertRaises(ValidationError):
             ventes.noter_l_avis(vente, self.titulaire, "remis")
 
