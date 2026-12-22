@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import espace, espace_acheteur
+from . import droits, espace, espace_acheteur
 from .models import Maison, Personne, Reglage
 from .parcours import a_lui
 from .views import reserve_a_l_agence
@@ -100,6 +100,14 @@ def accueil(request, pk=None):
     return render(request, "espace/vendeur.html", contexte)
 
 
+@reserve_au_client
+def vos_droits(request):
+    """Ce que le client peut faire, jusqu'à quand, et à qui s'adresser."""
+    contexte = droits.page(request.user.personne)
+    contexte.update({"personne": request.user.personne, "retour": reverse("espace")})
+    return render(request, "espace/droits.html", contexte)
+
+
 @require_POST
 def quitter(request):
     if request.user.is_authenticated and not request.user.est_de_l_agence:
@@ -144,6 +152,16 @@ def espace_de(request, pk):
     contexte["vend"] = bool(espace.maisons_ouvertes(personne))
     contexte["achete"] = espace_acheteur.suivi(personne)
     return _sans_trace(render(request, "agence/espace_personne.html", contexte))
+
+
+@reserve_a_l_agence
+@never_cache
+def apercu_droits(request, pk):
+    """La page « Vos droits » telle que le client la lit."""
+    personne = _son_vendeur(request, pk)
+    contexte = droits.page(personne)
+    contexte.update({"personne": personne, "apercu": True, "retour": reverse("espace_apercu", args=[personne.pk])})
+    return render(request, "espace/droits.html", contexte)
 
 
 @reserve_a_l_agence

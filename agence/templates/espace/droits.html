@@ -1,0 +1,23 @@
+{% extends "espace/base.html" %}{% load static affichage %}
+{% block titre %}Vos droits{% endblock %}
+{% block classe %}e-droits-page{% endblock %}
+{% block contenu %}
+{% if apercu %}<p class="e-apercu"><a href="{{ retour }}">Retour</a><span>Aperçu : la page « Vos droits » de {{ personne }}.</span></p>
+{% else %}<a class="retour" href="{{ retour }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Votre espace</a>{% endif %}
+<header class="e-tete e-tete--nue">
+<div class="e-tete__texte">
+<p class="etiquette">{{ agence }}</p>
+<h1>Vos droits</h1>
+<p class="e-tete__adresse">Ce que vous pouvez faire, jusqu’à quand, et à qui vous adresser.</p>
+</div>
+</header>
+{% for vente in ventes %}{% if plusieurs or vend_et_achete %}<h2 class="e-droits__volet">{% if plusieurs %}{{ vente.maison.adresse }}{% else %}Votre vente{% endif %}</h2>{% endif %}
+{% for s in vente.sections %}{% include "espace/_droit.html" %}{% endfor %}{% endfor %}
+{% if achat %}{% if vend_et_achete %}<h2 class="e-droits__volet">Votre achat</h2>{% endif %}
+{% for s in achat %}{% include "espace/_droit.html" %}{% endfor %}{% endif %}
+{% if vend_et_achete or plusieurs %}<h2 class="e-droits__volet">Dans tous les cas</h2>{% endif %}
+{% for s in communs %}{% include "espace/_droit.html" %}{% endfor %}
+<section class="e-droit" aria-labelledby="d-agence"><h3 id="d-agence">L’agence</h3>
+{% for m in mentions %}<p>{{ m }}</p>{% endfor %}</section>
+<footer class="e-pied"><p>Une question sur cette page ? {{ agent_prenom|capfirst }} vous répond.</p></footer>
+{% endblock %}

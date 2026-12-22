@@ -71,6 +71,7 @@
 
 <footer class="e-pied">
 <p>{{ agent_prenom|capfirst }} vous annonce toujours les nouvelles de vive voix ou par écrit avant qu’elles n’apparaissent ici.</p>
+<p><a class="e-pied__droits" href="{% if apercu %}{% url 'espace_apercu_droits' personne.pk %}{% else %}{% url 'espace_droits' %}{% endif %}">Vos droits : rétractation, données, médiateur</a></p>
 {% if mentions %}<p>{{ mentions|join:" · " }}</p>{% endif %}
 {% if not apercu %}<form method="post" action="{% url 'espace_quitter' %}">{% csrf_token %}<button type="submit" class="e-pied__quitter">Refermer mon espace sur cet appareil</button></form>
 <p>Utile sur un téléphone partagé. Vous y reviendrez avec le même lien.</p>{% endif %}

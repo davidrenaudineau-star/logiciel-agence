@@ -109,6 +109,15 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 @media (max-width:359px){.e-fiche > div{grid-template-columns:1fr;gap:2px}}
 /* Tablette et ordinateur : la même page, plus large. L'ordre de lecture ne change pas. */
 .e-agent__coordonnees{display:none}
+/* Vos droits : des cartes de texte, une par droit. */
+.e-droit{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:16px 16px 18px;margin-bottom:12px}
+.e-droit h3{font:600 17px/23px var(--texte);color:var(--encre);margin:0 0 6px}
+.e-droit p{font:400 16px/24px var(--texte);color:#3F4963;text-wrap:pretty;overflow-wrap:anywhere}
+.e-droit p + p{margin-top:8px}
+.e-droit--attend{border-color:#E8C68F;background:#FFFBF3}
+.e-droits__volet{margin:22px 0 10px}
+.e-droits-page .retour{margin-bottom:4px}
+.e-pied__droits{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font-weight:600}
 @media (min-width:640px){
 body.espace:not(.e-seuil) > .e-page{max-width:672px;padding-left:32px;padding-right:32px}
 body.espace > .e-page > .e-apercu{margin:0;padding:10px 0;box-shadow:0 0 0 100vmax var(--encre);clip-path:inset(0 -100vmax)}
