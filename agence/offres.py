@@ -1066,6 +1066,9 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
             offre.a_confirmer = ""
     offre.save()
     _tache(offre, auteur, maintenant)
+    if offre.etat == "acceptee" and not etape(offre, maintenant):
+        from . import ventes  # l'accord est dit aux deux : la vente prend le relais, avec sa première tâche
+        ventes.demarrer(offre, auteur, maintenant)
     return offre
 
 

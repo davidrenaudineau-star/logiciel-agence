@@ -146,5 +146,5 @@ def offre(request, pk):
         "a_faire": offres.a_faire(fiche, maintenant), "sans_mandat": offres.mandat_de(maison) is None,
         "tenu": offres.contre_en_cours(maison, fiche, maintenant),
         "en_cours": fiche.etat in offres.EN_COURS and not fiche.close_le,
-        "aujourd_hui": timezone.localdate().isoformat(),
+        "aujourd_hui": timezone.localdate().isoformat(), "vente": getattr(fiche, "vente", None),
         "autres": [_compare(o, mandat) for o in offres.autres_en_cours(fiche, maintenant)]})

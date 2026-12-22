@@ -356,6 +356,8 @@ def deplacer(tache, auteur, quand, maintenant=None, par="", lieu=None):
     """Le rendez-vous change de moment ou de lieu. Ce que la personne sait ne vaut plus : il faut le lui redire."""
     maintenant = maintenant or timezone.now()
     tache = Tache.objects.select_for_update().get(pk=tache.pk)
+    if tache.vente_id:
+        raise ValidationError("Cette signature se déplace ou s’annule depuis l’écran de la vente : les deux y sont prévenus.")
     if tache.genre != "rendez_vous" or tache.faite_le:
         raise ValidationError("Ce rendez-vous est déjà fait ou annulé : il ne se déplace plus.")
     if quand is None:
@@ -393,6 +395,8 @@ def annuler(tache, auteur, par="", maintenant=None):
     """Le rendez-vous n'aura pas lieu : l'historique de la personne garde qui l'a annulé, pour le moment qu'elle connaît."""
     maintenant = maintenant or timezone.now()
     tache = Tache.objects.select_for_update().get(pk=tache.pk)
+    if tache.vente_id:
+        raise ValidationError("Cette signature se déplace ou s’annule depuis l’écran de la vente : les deux y sont prévenus.")
     if tache.genre != "rendez_vous" or tache.faite_le:
         raise ValidationError("Ce rendez-vous est déjà fait ou annulé.")
     qui = QUI.get(par)

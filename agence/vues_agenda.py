@@ -86,6 +86,8 @@ def rendez_vous(request, pk):
     """Un rendez-vous à heure fixe : le déplacer (avec ce qui est déjà prévu), ou l'annuler."""
     _propre(request)
     tache = get_object_or_404(_taches_de(request.user).filter(genre="rendez_vous"), pk=pk)
+    if tache.vente_id:  # une signature chez le notaire se suit, se déplace et s'annule depuis la vente
+        return redirect("vente", tache.vente_id)
     contact, erreur, avertir, annulation = tache.contact, "", False, False
     representant = courriers.represente_par(contact) if contact is not None else ""
     from .models import Personne

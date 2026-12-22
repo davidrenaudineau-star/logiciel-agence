@@ -1,0 +1,152 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Vente · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ maison.adresse }}</a>
+<header class="tete tete--piece">
+<p class="etiquette">Vente à {{ qui }}</p>
+<h1>{{ prix|milliers }}&nbsp;€</h1>
+<p class="etat etat--tete etat--pile"><span class="pastille {% if presse %}pastille--retard{% elif a_faire or vente.etat == "acte" %}pastille--etat{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if detail %}<span>{{ detail }}</span>{% endif %}</p>
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if net %}<dl class="chiffres chiffres--deux">
+<div><dt>Pour le vendeur</dt><dd>{{ net|milliers }} <small>€</small></dd></div>
+<div><dt>Financement</dt><dd class="chiffres__mot">{{ financement }}</dd></div>
+</dl>{% endif %}
+<ul class="liste liste--fixe"><li><a href="{% url 'fiche_personne' offre.acheteur.pk %}">
+{% include "agence/_vignette.html" with maison=None personne=offre.acheteur %}
+<span class="liste__texte"><b>{{ qui }}</b><span>{% if deux_noms %}Acheteurs{% else %}Acheteur{% endif %}{% if offre.acheteur.telephone %} · {{ offre.acheteur.telephone }}{% endif %}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li><li><a href="{% url 'offre' offre.pk %}">
+{% include "agence/_vignette.html" with maison=maison personne=None %}
+<span class="liste__texte"><b>{{ maison.adresse }}</b><span>L’offre acceptée et ses conditions</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
+<div class="contact contact--noms">
+{% if offre.acheteur.telephone %}<a class="geste geste--appel" href="tel:{{ offre.acheteur.telephone_normalise|default:offre.acheteur.telephone }}">{% include "agence/_icone_tel.html" %}<span>Acheteur<b>{{ offre.acheteur.prenom|default:offre.acheteur.nom }}</b></span></a>{% endif %}
+{% if vendeur.telephone %}<a class="geste geste--appel" href="tel:{{ vendeur.telephone_normalise|default:vendeur.telephone }}">{% include "agence/_icone_tel.html" %}<span>Vendeur<b>{{ vendeur.prenom|default:vendeur.nom }}</b></span></a>{% endif %}
+</div>
+
+<section aria-labelledby="t-fil"><h2 id="t-fil">Où elle en est</h2>
+<div class="points points--liens points--etat">
+{% for p in points %}<div class="point{% if p.fait %} point--fait{% elif p.cours %} point--cours{% endif %}">{% include "agence/_coche.html" with fait=p.fait %}
+<span class="point__texte"><b>{{ p.nom }}</b><span>{{ p.detail }}</span></span></div>{% endfor %}
+</div>
+{% if geste == "offre" %}
+<p class="note note--avant">L’accord sur le prix n’est pas encore confirmé aux deux.</p>
+<a class="bouton bouton--plein bouton--large bouton--lien apres-liste" href="{% url 'offre' offre.pk %}">Ouvrir l’offre</a>
+{% elif geste == "notaires" %}
+<form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
+<div class="groupe">
+<p class="champ"><label for="id_vendeur"><span>Notaire du vendeur</span><i>nom et ville</i></label><input id="id_vendeur" name="vendeur" maxlength="120" value="{{ saisie.vendeur }}" placeholder="Maître Roux, Aix-en-Provence" autocapitalize="words"></p>
+<p class="champ"><label for="id_acheteur"><span>Notaire de l’acheteur</span><i>s’il a le sien</i></label><input id="id_acheteur" name="acheteur" maxlength="120" value="{{ saisie.acheteur }}" autocapitalize="words"></p>
+</div>
+<label class="case"><input type="checkbox" name="meme" value="1"{% if saisie.meme %} checked{% endif %}><span>L’acheteur prend le notaire du vendeur</span></label>
+<div class="actions actions--collees"><button type="submit" name="action" value="notaires" class="bouton bouton--plein">Noter les notaires</button></div>
+</form>
+{% elif geste == "controle" %}
+<form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
+<p class="note note--avant">Lutte contre le blanchiment : obligatoire avant d’envoyer le dossier au notaire. C’est vous qui décidez, pas le logiciel.</p>
+{% if controle.refuse %}<p class="erreur erreur--bloc">Refus noté le {{ controle.valide_le|default:vente.offre.recue_le|date:"j F"|lower }} : {{ controle.decision }}</p>{% endif %}
+<fieldset class="choix"><legend>Pièce de {{ offre.acheteur }} que vous avez vue</legend>
+<div class="choix__options choix__options--pile">
+{% for valeur, nom in pieces_identite %}<label><input type="radio" name="piece" value="{{ valeur }}"{% if saisie.piece == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>
+<div class="groupe">
+<p class="champ"><label for="id_ne_le"><span>Né(e) le</span><i>8 chiffres suffisent : 12031970</i></label><input id="id_ne_le" name="ne_le" inputmode="numeric" maxlength="10" placeholder="12/03/1970" value="{{ saisie.ne_le }}"></p>
+<p class="champ"><label for="id_ne_a"><span>À</span><i>ville, pays si ce n’est pas la France</i></label><input id="id_ne_a" name="ne_a" maxlength="80" value="{{ saisie.ne_a }}" autocapitalize="words"></p>
+</div>
+<h3 class="saisie__titre">Cochez ce qui est vrai</h3>
+<div class="coches">
+{% for cle, question in questions %}<label class="coche-simple coche-simple--carte"><input type="checkbox" name="q_{{ cle }}" value="1"{% if cle in saisie.oui %} checked{% endif %}><span>{{ question }}</span></label>{% endfor %}
+</div>
+<fieldset class="choix"><legend>Niveau de risque</legend>
+<div class="choix__options">
+{% for valeur, nom in risques %}<label><input type="radio" name="risque" value="{{ valeur }}"{% if saisie.risque == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>
+<a class="bouton bouton--doux bouton--large bouton--lien" href="https://gels-avoirs.dgtresor.gouv.fr/" target="_blank" rel="noopener">Ouvrir le registre national des gels</a>
+<label class="coche-simple coche-simple--carte coche-simple--apres"><input type="checkbox" name="gel" value="1"><span>J’ai cherché son nom et sa date de naissance : cette personne n’y figure pas</span></label>
+<div class="groupe groupe--apres">
+<p class="champ"><label for="id_decision"><span>Votre décision</span><i>si doute ou refus</i></label>
+<textarea id="id_decision" name="decision" rows="2" maxlength="200" placeholder="Ce qui motive votre décision">{{ saisie.decision }}</textarea></p>
+</div>
+<p class="note">Un doute, ou son nom au registre : n’envoyez rien au notaire et appelez le titulaire de la carte. Ne dites jamais à l’acheteur qu’un doute existe. Le logiciel ne garde ni copie ni numéro de la pièce.</p>
+<div class="actions actions--collees actions--deux"><button type="submit" name="action" value="refuser" class="bouton bouton--second bouton--grave">Je refuse</button><button type="submit" name="action" value="controle" class="bouton bouton--plein">Valider le contrôle</button></div>
+</form>
+{% elif geste == "dossier" %}
+{% if manques %}<p class="note note--alerte note--bloc">Il manque encore pour le compromis : {{ manques|join:", "|lower }}. Le notaire peut commencer sans, mais dites-le-lui.</p>{% endif %}
+<p class="note note--avant">Le notaire a besoin des pièces de la maison, des coordonnées du vendeur et de l’acheteur, du prix et des conditions de l’offre.</p>
+<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="{% url 'dossier_des_pieces' maison.pk 'notaire' %}">Télécharger les pièces à joindre</a>
+<form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="dossier" class="bouton bouton--plein bouton--large">Le dossier est parti chez le notaire</button></form>
+{% elif geste == "date_compromis" or geste == "date_acte" %}
+<form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
+<div class="groupe">
+<p class="champ"><label for="id_quand"><span>{% if geste == "date_acte" %}Signature de l’acte{% else %}Signature du compromis{% endif %}</span><i>le jour et l’heure fixés avec les notaires</i></label><input type="datetime-local" id="id_quand" name="quand" min="{{ maintenant }}" value="{{ saisie.quand }}"></p>
+<p class="champ"><label for="id_lieu"><span>Où</span><i>l’étude, et sa ville</i></label><input id="id_lieu" name="lieu" maxlength="200" value="{{ saisie.lieu }}"></p>
+</div>
+<div class="actions actions--collees"><button type="submit" name="action" value="{{ geste }}" class="bouton bouton--plein">Noter le rendez-vous</button></div>
+</form>
+{% elif geste == "signer" %}
+<form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
+<p class="note note--avant">Une fois le compromis signé, recopiez ses dates : le logiciel calcule la fin du délai de rétractation.</p>
+<div class="groupe">
+<p class="champ"><label for="id_signe_le"><span>Compromis signé le</span></label><input type="date" id="id_signe_le" name="signe_le" max="{{ aujourd_hui }}" value="{{ saisie.signe_le }}"></p>
+<p class="champ"><label for="id_notifie_le"><span>Remis à l’acheteur le</span><i>en main propre, ou première présentation de la lettre</i></label><input type="date" id="id_notifie_le" name="notifie_le" max="{{ aujourd_hui }}" value="{{ saisie.notifie_le }}"></p>
+{% if pret %}<p class="champ"><label for="id_pret_avant"><span>Prêt à obtenir avant le</span><i>la date écrite dans le compromis</i></label><input type="date" id="id_pret_avant" name="pret_avant" min="{{ aujourd_hui }}" value="{{ saisie.pret_avant }}"></p>{% endif %}
+<p class="champ"><label for="id_acte_avant"><span>Acte prévu au plus tard le</span></label><input type="date" id="id_acte_avant" name="acte_avant" min="{{ aujourd_hui }}" value="{{ saisie.acte_avant }}"></p>
+</div>
+<div class="actions actions--collees"><button type="submit" name="action" value="signer" class="bouton bouton--plein">Noter le compromis signé</button></div>
+</form>
+{% elif geste == "delai" %}
+<p class="note note--haut">Rien à faire d’ici le {{ fin|date:"j F"|lower }} au soir. Le lendemain, appelez le notaire : il vous dit s’il a reçu une rétractation.</p>
+{% elif geste == "retractation" %}
+<p class="note note--avant">Le délai est passé depuis le {{ fin|date:"j F"|lower }} au soir. Une lettre postée le dernier jour peut encore arriver : faites-le confirmer par le notaire avant de l’écrire au vendeur.</p>
+<form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="retractation" class="bouton bouton--plein bouton--large">Le notaire confirme : aucune rétractation</button></form>
+{% elif geste == "pret" %}
+<form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_obtenu_le"><span>Offre de prêt reçue le</span><i>la date écrite sur l’offre de la banque</i></label><input type="date" id="id_obtenu_le" name="obtenu_le" max="{{ aujourd_hui }}" value="{{ saisie.obtenu_le }}"></p></div>
+<fieldset class="choix"><legend>L’acheteur vous l’a envoyée</legend><div class="choix__options choix__options--pile">
+{% for e in ecrits %}<label><input type="radio" name="comment" value="{{ e }}"{% if saisie.comment == e %} checked{% endif %}><span>{{ e|capfirst }}</span></label>{% endfor %}
+</div></fieldset>
+<p class="note note--avant">Un accord de principe n’est pas une offre de prêt : attendez l’offre elle-même.</p>
+<div class="actions actions--collees"><button type="submit" name="action" value="pret" class="bouton bouton--plein">Noter le prêt accordé</button></div>
+</form>
+{% elif geste == "acter" %}
+<form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
+<div class="groupe"><p class="champ"><label for="id_acte_le"><span>Acte signé le</span></label><input type="date" id="id_acte_le" name="acte_le" max="{{ aujourd_hui }}" value="{{ saisie.acte_le|default:aujourd_hui }}"></p></div>
+<div class="actions actions--collees"><button type="submit" name="action" value="acter" class="bouton bouton--plein">Noter l’acte signé</button></div>
+</form>
+{% elif geste and courrier %}
+{% include "agence/_courrier.html" with titre=courrier.1 texte=courrier.3 tel=envoi.tel mel=envoi.mel sujet=courrier.2 ouvert=True geste="dire" libelle="C’est envoyé" plein=True cache="empreinte" cache_valeur=empreinte mel_d_abord=True %}
+{% elif geste %}
+<p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : dites-le à la personne qui le représente, puis notez-le ici.</p>
+<form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="dire" class="bouton bouton--plein bouton--large">C’est dit à son représentant</button></form>
+{% elif vente.etat == "acte" %}<p class="note note--haut">La maison est vendue, et les deux le savent par écrit.</p>
+{% else %}<p class="note note--haut">Les deux sont prévenus. La maison peut recevoir de nouvelles offres.</p>
+{% endif %}
+</section>
+{% if deplacable or acte_deplacable %}<details class="replie"><summary>Déplacer la signature</summary>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<div class="groupe">
+<p class="champ"><label for="id_quand2"><span>Nouveau jour et heure</span></label><input type="datetime-local" id="id_quand2" name="quand" min="{{ maintenant }}"></p>
+<p class="champ"><label for="id_lieu2"><span>Où</span></label><input id="id_lieu2" name="lieu" maxlength="200" value="{% if acte_deplacable %}{{ vente.acte_lieu }}{% else %}{{ vente.compromis_lieu }}{% endif %}"></p>
+</div>
+<p class="note">Le nouveau moment sera à redire à l’acheteur et au vendeur : le message rappellera l’ancien.</p>
+<button type="submit" name="action" value="{% if acte_deplacable %}date_acte{% else %}date_compromis{% endif %}" class="bouton bouton--doux bouton--large">Noter le nouveau moment</button>
+</form></details>{% endif %}
+{% if echecs and geste != "offre" %}<details class="replie"{% if saisie.pourquoi %} open{% endif %}><summary>La vente n’aboutit pas</summary>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+<fieldset class="choix"><legend>Ce qui se passe</legend><div class="choix__options choix__options--pile">
+{% for cle, nom in echecs %}<label><input type="radio" name="pourquoi" value="{{ cle }}"{% if saisie.pourquoi == cle or echecs|length == 1 %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>
+{% if vente.etat == "offre_acceptee" %}<fieldset class="choix"><legend>Qui renonce</legend><div class="choix__options">
+<label><input type="radio" name="par" value="acheteur"{% if saisie.par == "acheteur" %} checked{% endif %}><span>L’acheteur</span></label>
+<label><input type="radio" name="par" value="vendeur"{% if saisie.par == "vendeur" %} checked{% endif %}><span>Le vendeur</span></label>
+</div></fieldset>{% endif %}
+<fieldset class="choix"><legend>Par quel écrit vous l’avez su</legend><div class="choix__options choix__options--pile">
+{% for e in ecrits %}<label><input type="radio" name="comment" value="{{ e }}"{% if saisie.comment == e %} checked{% endif %}><span>{{ e|capfirst }}</span></label>{% endfor %}
+</div></fieldset>
+{% if vente.etat == "offre_acceptee" %}{% if plusieurs or deux_noms %}<label class="case"><input type="checkbox" name="tous" value="1"><span>Ils sont plusieurs : chacun l’a écrit</span></label>{% endif %}
+<p class="note">Un accord écrit sur le prix existe : avant de noter que le vendeur renonce, appelez le titulaire de la carte.</p>{% endif %}
+<button type="submit" name="action" value="echouer" class="bouton bouton--doux bouton--large bouton--grave">Noter que la vente n’aboutit pas</button>
+</form></details>{% endif %}
+{% endblock %}

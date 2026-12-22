@@ -79,6 +79,7 @@
 <p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : dites-le à la personne qui le représente, puis notez-le ici.</p>
 <form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="{{ geste }}" class="bouton bouton--plein bouton--large">C’est dit à son représentant</button></form>
 {% elif offre.etat == "acceptee" %}<p class="note note--haut">Les deux sont prévenus. Prochaine étape : le notaire et la date du compromis.</p>
+{% if vente %}<a class="bouton bouton--plein bouton--large bouton--lien apres-liste" href="{% url 'vente' vente.pk %}">Suivre la vente</a>{% endif %}
 {% endif %}
 </section>
 {% if en_cours and geste != "autre" %}<details class="replie"{% if expiree %} open{% endif %}><summary>{% if expiree %}Le délai est repoussé par écrit{% else %}Prolonger ou retirer l’offre{% endif %}</summary>

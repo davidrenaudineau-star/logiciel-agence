@@ -1,0 +1,113 @@
+"""L'écran d'une vente, de l'offre acceptée à l'acte."""
+
+from datetime import datetime
+
+from django.core.exceptions import ValidationError
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+
+from . import mandats, offres, pieces, ventes
+from .models import Maison, Vente
+from .parcours import a_lui
+from .views import _jour, _propre, reserve_a_l_agence
+from .vues_visites import _personne, _vendeurs
+
+CHAMPS = ("vendeur", "acheteur", "meme", "quand", "lieu", "signe_le", "notifie_le", "pret_avant", "acte_avant",
+          "obtenu_le", "comment", "acte_le", "pourquoi", "par", "tous", "piece", "ne_le", "ne_a", "risque", "gel",
+          "decision")
+
+
+def _moment(texte):
+    try:
+        return timezone.make_aware(datetime.fromisoformat(texte))
+    except (ValueError, TypeError):
+        return None
+
+
+@reserve_a_l_agence
+def vente(request, pk):
+    """Une vente : son fil, et le seul geste qui attend."""
+    _propre(request)
+    fiche = get_object_or_404(Vente.objects.select_related("offre__acheteur", "mandat__maison"), pk=pk)
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=fiche.mandat.maison_id)
+    maintenant = timezone.now()
+    erreur, saisie = "", {}
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        saisie = {cle: request.POST.get(cle, "").strip() for cle in CHAMPS}
+        saisie["oui"] = [cle for cle in ventes.QUESTIONS if request.POST.get(f"q_{cle}")]
+        try:
+            if action == "dire":
+                ventes.noter(fiche, request.user, "dire", vu=request.POST.get("empreinte", ""))
+            elif action in ("controle", "refuser"):
+                ventes.noter(fiche, request.user, "controle", piece=saisie["piece"], ne_le=_jour(saisie["ne_le"]),
+                             ne_a=saisie["ne_a"], reponses={cle: cle in saisie["oui"] for cle in ventes.QUESTIONS},
+                             risque=saisie["risque"], gel=bool(saisie["gel"]), decision=saisie["decision"],
+                             accepte=action == "controle")
+            elif action in ("notaires", "dossier", "date_compromis", "signer", "retractation", "pret", "date_acte",
+                            "acter", "echouer"):
+                ventes.noter(fiche, request.user, action, vendeur=saisie["vendeur"], acheteur=saisie["acheteur"],
+                             meme=bool(saisie["meme"]), quand=_moment(saisie["quand"]), lieu=saisie["lieu"],
+                             signe_le=_jour(saisie["signe_le"]), notifie_le=_jour(saisie["notifie_le"]),
+                             pret_avant=_jour(saisie["pret_avant"]), acte_avant=_jour(saisie["acte_avant"]),
+                             obtenu_le=_jour(saisie["obtenu_le"]), comment=saisie["comment"],
+                             acte_le=_jour(saisie["acte_le"]), pourquoi=saisie["pourquoi"], par=saisie["par"],
+                             tous=bool(saisie["tous"]))
+            else:
+                raise ValidationError("Ce geste n’existe pas.")
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect("vente", fiche.pk)
+        fiche.refresh_from_db()
+    geste = ventes.etape(fiche, maintenant)
+    courrier = ventes.message(fiche, geste, request.user, maintenant) if ":" in geste else None
+    statut, presse = ventes.statut(fiche, maintenant)
+    mandat = offres.mandat_des_chiffres(maison)
+    prix = ventes.prix(fiche)
+    vendeurs = pieces.vendeurs(maison)
+    acheteur = fiche.offre.acheteur
+    controle = ventes.controle_de(fiche)
+    if fiche.etat == "compromis":
+        echecs = [cle for cle in ("retractation", "pret_refuse", "preemption")
+                  if not (cle == "retractation" and fiche.retractation_passee_le)
+                  and not (cle == "pret_refuse" and (not ventes.a_un_pret(fiche) or fiche.pret_obtenu_le))]
+    else:
+        echecs = ["offre_abandonnee"] if fiche.etat == "offre_acceptee" else []
+    sujet, detail = geste.split(":")[0], ""
+    if sujet == "delai" and fiche.fin_retractation_acheteur:
+        detail = f"l’acheteur peut se rétracter jusqu’au {ventes._jour(fiche.fin_retractation_acheteur)} inclus"
+    elif sujet == "pret" and fiche.pret_avant:
+        detail = f"offre de prêt attendue au plus tard le {ventes._jour(fiche.pret_avant)}"
+    elif sujet == "signer":
+        detail = f"rendez-vous le {ventes._moment(fiche.compromis_prevu_le)}"
+    elif sujet == "acter":
+        detail = f"rendez-vous le {ventes._moment(ventes._acte_a(fiche))}"
+    if not saisie:
+        saisie = {"vendeur": fiche.notaire_vendeur, "acheteur": fiche.notaire_acheteur, "meme": fiche.meme_notaire,
+                  "lieu": (fiche.acte_lieu or fiche.compromis_lieu or fiche.notaire_vendeur) if geste == "date_acte"
+                  else (fiche.compromis_lieu or fiche.notaire_vendeur),
+                  "piece": controle.piece_type if controle else "",
+                  "ne_le": acheteur.ne_le.strftime("%d/%m/%Y") if acheteur.ne_le else "", "ne_a": acheteur.ne_a,
+                  "risque": controle.niveau_risque if controle else "", "oui": []}
+    return render(request, "agence/vente.html", {
+        "onglet": "dossiers", "maison": maison, "vente": fiche, "offre": fiche.offre, "erreur": erreur, "saisie": saisie,
+        "geste": geste, "sujet": sujet, "detail": detail, "points": ventes.points(fiche, maintenant), "statut": statut,
+        "presse": presse, "a_faire": ventes.a_faire(fiche, maintenant), "qui": offres.nom_de(fiche.offre),
+        "courrier": courrier, "empreinte": offres.empreinte(courrier[3]) if courrier else "",
+        "envoi": (_personne(acheteur) if courrier[0] == "acheteur" else _vendeurs(maison)) if courrier else {},
+        "prix": prix, "net": offres.net_vendeur(prix, mandat) if mandat else None,
+        "vendeur": vendeurs[0] if vendeurs else None, "pret": ventes.a_un_pret(fiche),
+        "financement": offres.FINANCEMENTS.get(fiche.offre.financement, ""),
+        "manques": ventes.manques_au_notaire(maison) if fiche.etat == "offre_acceptee" else [],
+        "ecrits": offres.ECRITS, "echecs": [(cle, ventes.ECHECS[cle]) for cle in echecs],
+        "deux_noms": offres.a_plusieurs(fiche.offre), "plusieurs": offres.signataires(maison) > 1,
+        "risques": mandats.RISQUES.items(), "pieces_identite": mandats.PIECES.items(),
+        "questions": ventes.QUESTIONS.items(), "controle": controle,
+        "aujourd_hui": timezone.localdate().isoformat(),
+        "maintenant": timezone.localtime(maintenant).strftime("%Y-%m-%dT%H:%M"),
+        "fin": fiche.fin_retractation_acheteur, "terminee": bool(fiche.close_le),
+        "deplacable": fiche.etat == "offre_acceptee" and bool(fiche.compromis_prevu_le) and geste != "date_compromis",
+        "acte_deplacable": fiche.etat == "compromis" and bool(fiche.acte_heure) and geste != "date_acte",
+        "compromis_a": timezone.localtime(fiche.compromis_prevu_le).strftime("%Y-%m-%dT%H:%M") if fiche.compromis_prevu_le else "",
+    })

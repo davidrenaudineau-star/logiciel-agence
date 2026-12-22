@@ -703,6 +703,18 @@ class Vente(AvecResponsable):
     acte_prevu_le = models.DateField(null=True, blank=True)
     acte_le = models.DateField(null=True, blank=True)
     dossier_notaire_envoye_le = models.DateTimeField(null=True, blank=True)
+    meme_notaire = models.BooleanField(default=False)  # un seul notaire pour les deux
+    compromis_prevu_le = models.DateTimeField(null=True, blank=True)  # le rendez-vous de signature
+    compromis_lieu = models.CharField(max_length=200, blank=True)
+    # Le jour où le compromis signé est remis à l'acheteur, ou la lettre présentée : le délai court du lendemain.
+    compromis_notifie_le = models.DateField(null=True, blank=True)
+    retractation_passee_le = models.DateTimeField(null=True, blank=True)  # le notaire l'a confirmé
+    pret_obtenu_le = models.DateField(null=True, blank=True)
+    acte_heure = models.TimeField(null=True, blank=True)
+    acte_lieu = models.CharField(max_length=200, blank=True)
+    # Ce que chacun a lu en dernier : « vendeur:compromis » → le moment dit, tel que le message l'a écrit.
+    dits = models.JSONField(default=dict, blank=True)
+    close_le = models.DateTimeField(null=True, blank=True)  # tout est dit aux deux : plus rien à faire ici
 
 
 class Reclamation(AvecResponsable):
@@ -726,6 +738,7 @@ class Tache(AvecResponsable):
     genre = models.CharField(max_length=20, blank=True)  # appel, rendez_vous, ou rien pour une tâche simple
     # La tâche d'une offre mène à son écran, et se ferme quand le geste y est fait.
     offre = models.ForeignKey("Offre", null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
+    vente = models.ForeignKey("Vente", null=True, blank=True, on_delete=models.CASCADE, related_name="taches")
     lieu = models.CharField(max_length=200, blank=True)  # où se tient le rendez-vous, s'il n'est pas à la maison du dossier
     annulee_le = models.DateTimeField(null=True, blank=True)  # un rendez-vous annulé n'est pas « fait » : il ne se rouvre pas
     # Ce que la personne a lu en dernier. « su_pour » vide : elle connaît le moment et le lieu actuels.

@@ -37,6 +37,10 @@
 {% if resume_offres %}<li><a href="{% url 'offres' maison.pk %}">
 <span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M6 4.500h9l3 3V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5.500a1 1 0 0 1 1-1Z"/><path d="M8.500 15.500l2-2 1.500 1.500 3-3.500M8.500 9h4"/></svg></span>
 <span class="liste__texte"><b>Offres</b><span>{{ resume_offres }}</span></span>
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}
+{% if vente %}<li><a href="{% url 'vente' vente.pk %}">
+<span class="vignette vignette--maison" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="M4.500 11.500 12 5l7.500 6.500M6.500 10v8.500h11V10"/><path d="m9.500 14.500 1.800 1.800 3.400-3.600"/></svg></span>
+<span class="liste__texte"><b>Vente</b><span>{{ resume_vente }}</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endif %}</ul>
 
 <section aria-labelledby="t-contacts"><h2 id="t-contacts">Personnes</h2>
