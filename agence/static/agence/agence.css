@@ -874,3 +874,4 @@ button.bouton--lien{width:100%}
 .points--etat .point{min-height:56px}
 .sans-barre .page > .replie:last-child{margin-top:24px}
 @media (max-width:359px){.chiffres--deux dt{font-size:12px;white-space:nowrap}}
+.liste--offres .liste__texte > span{white-space:normal;overflow:visible}

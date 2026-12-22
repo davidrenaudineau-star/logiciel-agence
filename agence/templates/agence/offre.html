@@ -72,7 +72,7 @@
 <div class="actions actions--collees"><button type="submit" name="action" value="suite" class="bouton bouton--plein">Noter la réponse de l’acheteur</button></div>
 </form>
 {% elif geste and courrier %}
-{% if geste == "transmettre" %}<p class="note note--avant-courrier">Joignez au message l’offre telle que vous l’avez reçue : le vendeur lit l’écrit de l’acheteur, pas seulement ce résumé.</p>{% endif %}
+{% if geste == "transmettre" %}<p class="note note--avant-courrier">Joignez au message l’offre telle que vous l’avez reçue&nbsp;: le vendeur lit l’écrit de l’acheteur, pas seulement ce résumé.</p>{% endif %}
 {% include "agence/_courrier.html" with titre=courrier.1 texte=courrier.3 tel=envoi.tel mel=envoi.mel sujet=courrier.2 ouvert=True geste=geste libelle="C’est envoyé" plein=True cache="empreinte" cache_valeur=empreinte mel_d_abord=True %}
 {% elif geste %}
 <p class="note note--alerte note--bloc">Ce vendeur ne reçoit pas de message en direct : dites-le à la personne qui le représente, puis notez-le ici.</p>
