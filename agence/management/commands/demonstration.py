@@ -251,7 +251,7 @@ class Command(BaseCommand):
         visite.visiteur_prevenu_le = visite.confirmee_le = maintenant - timedelta(days=2) + timedelta(hours=3)
         visite.connu_vendeur = visite.connu_visiteur = visite.creneau
         visite.vendeur_confirme_le = visite.confirmee_le
-        visite.bon_envoye_le = visite.visiteur_prevenu_le
+        visite.bon_envoye_le = visite.adresse_ecrite_le = visite.visiteur_prevenu_le
         visite.accompagne = "Claire Bellon"
         visite.save()
         visite.visiteurs.set(visiteurs[:1])
@@ -281,7 +281,7 @@ class Command(BaseCommand):
                                            creneau=lundi_passe + timedelta(days=jour, hours=heure_ - 8),
                                            retour_saisi_le=lundi_passe + timedelta(days=jour, hours=heure_ - 7),
                                            suite="seconde_visite" if interet == "fort" else "relance",
-                                           vendeur_prevenu_le=lundi_passe, visiteur_prevenu_le=lundi_passe,
+                                           vendeur_prevenu_le=lundi_passe, visiteur_prevenu_le=lundi_passe, adresse_ecrite_le=lundi_passe,
                                            vendeur_d_accord_le=lundi_passe, confirmee_le=lundi_passe,
                                            bon_envoye_le=lundi_passe, vendeur_confirme_le=lundi_passe,
                                            freins="" if interet == "fort" else "travaux,prix",
@@ -300,6 +300,7 @@ class Command(BaseCommand):
         avant = en_attente.creneau - timedelta(days=2)
         en_attente.vendeur_prevenu_le = en_attente.vendeur_d_accord_le = avant
         en_attente.visiteur_prevenu_le = en_attente.confirmee_le = en_attente.bon_envoye_le = avant
+        en_attente.adresse_ecrite_le = avant
         en_attente.bon_de_visite_signe_le, en_attente.bon_comment = avant + timedelta(hours=1), "par SMS"
         en_attente.bon_reponse = "Lu et approuvé"
         en_attente.connu_vendeur = en_attente.connu_visiteur = en_attente.creneau

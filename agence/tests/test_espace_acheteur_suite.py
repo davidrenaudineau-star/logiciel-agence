@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from agence import courriers, espace, espace_acheteur, offres, ventes, visites
-from agence.models import Echange, Maison, Offre, Proprietaire, Recherche, Tache, Vente, Visite
+from agence.models import Echange, Maison, Offre, Proprietaire, Recherche, Tache, Utilisateur, Vente, Visite
 
 from .test_espace_acheteur import EspaceAcheteur, _propre
 
@@ -150,3 +150,105 @@ class SuiteAcheteur(EspaceAcheteur):
         self._passee(ancien, jours=200)
         self.assertFalse(espace_acheteur.suivi(ancien))
         self.assertNotEqual(espace.refus_d_ouvrir(ancien), "")
+
+    # Deuxième passage du contradicteur
+
+    def test_1_proposition_prolongee_apres_son_terme_non_redite(self):
+        self._sans_vente()
+        offre = self._chez_le_vendeur()
+        t0 = timezone.now() - timedelta(days=5)
+        offre = offres.noter(offre, self.titulaire, "reponse", reponse="contre_proposition", comment="par SMS", tous=True,
+                             montant=880000, jusqu_au=timezone.localdate() - timedelta(days=2), maintenant=t0)
+        offre = offres.noter(offre, self.titulaire, "acheteur", maintenant=t0)
+        self.assertIsNotNone(offre.acheteur_informe_le)
+        self.assertIn("arrivée à son terme", self._vue())
+        # Le vendeur maintient son prix par écrit ; rien n'est encore redit à l'acheteur.
+        offre = offres.noter(offre, self.titulaire, "prolonger", jusqu_au=timezone.localdate() + timedelta(days=5),
+                             comment="par SMS", tous=True)
+        self.assertEqual(offres.etape(offre), "redire")
+        page = self._vue()
+        self.assertNotIn("Le vendeur vous propose", page)
+        self.assertIn("arrivée à son terme", page)
+
+    def test_1b_proposition_prolongee_avant_son_terme_la_date_dite_reste(self):
+        self._sans_vente()
+        offre = self._chez_le_vendeur()
+        offre = offres.noter(offre, self.titulaire, "reponse", reponse="contre_proposition", comment="par SMS", tous=True,
+                             montant=880000, jusqu_au=timezone.localdate() + timedelta(days=2))
+        offre = offres.noter(offre, self.titulaire, "acheteur")
+        self.assertIn("Votre réponse est attendue jusqu’au", self._vue())
+        offres.noter(offre, self.titulaire, "prolonger", jusqu_au=timezone.localdate() + timedelta(days=6),
+                     comment="par SMS", tous=True)
+        self.assertIn("Votre réponse est attendue jusqu’au", self._vue())  # la date qu'on lui a écrite
+
+    def test_2_ancien_achat_et_nouvelle_recherche(self):
+        self._signe(jours=2)
+        Vente.objects.filter(pk=self.vente.pk).update(etat=Vente.Etat.ACTE, acte_le=timezone.localdate() - timedelta(days=400),
+                                                      compromis_le=timezone.localdate() - timedelta(days=480))
+        Recherche.objects.filter(personne=self.acheteur).update(etat=Recherche.Etat.A_ACHETE)
+        Recherche.objects.create(personne=self.acheteur, budget_max=700000, communes="Ventabren")
+        self.cle = espace.ouvrir(self.acheteur, self.titulaire)
+        page = self._vue()
+        self.assertIn("Votre recherche", page)
+        self.assertNotIn("vous êtes chez vous", page)
+        self.assertIn("Ventabren", page)
+
+    def test_3_ancien_achat_ne_tient_pas_le_lien(self):
+        Vente.objects.filter(pk=self.vente.pk).update(etat=Vente.Etat.ACTE, acte_le=timezone.localdate() - timedelta(days=400),
+                                                      compromis_le=timezone.localdate() - timedelta(days=480))
+        Recherche.objects.filter(personne=self.acheteur).update(etat=Recherche.Etat.A_ACHETE)
+        Recherche.objects.create(personne=self.acheteur, budget_max=700000, communes="Ventabren")
+        espace.ouvrir(self.acheteur, self.titulaire)
+        compte = Utilisateur.objects.get(personne=self.acheteur)
+        plus_tard = timezone.now() + timedelta(days=espace.VALIDITE_JOURS + 20)
+        self.assertFalse(espace.tenu_par_une_vente(self.acheteur, plus_tard))
+        self.assertFalse(espace.ouvert(compte, plus_tard))  # le lien de trois mois doit échoir
+
+    def test_4_delai_de_retractation_passe_de_date(self):
+        self._signe(jours=14)
+        vente = Vente.objects.get(pk=self.vente.pk)
+        self.assertLess(vente.fin_retractation_acheteur, timezone.localdate())
+        self.assertFalse(vente.retractation_passee_le)
+        page = self._vue()
+        self.assertNotIn("court jusqu’au", page)
+        self.assertNotIn("vous pouvez vous rétracter", page)
+
+    def test_5_reponse_non_dite_la_date_ne_bouge_pas(self):
+        self._sans_vente()
+        offre = self._chez_le_vendeur()
+        avant = self._vue()
+        self.assertIn("Valable jusqu’au", avant)
+        offres.noter(offre, self.titulaire, "reponse", reponse="refusee", comment="par SMS", tous=True)
+        apres = self._vue()
+        self.assertIn("Valable jusqu’au", apres)
+
+    def test_6_confirmation_de_vive_voix_sans_adresse_ecrite(self):
+        self._sans_vente()
+        Visite.objects.filter(visiteurs=self.acheteur).delete()
+        visite = None
+        for jours in range(2, 9):
+            try:
+                visite = visites.programmer(self.maison, self.acheteur, self._dans(jours), self.titulaire)
+                break
+            except ValidationError:
+                continue
+        for geste in ("vendeur", "accord", "confirmer"):
+            visite = visites.noter(visite, self.titulaire, geste)
+        self.assertIsNone(visite.bon_envoye_le)
+        page = self._vue()
+        self.assertNotIn(self.maison.adresse, page)
+
+    def test_7_refus_non_dit_sans_recherche(self):
+        self._sans_vente()
+        offre = self._chez_le_vendeur()
+        Visite.objects.filter(visiteurs=self.acheteur, creneau__gte=timezone.now()).delete()
+        Recherche.objects.filter(personne=self.acheteur).delete()  # venu par une visite, sans recherche notée
+        self.assertTrue(espace_acheteur.suivi(self.acheteur))
+        offres.noter(offre, self.titulaire, "reponse", reponse="refusee", comment="par SMS", tous=True)
+        self.assertTrue(espace_acheteur.suivi(self.acheteur))  # il ne sait rien : son espace ne se ferme pas
+
+    def test_8_pret_date_limite_passee(self):
+        self._signe(jours=14)
+        vente = Vente.objects.get(pk=self.vente.pk)
+        plus = timezone.now() + timedelta(days=70)
+        c = espace_acheteur.carnet(self.acheteur, plus)

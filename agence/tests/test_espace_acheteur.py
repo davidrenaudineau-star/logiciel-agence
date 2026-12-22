@@ -120,7 +120,12 @@ class EspaceAcheteur(_Socle):
         self.assertNotIn("Vos visites", self._vue())  # une visite dont il n'a pas reçu le moment ne se lit pas
         Visite.objects.filter(visiteurs=self.acheteur).update(connu_visiteur=F("creneau"), visiteur_prevenu_le=timezone.now())
         page = self._vue()
-        self.assertIn(self.maison.adresse, page)  # l'adresse lui a été écrite avec sa visite
+        self.assertIn("Vos visites", page)
+        self.assertNotIn(self.maison.adresse, page)  # l'adresse ne se lit que si un message parti la lui a écrite
+        Echange.objects.create(personne=self.acheteur, canal="message", suite="Votre visite",
+                               texte=f"Bonjour, rendez-vous au {self.maison.adresse}.")
+        page = self._vue()
+        self.assertIn(self.maison.adresse, page)
         self.assertIn("Votre recherche", page)
         self.assertIn("Vos visites", page)
         self.assertNotIn("note_interne", page)

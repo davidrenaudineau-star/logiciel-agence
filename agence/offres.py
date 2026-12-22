@@ -906,6 +906,8 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
         offre.date_a_redire = False
         if offre.etat != "contre_proposition":
             offre.date_dite = None  # la nouvelle date est lue : c'est elle qui vaut désormais
+        else:
+            offre.contre_date_dite = None
     elif quoi == "confirmer":
         parti("confirmer")
         offre.a_confirmer = ""
@@ -1039,6 +1041,8 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
         if jusqu_au is None or jusqu_au < jour or jusqu_au > jour + timedelta(days=VALIDITE_MAX):
             raise ValidationError(f"Notez la nouvelle date : à venir, à moins de {VALIDITE_MAX} jours.")
         if offre.etat == "contre_proposition":
+            if offre.acheteur_informe_le and not offre.date_a_redire:
+                offre.contre_date_dite = offre.contre_jusqu_au  # ce que l'acheteur a lu : son espace s'y tient
             offre.contre_jusqu_au = jusqu_au
             offre.date_a_redire = bool(offre.acheteur_informe_le)
         else:

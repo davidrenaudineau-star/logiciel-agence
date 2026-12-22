@@ -96,7 +96,10 @@ def tenu_par_une_vente(personne, maintenant=None):
     siennes = Vente.objects.filter(mandat__maison__in=maisons_ouvertes(personne, maintenant))
     if espace_acheteur.suivi(personne, maintenant):
         siennes = siennes | Vente.objects.filter(offre__acheteur=personne)
+    jour = timezone.localdate(maintenant)
     return any(vente.compromis_le and vente.compromis_le <= compte.espace_jusqu_au and not ventes.echouee(vente)
+               and not (vente.etat == Vente.Etat.ACTE and vente.acte_le
+                        and vente.acte_le + timedelta(days=APRES_L_ACTE_JOURS) < jour)
                for vente in siennes.distinct())
 
 

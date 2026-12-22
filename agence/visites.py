@@ -800,6 +800,7 @@ def noter(visite, auteur, quoi, comment="", reponse="", maintenant=None, vu=None
         _ouverte(visite, maintenant)
         _accord_d_abord(visite)
         visite.visiteur_prevenu_le, visite.connu_visiteur = maintenant, visite.creneau
+        visite.adresse_ecrite_le = visite.adresse_ecrite_le or maintenant  # son message porte l'adresse
         if not visite.bon_de_visite_signe_le:
             # Le texte est gardé tel qu'il est parti : c'est lui qui sera approuvé, pas une version d'après.
             visite.bon_envoye_le, visite.bon_texte = maintenant, texte_du_bon(visite)

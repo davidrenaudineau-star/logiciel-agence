@@ -625,6 +625,7 @@ class Visite(AvecResponsable):
     derogation = models.CharField(max_length=200, blank=True)  # seconde visite sans justificatif vu : pourquoi
     rappel_le = models.DateTimeField(null=True, blank=True)  # le jour dit au vendeur et au visiteur pour la suite
     bon_texte = models.TextField(blank=True)  # la reconnaissance telle qu'elle a été approuvée
+    adresse_ecrite_le = models.DateTimeField(null=True, blank=True)  # le visiteur a reçu l'adresse par écrit : ne s'efface plus
     bon_reponse = models.CharField(max_length=200, blank=True)  # la réponse du visiteur, mot pour mot
 
 
@@ -678,6 +679,7 @@ class Offre(AvecResponsable):
     contre_conditions = models.TextField(blank=True)  # ce que le vendeur demande en plus de son prix
     a_confirmer = models.CharField(max_length=10, blank=True)  # « date » ou « retrait » : l'écrit de l'acheteur reste à confirmer
     date_a_redire = models.BooleanField(default=False)  # le délai a été repoussé : l'autre partie ne le sait pas encore
+    contre_date_dite = models.DateField(null=True, blank=True)  # de même pour l'acheteur et la date de la proposition du vendeur
     date_dite = models.DateField(null=True, blank=True)  # la date de validité que le vendeur a lue, tant que la nouvelle reste à redire
 
     def au_prix_du_mandat(self):
