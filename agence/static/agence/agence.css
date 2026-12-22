@@ -923,5 +923,5 @@ button.bouton--lien{width:100%}
 /* Vente, quatrième passage */
 .lecture--pli{max-height:180px}
 .lecture--pli-court{max-height:154px}
-.saisie .choix + .bouton--lien{margin:6px 0 -10px}
+.saisie .choix + .bouton--lien{margin:6px 0 -6px}
 .courrier + form.apres-liste{margin-top:16px}
