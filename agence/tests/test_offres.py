@@ -55,7 +55,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertEqual((offre.montant, offre.etat, offre.au_nom_de), (850000, "recue", "Marc et Élise Jourdan"))
         self.client.post(self.nouvelle_offre, saisie)  # second appui : pas de doublon
         self.assertEqual(Offre.objects.count(), 1)
-        tache = Tache.objects.get(offre=offre, faite_le__isnull=True)
+        tache = Tache.objects.get(offre=offre, faite_le__isnull=True, genre="")
         self.assertIn("Transmettre au vendeur", tache.titre)
         self.assertContains(self.client.get(reverse("aujourd_hui")), reverse("offre", args=[offre.pk]))
         self.assertContains(self.client.get(self.liste), "À transmettre au vendeur")
@@ -95,9 +95,9 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertNotIn("autre offre", texte)
         offres.noter(offre, self.titulaire, "accuse")
         self.assertEqual(self._messages(self.acheteur), [texte])
-        tache = Tache.objects.get(offre=offre, faite_le__isnull=True)
-        self.assertIn("réponse écrite du vendeur attendue", tache.titre)
-        self.assertEqual(timezone.localdate(tache.pour_le), self.dans - timedelta(days=1))
+        tache = Tache.objects.get(offre=offre, faite_le__isnull=True, genre="")
+        self.assertIn("relancer le vendeur", tache.titre)
+        self.assertEqual(timezone.localdate(tache.pour_le), offres._jour_travaille(self.dans - timedelta(days=1)))
 
     def test_le_vendeur_accepte_par_ecrit(self):
         offre = self._chez_le_vendeur()
@@ -141,10 +141,10 @@ class Offres(test_ecrans.AcheteursEtVisites):
         for mot in ("vous propose 875\u00a0000\u00a0€", "par écrit", offres._jour(self.dans)):
             self.assertIn(mot, texte)
         with self.assertRaises(ValidationError):  # il n'a pas encore lu la proposition
-            offres.noter(offre, self.titulaire, "suite", reponse="acceptee", comment="par SMS")
+            offres.noter(offre, self.titulaire, "suite", reponse="acceptee", comment="par SMS", tous=True)
         offres.noter(offre, self.titulaire, "acheteur")
         self.assertContains(self.client.post(adresse, {"action": "suite", "reponse": "acceptee"}), "par quel écrit")
-        self.client.post(adresse, {"action": "suite", "reponse": "acceptee", "comment": "par SMS"})
+        self.client.post(adresse, {"action": "suite", "reponse": "acceptee", "comment": "par SMS", "tous": "1"})
         offre.refresh_from_db()
         self.assertEqual((offre.etat, offre.prix_convenu), ("acceptee", 875000))
         self.assertEqual(Vente.objects.get().offre, offre)
@@ -175,10 +175,11 @@ class Offres(test_ecrans.AcheteursEtVisites):
         seconde = offres.noter(seconde, self.titulaire, "reponse", reponse="contre_proposition", comment="par SMS",
                                tous=True, montant=880000, jusqu_au=self.dans)
         seconde = offres.noter(seconde, self.titulaire, "acheteur")
-        seconde = offres.noter(seconde, self.titulaire, "suite", reponse="refusee", comment="par SMS")
+        seconde = offres.noter(seconde, self.titulaire, "suite", reponse="refusee", comment="par SMS", tous=True)
         a_qui, _, _, texte = offres.message(seconde, None, self.titulaire)
         self.assertEqual(a_qui, "vendeur")
-        self.assertIn("ne donnent pas suite à votre proposition de 880\u00a0000\u00a0€", texte)
+        self.assertIn("ont refusé par écrit votre proposition de 880\u00a0000\u00a0€", texte)
+        self.assertIn("leur offre de 860\u00a0000\u00a0€ ne tient plus non plus", texte)
         seconde = offres.noter(seconde, self.titulaire, "vendeur")
         self.assertTrue(seconde.close_le)
         self.assertFalse(Vente.objects.exists())
@@ -202,7 +203,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertEqual(offres.etape(premiere), "autre")
         with self.assertRaises(ValidationError):
             offres.noter(premiere, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
-        self.assertIn("Prévenir", Tache.objects.get(offre=premiere, faite_le__isnull=True).titre)
+        self.assertIn("Prévenir", Tache.objects.get(offre=premiere, faite_le__isnull=True, genre="").titre)
         texte = offres.message(premiere, None, self.titulaire)[3]
         self.assertIn("a accepté une autre offre", texte)
         for interdit in ("870", "Vidal"):
@@ -219,7 +220,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
             offres.noter(offre, self.titulaire, "reponse", maintenant=apres, reponse="acceptee", comment="par SMS", tous=True)
         with self.assertRaises(ValidationError):  # prolonger demande un écrit
             offres.noter(offre, self.titulaire, "prolonger", maintenant=apres, jusqu_au=apres.date() + timedelta(days=3))
-        offre = offres.noter(offre, self.titulaire, "prolonger", maintenant=apres, comment="par SMS",
+        offre = offres.noter(offre, self.titulaire, "prolonger", maintenant=apres, comment="par SMS", tous=True,
                              jusqu_au=apres.date() + timedelta(days=3))
         # Le vendeur avait lu l'ancienne date : il lit la nouvelle avant de répondre.
         self.assertEqual(offres.etape(offre, apres), "redire")
@@ -227,6 +228,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertEqual(a_qui, "vendeur")
         self.assertIn(offres._jour(apres.date() + timedelta(days=3)), texte)
         offre = offres.noter(offre, self.titulaire, "redire", maintenant=apres)
+        offre = offres.noter(offre, self.titulaire, "confirmer", maintenant=apres)  # l'acheteur a sa confirmation
         self.assertEqual(offres.etape(offre, apres), "reponse")
         plus_tard = apres + timedelta(days=5)
         texte = offres.message(offre, None, self.titulaire, plus_tard)[3]
@@ -237,10 +239,11 @@ class Offres(test_ecrans.AcheteursEtVisites):
 
     def test_offre_retiree_ou_remplacee(self):
         offre = self._chez_le_vendeur()
-        offre = offres.noter(offre, self.titulaire, "retirer", comment="par SMS")
+        offre = offres.noter(offre, self.titulaire, "retirer", comment="par SMS", tous=True)
         self.assertEqual(offres.etape(offre), "vendeur")  # il l'avait lue : il apprend qu'elle est retirée
         self.assertIn("retirent par écrit leur offre", offres.message(offre, None, self.titulaire)[3])
         offre = offres.noter(offre, self.titulaire, "vendeur")
+        offre = offres.noter(offre, self.titulaire, "confirmer")
         self.assertTrue(offre.close_le)
         premiere = self._chez_le_vendeur(montant=855000)
         nouvelle = self._offre(montant=865000)
@@ -287,8 +290,10 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertEqual(timezone.localdate(appel.pour_le), timezone.localdate(timezone.now() + timedelta(hours=2)))
         offre = offres.noter(offre, self.titulaire, "accuse")
         # La relance tombe la veille du dernier jour, pas le dernier matin.
-        relance = Tache.objects.get(offre=offre, faite_le__isnull=True)
-        self.assertEqual(timezone.localdate(relance.pour_le), self.dans - timedelta(days=1))
+        relance = Tache.objects.get(offre=offre, faite_le__isnull=True, genre="")
+        veille = offres._jour_travaille(self.dans - timedelta(days=1))  # jamais un dimanche ni un jour férié
+        self.assertEqual(timezone.localdate(relance.pour_le), veille)
+        self.assertNotEqual(veille.weekday(), 6)
         # Une offre au prix du mandat : on ne dit pas « libre de refuser » avant l'appel.
         au_prix = offres.message(self._offre(montant=895000, acheteur=self._acheteur(nom="Vidal").personne),
                                  "transmettre", self.titulaire)[3]
@@ -342,7 +347,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertContains(page, "L’autre offre en cours")
         # Une fois une offre acceptée, plus aucune ne se note : ni du même acheteur, ni d'un autre.
         premiere = offres.noter(premiere, self.titulaire, "acheteur")
-        offres.noter(premiere, self.titulaire, "suite", reponse="acceptee", comment="par SMS")
+        offres.noter(premiere, self.titulaire, "suite", reponse="acceptee", comment="par SMS", tous=True)
         for qui in (self.acheteur, autre):
             with self.assertRaises(ValidationError):
                 self._offre(montant=890000, acheteur=qui)
@@ -367,6 +372,114 @@ class Offres(test_ecrans.AcheteursEtVisites):
         offre = offres.noter(offre, self.titulaire, "accuse")
         with self.assertRaises(ValidationError):
             offres.noter(offre, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
+
+    # ---- second passage des relecteurs
+
+    def _luc(self):
+        personne = self._acheteur(nom="Blanc").personne
+        personne.prenom, personne.civilite, personne.conjoint = "Luc", "Monsieur", ""
+        personne.save()
+        return personne
+
+    def _propose(self, offre, jours=3, maintenant=None):
+        jour = timezone.localdate(maintenant) + timedelta(days=jours)
+        return offres.noter(offre, self.titulaire, "reponse", reponse="contre_proposition", comment="par SMS", tous=True,
+                            montant=880000, jusqu_au=jour, maintenant=maintenant)
+
+    def test_le_vendeur_tenu_par_sa_proposition_le_lit_dans_la_nouvelle_offre(self):
+        premiere = self._propose(self._chez_le_vendeur())
+        premiere = offres.noter(premiere, self.titulaire, "acheteur")
+        seconde = self._offre(acheteur=self._luc(), montant=870000)
+        texte = offres.message(seconde, None, self.titulaire)[3]
+        self.assertIn("à qui vous avez proposé 880\u00a0000\u00a0€ jusqu’au", texte)
+        self.assertIn("ce prix vous tient", texte)
+        self.assertIn("vous pouvez seulement refuser cette nouvelle offre, ou attendre", texte)
+        self.assertNotIn("libre", texte)
+        seconde = offres.noter(seconde, self.titulaire, "transmettre")
+        seconde = offres.noter(seconde, self.titulaire, "accuse")
+        with self.assertRaises(ValidationError):  # pas deux prix tenus à la fois
+            self._propose(seconde)
+        # L'acheteur de la première sait, par un appel, qu'une autre offre est arrivée.
+        self.assertTrue(Tache.objects.filter(offre=premiere, genre="appel", faite_le__isnull=True,
+                                             titre__contains="une autre offre est arrivée").exists())
+        # Sa nouvelle offre remplace la première : la proposition du vendeur n'a plus d'objet, et on le lui dit.
+        neuve = self._offre(montant=872000)
+        self.assertIn("Votre proposition de 880\u00a0000\u00a0€ n’a donc plus d’objet : ce prix ne vous engage plus",
+                      offres.message(neuve, None, self.titulaire)[3])
+
+    def test_deux_noms_deux_ecrits_et_la_date_redite_ne_survit_pas(self):
+        offre = self._propose(self._chez_le_vendeur())
+        offre = offres.noter(offre, self.titulaire, "acheteur")
+        with self.assertRaises(ValidationError):  # Marc et Élise : il faut l'écrit de chacun
+            offres.noter(offre, self.titulaire, "suite", reponse="acceptee", comment="par SMS")
+        with self.assertRaises(ValidationError):
+            offres.noter(offre, self.titulaire, "retirer", comment="par SMS")
+        autre = self._chez_le_vendeur(acheteur=self._luc(), montant=870000)
+        autre = offres.noter(autre, self.titulaire, "prolonger", comment="par SMS",
+                             jusqu_au=timezone.localdate() + timedelta(days=9))
+        self.assertTrue(autre.date_a_redire)
+        autre = offres.noter(autre, self.titulaire, "reponse", reponse="refusee", comment="par SMS", tous=True)
+        self.assertFalse(autre.date_a_redire)
+        self.assertEqual(offres.etape(autre), "acheteur")
+        self.assertIn("votre offre prend fin et ne vous engage plus", offres.message(autre, None, self.titulaire)[3])
+
+    def test_l_acheteur_recoit_la_confirmation_de_ce_qu_il_ecrit(self):
+        offre = self._chez_le_vendeur(acheteur=self._luc(), montant=870000)
+        jour = timezone.localdate() + timedelta(days=9)
+        offre = offres.noter(offre, self.titulaire, "prolonger", comment="par SMS", jusqu_au=jour)
+        offre = offres.noter(offre, self.titulaire, "redire")  # au vendeur d'abord
+        a_qui, _, _, texte = offres.message(offre, None, self.titulaire)
+        self.assertEqual((a_qui, offres.etape(offre)), ("acheteur", "confirmer"))
+        self.assertIn("est maintenue jusqu’au", texte)
+        offre = offres.noter(offre, self.titulaire, "confirmer")
+        self.assertEqual(offres.etape(offre), "reponse")
+        offre = offres.noter(offre, self.titulaire, "retirer", comment="par SMS")
+        self.assertEqual(offres.etape(offre), "vendeur")
+        self.assertNotIn("Aucune offre", offres.resume(self.maison))  # il reste un mot à dire
+        self.assertIn("Je vous appelle aujourd’hui pour en parler", offres.message(offre, None, self.titulaire)[3])
+        offre = offres.noter(offre, self.titulaire, "vendeur")
+        self.assertIsNone(offre.close_le)
+        self.assertIn("est retirée, et elle ne vous engage plus", offres.message(offre, None, self.titulaire)[3])
+        offre = offres.noter(offre, self.titulaire, "confirmer")
+        self.assertTrue(offre.close_le)
+        # L'appel promis au vendeur reste dû, rien d'autre.
+        restent = list(Tache.objects.filter(offre=offre, faite_le__isnull=True).values_list("genre", flat=True))
+        self.assertEqual(restent, ["appel"])
+
+    def test_proposition_expiree_avant_d_etre_dite_l_acheteur_est_prevenu(self):
+        offre = self._propose(self._chez_le_vendeur(), jours=1)
+        apres = timezone.now() + timedelta(days=3)
+        offre = offres.noter(offre, self.titulaire, "expiree", maintenant=apres)
+        self.assertIsNone(offre.close_le)  # l'acheteur n'a encore rien lu
+        a_qui, _, _, texte = offres.message(offre, None, self.titulaire, apres)
+        self.assertEqual(a_qui, "acheteur")
+        self.assertIn("votre offre prend fin", texte)
+        offre = offres.noter(offre, self.titulaire, "acheteur", maintenant=apres)
+        self.assertTrue(offre.close_le)
+
+    def test_les_promesses_du_second_passage(self):
+        offre = self._offre(acheteur=self._luc(), montant=870000, financement="pret")
+        offre = offres.noter(offre, self.titulaire, "transmettre")
+        self.assertTrue(Tache.objects.filter(offre=offre, titre__contains="accord de principe de sa banque",
+                                             faite_le__isnull=True).exists())
+        accuse = offres.message(offre, None, self.titulaire)[3]
+        self.assertIn("environ 7 à 8 % du prix", accuse)
+        self.assertNotIn("Les autres acheteurs savent", accuse)
+        offre = offres.noter(offre, self.titulaire, "accuse")
+        offre = offres.noter(offre, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
+        texte = offres.message(offre, None, self.titulaire)[3]
+        self.assertIn("Ce dépôt vous est rendu en entier si vous vous rétractez dans les dix jours", texte)
+        self.assertIn("Vous achetez avec un prêt : s’il vous est refusé", texte)
+        for geste in ("acheteur", "vendeur"):
+            self.assertNotIn(" ;", offres.message(offre, geste, self.titulaire)[3])
+        # Une vente qui échoue : « une autre offre est acceptée » n'est plus à dire.
+        autre = Offre.objects.create(maison=self.maison, acheteur=self.acheteur, montant=850000, etat="transmise",
+                                     recue_le=timezone.now(), responsable=self.titulaire)
+        Tache.objects.create(titre="Prévenir X : une autre offre est acceptée", offre=autre, maison=self.maison,
+                             pour_le=timezone.now(), responsable=self.titulaire)
+        offres.vente_non_aboutie(Vente.objects.get(offre=offre))
+        self.assertFalse(Tache.objects.filter(offre=autre, faite_le__isnull=True,
+                                              titre__contains="offre est acceptée").exists())
 
 
 for _nom in dir(test_ecrans.AcheteursEtVisites):  # les essais hérités sont déjà lancés ailleurs : pas deux fois

@@ -875,3 +875,10 @@ button.bouton--lien{width:100%}
 .sans-barre .page > .replie:last-child{margin-top:24px}
 @media (max-width:359px){.chiffres--deux dt{font-size:12px;white-space:nowrap}}
 .liste--offres .liste__texte > span{white-space:normal;overflow:visible}
+.points--etat .point:not(.point--fait):not(.point--cours) b{font-weight:500;color:var(--second)}
+.offre__etat{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
+.offre__etat .pastille{margin:0}
+.saisie--empile .champ label{flex-direction:column;align-items:flex-start;gap:0}
+.saisie--empile .champ label i{font-size:13px}
+.contact--noms .geste span{font-size:13px}
+.saisie.apres-liste{flex:none}

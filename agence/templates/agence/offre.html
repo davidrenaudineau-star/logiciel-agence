@@ -43,14 +43,14 @@
 {% if tenu %}<p class="note note--alerte note--bloc">Le vendeur a proposé {{ tenu.contre_montant|milliers }}&nbsp;€ à un autre acheteur jusqu’au {{ tenu.contre_jusqu_au|date:"j F"|lower }} : ce prix le tient. D’ici là, il peut seulement refuser cette offre.</p>{% endif %}
 <form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>La réponse écrite du vendeur</legend><div class="choix__options choix__options--pile">
-<label><input type="radio" name="reponse" value="acceptee"{% if saisie.reponse == "acceptee" %} checked{% endif %}><span>Il accepte</span></label>
-<label><input type="radio" name="reponse" value="contre_proposition"{% if saisie.reponse == "contre_proposition" %} checked{% endif %}><span>Il propose un autre prix</span></label>
-<label><input type="radio" name="reponse" value="refusee"{% if saisie.reponse == "refusee" %} checked{% endif %}><span>Il refuse</span></label>
+<label><input type="radio" name="reponse" value="acceptee"{% if saisie.reponse == "acceptee" %} checked{% endif %}><span>Accepte</span></label>
+<label><input type="radio" name="reponse" value="contre_proposition"{% if saisie.reponse == "contre_proposition" %} checked{% endif %}><span>Propose un autre prix</span></label>
+<label><input type="radio" name="reponse" value="refusee"{% if saisie.reponse == "refusee" %} checked{% endif %}><span>Refuse</span></label>
 </div></fieldset>
 <div class="groupe pour-contre">
-<p class="champ"><label for="id_montant"><span>Le prix qu’il propose</span><i>en euros, honoraires inclus</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" value="{{ saisie.montant }}" autocomplete="off"></p>
-<p class="champ"><label for="id_jusqu_au"><span>Il le maintient jusqu’au</span></label><input type="date" id="id_jusqu_au" name="jusqu_au" min="{{ aujourd_hui }}" value="{{ saisie.jusqu_au }}"></p>
-<p class="champ"><label for="id_conditions"><span>Ce qu’il demande en plus</span><i>facultatif · lu par l’acheteur</i></label><textarea id="id_conditions" name="conditions" rows="2" maxlength="1000" placeholder="Date de signature, meubles…">{{ saisie.conditions }}</textarea></p>
+<p class="champ"><label for="id_montant"><span>Le prix proposé</span><i>en euros, honoraires inclus</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" value="{{ saisie.montant }}" autocomplete="off"></p>
+<p class="champ"><label for="id_jusqu_au"><span>Maintenu jusqu’au</span></label><input type="date" id="id_jusqu_au" name="jusqu_au" min="{{ aujourd_hui }}" value="{{ saisie.jusqu_au }}"></p>
+<p class="champ"><label for="id_conditions"><span>Demandé en plus</span><i>facultatif · lu par l’acheteur</i></label><textarea id="id_conditions" name="conditions" rows="2" maxlength="1000" placeholder="Date de signature, meubles…">{{ saisie.conditions }}</textarea></p>
 </div>
 <fieldset class="choix"><legend>Par quel écrit</legend><div class="choix__options choix__options--pile">
 {% for e in ecrits %}<label><input type="radio" name="comment" value="{{ e }}"{% if saisie.comment == e %} checked{% endif %}><span>{{ e|capfirst }}</span></label>{% endfor %}
@@ -62,12 +62,13 @@
 {% elif geste == "suite" %}
 <form method="post" class="saisie apres-liste" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>La réponse écrite de l’acheteur</legend><div class="choix__options choix__options--pile">
-<label><input type="radio" name="reponse" value="acceptee"{% if saisie.reponse == "acceptee" %} checked{% endif %}><span>Il accepte {{ offre.contre_montant|milliers }}&nbsp;€</span></label>
-<label><input type="radio" name="reponse" value="refusee"{% if saisie.reponse == "refusee" %} checked{% endif %}><span>Il refuse</span></label>
+<label><input type="radio" name="reponse" value="acceptee"{% if saisie.reponse == "acceptee" %} checked{% endif %}><span>Accepte {{ offre.contre_montant|milliers }}&nbsp;€</span></label>
+<label><input type="radio" name="reponse" value="refusee"{% if saisie.reponse == "refusee" %} checked{% endif %}><span>Refuse</span></label>
 </div></fieldset>
 <fieldset class="choix"><legend>Par quel écrit</legend><div class="choix__options choix__options--pile">
 {% for e in ecrits %}<label><input type="radio" name="comment" value="{{ e }}"{% if saisie.comment == e %} checked{% endif %}><span>{{ e|capfirst }}</span></label>{% endfor %}
 </div></fieldset>
+{% if deux_noms %}<label class="case"><input type="checkbox" name="tous" value="1"{% if saisie.tous %} checked{% endif %}><span>Chacun des acheteurs a répondu par écrit</span></label>{% endif %}
 <p class="note note--avant">S’il propose un autre prix, c’est une nouvelle offre : <a href="{% url 'nouvelle_offre' maison.pk %}?personne={{ offre.acheteur.pk }}">notez-la</a>, elle remplace celle-ci.</p>
 <div class="actions actions--collees"><button type="submit" name="action" value="suite" class="bouton bouton--plein">Noter la réponse de l’acheteur</button></div>
 </form>
@@ -86,6 +87,7 @@
 <fieldset class="choix"><legend>Par quel écrit</legend><div class="choix__options choix__options--pile">
 {% for e in ecrits %}<label><input type="radio" name="comment" value="{{ e }}"><span>{{ e|capfirst }}</span></label>{% endfor %}
 </div></fieldset>
+{% if plusieurs or deux_noms %}<label class="case"><input type="checkbox" name="tous" value="1"><span>Ils sont plusieurs : chacun l’a écrit</span></label>{% endif %}
 <button type="submit" name="action" value="prolonger" class="bouton bouton--doux bouton--large">Noter la nouvelle date</button>
 {% if not expiree %}<p class="note">L’acheteur retire son offre : il l’écrit, puis vous le notez ici{% if offre.transmise_au_vendeur_le %}, et le vendeur est prévenu{% endif %}.</p>
 <button type="submit" name="action" value="retirer" class="bouton bouton--doux bouton--large">L’acheteur retire son offre par écrit</button>{% endif %}

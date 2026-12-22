@@ -10,7 +10,7 @@
 <p class="guide guide--petit">Recopiez l’écrit de l’acheteur, sans rien arrondir. Rien ne part au vendeur avant que vous l’ayez relu.</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% elif acceptee %}<p class="note note--alerte note--bloc">Une offre est déjà acceptée sur cette maison : le vendeur ne peut plus en accepter une autre.</p>{% endif %}
-<form method="post" class="saisie" novalidate>{% csrf_token %}
+<form method="post" class="saisie saisie--empile" novalidate>{% csrf_token %}
 {% if visiteurs %}<fieldset class="choix"><legend>Qui fait l’offre</legend>
 <div class="choix__options choix__options--pile">
 {% for v in visiteurs %}<label><input type="radio" name="personne" value="{{ v.pk }}"{% if choisie.pk == v.pk %} checked{% endif %}><span>{{ v }}</span></label>{% endfor %}

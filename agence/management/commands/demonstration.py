@@ -374,6 +374,7 @@ class Command(BaseCommand):
                                  conditions="Signature de l’acte souhaitée avant la fin juin.")
         offres.noter(premiere, agent, "transmettre", maintenant=maintenant - timedelta(days=1))
         offres.noter(premiere, agent, "accuse", maintenant=maintenant - timedelta(days=1) + timedelta(minutes=20))
+        Tache.objects.filter(offre=premiere, genre="appel").update(faite_le=maintenant - timedelta(hours=20))  # appelé hier
         offres.saisir(maisons[0], famille, agent, prix - 50000, (maintenant + timedelta(days=7)).date(),
                       "par courriel", "pret", apport=250000, maintenant=maintenant - timedelta(minutes=50))
         self.stdout.write("Faux dossiers créés. Connexion : demonstration / demonstration")

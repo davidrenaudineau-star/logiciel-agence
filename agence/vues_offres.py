@@ -41,8 +41,7 @@ def liste(request, pk):
     maintenant = timezone.now()
     mandat = offres.mandat_de(maison)
     toutes = [_ligne(o, maintenant) for o in maison.offres.select_related("acheteur").order_by("-recue_le", "-pk")]
-    ouvertes = [o for o in toutes if not o.close_le and o.etat in offres.EN_COURS + ("acceptee",)
-                and not offres.vente_echouee(o)]
+    ouvertes = [o for o in toutes if not o.close_le and not offres.vente_echouee(o)]
     if mandat is None and not toutes:
         raise Http404
     return render(request, "agence/offres.html", {
@@ -60,7 +59,8 @@ def nouvelle(request, pk):
     if mandat is None or not mandat.prix:
         raise Http404
     source = request.POST if request.method == "POST" else request.GET
-    visiteurs = offres.visiteurs_de(maison)
+    connus = set(a_lui(Personne.objects.all(), request.user).values_list("pk", flat=True))
+    visiteurs = [v for v in offres.visiteurs_de(maison) if v.pk in connus]  # pas la fiche suivie par un collègue
     choisie = a_lui(Personne.objects.all(), request.user).filter(pk=_entier(source.get("personne"))).first()
     if choisie is None and len(visiteurs) == 1 and request.method != "POST":
         choisie = visiteurs[0]
@@ -107,7 +107,7 @@ def offre(request, pk):
         saisie = {cle: request.POST.get(cle, "").strip()
                   for cle in ("reponse", "comment", "montant", "jusqu_au", "tous", "conditions")}
         try:
-            if action in ("transmettre", "accuse", "acheteur", "vendeur", "autre", "expiree", "redire"):
+            if action in ("transmettre", "accuse", "acheteur", "vendeur", "autre", "expiree", "redire", "confirmer"):
                 offres.noter(fiche, request.user, action, vu=request.POST.get("empreinte", ""))
             elif action in ("reponse", "suite", "prolonger", "retirer"):
                 offres.noter(fiche, request.user, action, reponse=saisie["reponse"], comment=saisie["comment"],
@@ -137,7 +137,7 @@ def offre(request, pk):
         "empreinte": offres.empreinte(courrier[3]) if courrier else "",
         "envoi": (_personne(fiche.acheteur) if courrier[0] == "acheteur" else _vendeurs(maison)) if courrier else {},
         "sans_vendeur": not vendeurs, "plusieurs": len(vendeurs) > 1, "vendeur": vendeurs[0] if vendeurs else None,
-        "ecrits": offres.ECRITS, "prix": prix, "net": offres.net_vendeur(prix, mandat) if mandat else None,
+        "ecrits": offres.ECRITS, "prix": prix, "deux_noms": offres.a_plusieurs(fiche), "net": offres.net_vendeur(prix, mandat) if mandat else None,
         "ecart": (prix - mandat.prix) if mandat and mandat.prix else None,
         "ecart_abs": abs(prix - mandat.prix) if mandat and mandat.prix else None,
         "financement": offres.FINANCEMENTS.get(fiche.financement, ""), "justificatif": bool(financement and financement.verifie_le),
