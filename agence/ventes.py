@@ -1236,17 +1236,17 @@ def lettre_d_avis(vente, temps="compromis", auteur=None):
     if temps == "acte":
         chez = f"chez {vente.notaire_vendeur}" if vente.notaire_vendeur else "chez le notaire"
         lignes.append(f"Conformément {du_mandat} que vous nous avez confié, nous vous informons que l’acte de vente de votre "
-                      f"bien situé {maison.adresse} a été signé {chez} le {vente.acte_le.strftime('%d/%m/%Y')} "
+                      f"bien situé {maison.adresse} a été signé le {vente.acte_le.strftime('%d/%m/%Y')} {chez}, "
                       f"avec {offres.nom_de(offre)}, au prix de {prix}. La vente est conclue.")
         if mandat.taux_honoraires:
-            du = round((offre.prix_convenu or offre.montant) * float(mandat.taux_honoraires) / 100)
+            du = offres.honoraires(offre.prix_convenu or offre.montant, mandat)
             lignes.append(f"Les honoraires de l’agence, prévus par le mandat, s’élèvent à {offres._euros(du)} toutes taxes "
                           "comprises.")
     else:
         lignes.append(f"Conformément {du_mandat} que vous nous avez confié, nous vous informons que le compromis de vente de "
                       f"votre bien situé {maison.adresse} a été signé le {vente.compromis_le.strftime('%d/%m/%Y')} avec "
                       f"{offres.nom_de(offre)}, au prix de {prix}.")
-        if vente.acte_prevu_le:
+        if vente.acte_prevu_le and not vente.acte_le:
             lignes.append("La signature de l’acte chez le notaire est prévue au plus tard le "
                           f"{vente.acte_prevu_le.strftime('%d/%m/%Y')}.")
     signataire = auteur.get_full_name() if auteur else ""

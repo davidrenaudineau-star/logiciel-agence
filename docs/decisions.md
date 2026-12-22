@@ -280,3 +280,17 @@ Pour l'avocat : tous les textes de la page sont des projets. En particulier : pr
 Restes de confort : exemple chiffré des honoraires après une baisse de prix ; adresse de courriel avec apostrophe.
 
 Notes : voir le journal du tableau de bord.
+
+## 33. Après les réponses de l'équipe juridique aux 21 points prioritaires (23 décembre 2026)
+
+Le fondateur n'a pas d'avocat pour l'instant : l'équipe juridique a répondu elle-même (document « Réponses de l'équipe juridique », niveaux de certitude dits). Ce qui change dans le logiciel, sans dépense :
+
+- **Le vendeur est informé deux fois**, par un écrit avec preuve de remise : dans les huit jours du compromis, puis de nouveau dans les huit jours de l'acte (le texte ne dit pas lequel est « l'opération »). Deux tâches, deux blocs en bas de l'écran de la vente, deux lettres prêtes à copier (objet, numéro du mandat, notaire, prix, honoraires après l'acte, date, signataire). Chaque tâche ne se ferme que par sa preuve ; une lettre oubliée reste due après l'acte et dossier clos.
+- **Pièces d'identité** : carte d'identité, passeport ou titre de séjour. Le permis de conduire n'est plus proposé.
+- **Déjà conforme, vérifié** : fiche d'information, formulaire de rétractation et exemplaire remis, notés avec l'heure ; numéro du registre pris juste avant la signature (il doit figurer sur l'exemplaire du vendeur), un numéro non signé reste au registre et ne sert plus ; annonce et diagnostics bloqués pendant les quatorze jours sans demande écrite du vendeur. Pas de blocage de sept jours : cette règle interdit seulement d'encaisser, et l'agence n'encaisse rien avant l'acte.
+
+À faire ensuite : bloc de mentions au pied des courriels préparés (pas des SMS) ; avec la signature en ligne, la demande de commencer avant la fin du délai et les avenants par le même prestataire, et le bouton « renoncer au contrat » ; mention « image modifiée par IA » le jour où une photo est retouchée.
+
+Restes de confort : date de l'avis de réception et copie de la preuve ; nom et adresse du destinataire dans la lettre ; signaler au titulaire un contrôle ancien fait sur un permis.
+
+Notes : voir le journal du tableau de bord.
