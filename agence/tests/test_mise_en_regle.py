@@ -1,8 +1,9 @@
 """Mise en règle : ce que la loi demande et que le logiciel ne faisait pas encore."""
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from agence import offres, ventes
-from agence.models import Controle, Vente
+from agence.models import Controle, CopiePiece, Journal, Vente
 
 from . import test_offres
 
@@ -31,9 +32,41 @@ class ControleDesLOffre(_Socle):
         self.assertContains(self.client.post(adresse, self._saisie(gel="")), "registre des gels")
         self.assertContains(self.client.post(adresse, self._saisie(q_fonds="1")), "ne peut pas être")
         self.assertFalse(Controle.objects.filter(personne=self.acheteur).exists())
-        self.assertRedirects(self.client.post(adresse, self._saisie()), reverse("offre", args=[offre.pk]))
-        self.assertTrue(Controle.objects.get(personne=self.acheteur, maison=self.maison).valide)
-        self.assertContains(self.client.get(reverse("offre", args=[offre.pk])), "Identité de l’acheteur vérifiée")
+        reponse = self.client.post(adresse, self._saisie())
+        controle = Controle.objects.get(personne=self.acheteur, maison=self.maison)
+        self.assertTrue(controle.valide)
+        self.assertRedirects(reponse, reverse("copies_identite", args=[controle.pk]))  # la copie se joint dans la foulée
+        page = self.client.get(reverse("offre", args=[offre.pk]))
+        self.assertContains(page, "Identité de l’acheteur vérifiée")
+        self.assertContains(page, "Il manque la copie de la pièce")
+
+    def test_la_copie_de_la_piece_est_gardee_et_protegee(self):
+        offre = self._offre()
+        self.client.post(reverse("offre_controle", args=[offre.pk]), self._saisie())
+        controle = Controle.objects.get(personne=self.acheteur)
+        adresse = reverse("copies_identite", args=[controle.pk])
+        self.assertContains(self.client.get(adresse), "Aucune copie rangée")
+        self.assertContains(self.client.post(adresse, {}), "Choisissez la photo")
+        faux = SimpleUploadedFile("piece.jpg", b"pas une image", content_type="image/jpeg")
+        self.assertContains(self.client.post(adresse, {"fichier": faux}), "Seuls un PDF ou une photo")
+        photo = SimpleUploadedFile("piece.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, content_type="image/png")
+        self.assertRedirects(self.client.post(adresse, {"fichier": photo, "pour": "Marc Jourdan"}), adresse)
+        copie = CopiePiece.objects.get(controle=controle)
+        self.assertEqual(copie.pour, "Marc Jourdan")
+        self.assertNotContains(self.client.get(reverse("offre", args=[offre.pk])), "Il manque la copie")
+        # La lecture est servie après contrôle des droits, et notée au journal.
+        reponse = self.client.get(reverse("copie_identite", args=[copie.pk]))
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse["Cache-Control"], "private, no-store")
+        self.assertTrue(Journal.objects.filter(action="copie de pièce d'identité consultée", auteur=self.titulaire).exists())
+        # Un négociateur qui ne suit pas la maison ne voit ni la page ni le fichier ; le client non plus.
+        self.maison.responsable = self.titulaire
+        self.maison.save()
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.get(adresse).status_code, 404)
+        self.assertEqual(self.client.get(reverse("copie_identite", args=[copie.pk])).status_code, 404)
+        self.client.logout()
+        self.assertNotEqual(self.client.get(reverse("copie_identite", args=[copie.pk])).status_code, 200)
 
     def test_le_controle_fait_a_l_offre_n_est_pas_redemande_a_la_vente(self):
         offre = self._chez_le_vendeur()

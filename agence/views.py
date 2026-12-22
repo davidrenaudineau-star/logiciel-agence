@@ -1062,7 +1062,7 @@ def mandat(request, pk):
 def controle_d_identite(request, pk, proprietaire):
     """Le contrôle contre le blanchiment d'un propriétaire : ce qui a été vu, et la décision de l'agent."""
     _propre(request)
-    from . import mandats
+    from . import identites, mandats
     maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
     lien = get_object_or_404(maison.proprietaires.select_related("personne"), pk=proprietaire)
     fiche = mandats.mandat_de(maison, request.user)
@@ -1113,6 +1113,7 @@ def controle_d_identite(request, pk, proprietaire):
                        "s_ne_a": connu.get("ne_a", ""), "beneficiaires": details.get("beneficiaires", "")})
     return render(request, "agence/controle.html", {
         "onglet": "dossiers", "maison": maison, "lien": lien, "controle": controle, "erreur": erreur,
+        "copie_manque": identites.manque(controle),
         "saisie": saisie, "risques": mandats.RISQUES.items(), "pieces": mandats.PIECES.items(),
         "questions": questions.items(), "phase": mandats.phase(fiche), "societe": societe,
         "represente": represente})

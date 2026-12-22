@@ -406,6 +406,18 @@ class Controle(models.Model):
         return bool(self.valide_par_id and self.valide_le and self.gel_avoirs_verifie_le and not self.refuse)
 
 
+class CopiePiece(models.Model):
+    """La copie de la pièce d'identité vue au contrôle : la loi demande de la garder cinq ans. Jamais montrée au client."""
+
+    controle = models.ForeignKey(Controle, on_delete=models.PROTECT, related_name="copies")
+    fichier = models.CharField(max_length=200)
+    genre = models.CharField(max_length=10)
+    empreinte = models.CharField(max_length=64)
+    pour = models.CharField(max_length=80, blank=True)  # à qui est la pièce, quand ils sont plusieurs
+    deposee_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    deposee_le = models.DateTimeField()
+
+
 class Piece(models.Model):
     class Visibilite(models.TextChoices):
         AGENCE = "agence", "Agence seulement"

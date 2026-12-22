@@ -38,6 +38,7 @@
 <p class="note note--sous-liste">Lutte contre le blanchiment : à faire dès l’offre, sans attendre la réponse du vendeur.</p>
 {% elif identite == "refuse" %}<p class="note note--alerte note--bloc">Contrôle d’identité refusé : seul le titulaire de la carte décide de la suite. <a href="{% url 'offre_controle' offre.pk %}">Voir</a></p>
 {% else %}<p class="note note--sous-liste">Identité de l’acheteur vérifiée. <a href="{% url 'offre_controle' offre.pk %}">Revoir</a></p>{% endif %}{% endif %}
+{% if copie_manque %}<p class="note note--alerte note--bloc">Il manque la copie de la pièce d’identité de l’acheteur. <a href="{% url 'copies_identite' controle_acheteur.pk %}">La joindre</a></p>{% endif %}
 
 <section aria-labelledby="t-fil"><h2 id="t-fil">Où elle en est</h2>
 <div class="points points--liens points--etat">

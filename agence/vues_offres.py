@@ -7,7 +7,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from . import offres, pieces, visites
+from . import identites, offres, pieces, visites
 from .models import Maison, Offre, Personne
 from .parcours import a_lui
 from .views import _entier, _jour, _propre, reserve_a_l_agence
@@ -33,6 +33,11 @@ def _compare(offre, mandat):
     vu = visites.financement_de(offre.acheteur)
     offre.justificatif = offres.justificatif_vu(offre)
     return offre
+
+
+def _dernier_controle(offre):
+    from . import ventes
+    return ventes.controle_de_l_offre(offre)
 
 
 def _identite(offre):
@@ -131,6 +136,8 @@ def controle(request, pk):
         else:
             messages.success(request, "Noté : l’identité de l’acheteur est vérifiée." if action == "controle"
                              else "Noté : contrôle refusé. Appelez le titulaire de la carte.")
+            if action == "controle":  # la copie de la pièce se joint dans la foulée
+                return redirect("copies_identite", ventes.controle_de_l_offre(fiche).pk)
             return redirect("offre", fiche.pk)
     if not saisie:
         saisie = {"piece": dernier.piece_type if dernier else "",
@@ -140,7 +147,7 @@ def controle(request, pk):
         "onglet": "dossiers", "maison": maison, "offre": fiche, "controle": dernier, "erreur": erreur, "saisie": saisie,
         "qui": offres.nom_de(fiche), "pieces_identite": mandats.PIECES.items(), "questions": ventes.QUESTIONS.items(),
         "risques": mandats.RISQUES.items(), "deux_noms": offres.a_plusieurs(fiche),
-        "conjoint": acheteur.conjoint})
+        "conjoint": acheteur.conjoint, "copie_manque": identites.manque(dernier)})
 
 
 @reserve_a_l_agence
@@ -196,5 +203,6 @@ def offre(request, pk):
         "tenu": offres.contre_en_cours(maison, fiche, maintenant),
         "en_cours": fiche.etat in offres.EN_COURS and not fiche.close_le,
         "aujourd_hui": timezone.localdate().isoformat(), "vente": getattr(fiche, "vente", None),
-        "identite": _identite(fiche),
+        "identite": _identite(fiche), "controle_acheteur": _dernier_controle(fiche),
+        "copie_manque": identites.manque(_dernier_controle(fiche)),
         "autres": [_compare(o, mandat) for o in offres.autres_en_cours(fiche, maintenant)]})

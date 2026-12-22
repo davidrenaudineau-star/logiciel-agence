@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from . import mandats, offres, pieces, ventes
+from . import identites, mandats, offres, pieces, ventes
 from .models import Maison, Vente
 from .parcours import a_lui
 from .views import _jour, _propre, reserve_a_l_agence
@@ -126,7 +126,7 @@ def vente(request, pk):
         "ecrits": offres.ECRITS, "echecs": [(cle, ventes.ECHECS[cle]) for cle in echecs],
         "deux_noms": offres.a_plusieurs(fiche.offre), "plusieurs": offres.signataires(maison) > 1,
         "risques": mandats.RISQUES.items(), "pieces_identite": mandats.PIECES.items(),
-        "questions": ventes.QUESTIONS.items(), "controle": controle,
+        "questions": ventes.QUESTIONS.items(), "controle": controle, "copie_manque": identites.manque(controle),
         "aujourd_hui": timezone.localdate().isoformat(),
         "maintenant": timezone.localtime(maintenant).strftime("%Y-%m-%dT%H:%M"),
         "fin": fiche.fin_retractation_acheteur, "terminee": bool(fiche.close_le),

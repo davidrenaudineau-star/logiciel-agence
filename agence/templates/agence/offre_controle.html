@@ -10,6 +10,7 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if controle.valide %}<p class="etat"><span class="pastille pastille--etat">Vérifiée</span>le {{ controle.valide_le|date:"j" }}&nbsp;{{ controle.valide_le|date:"F"|lower }}</p>
+<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'copies_identite' controle.pk %}">{% if copie_manque %}Joindre la copie de la pièce{% else %}Voir la copie de la pièce{% endif %}</a>
 <p class="note">Rien à refaire. Si un doute apparaît ensuite, notez-le ci-dessous : le dernier contrôle est celui qui compte.</p>{% endif %}
 {% include "agence/_controle_acheteur.html" %}
 {% endblock %}

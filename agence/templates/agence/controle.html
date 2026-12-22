@@ -11,6 +11,7 @@
 </header>
 {% if controle.refuse %}<p class="erreur erreur--bloc">Refus noté le {{ controle.valide_le|date:"j" }}&nbsp;{{ controle.valide_le|date:"F"|lower }} : {{ controle.decision }}</p>
 {% elif controle.valide %}<p class="etat"><span class="pastille pastille--etat">Validé</span>le {{ controle.valide_le|date:"j" }}&nbsp;{{ controle.valide_le|date:"F"|lower }}</p>{% endif %}
+{% if controle.valide %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'copies_identite' controle.pk %}">{% if copie_manque %}Joindre la copie de la pièce{% else %}Voir la copie de la pièce{% endif %}</a>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if societe %}<div class="groupe">
@@ -51,7 +52,7 @@
 <p class="champ"><label for="id_decision"><span>Votre décision</span><i>si doute ou refus</i></label>
 <textarea id="id_decision" name="decision" rows="2" maxlength="200" placeholder="Ce qui motive votre décision">{{ saisie.decision }}</textarea></p>
 </div>
-<p class="note">Si son nom figure au registre, ou si vous avez un doute&nbsp;: ne faites pas signer et appelez le titulaire de la carte. Ne dites jamais au vendeur qu’un doute existe, ni pourquoi vous refusez : le titulaire décide de la suite. Le logiciel ne garde ni copie ni numéro de la pièce, seulement son type et le jour où vous l’avez vue.</p>
+<p class="note">Si son nom figure au registre, ou si vous avez un doute&nbsp;: ne faites pas signer et appelez le titulaire de la carte. Ne dites jamais au vendeur qu’un doute existe, ni pourquoi vous refusez : le titulaire décide de la suite. Une fois le contrôle validé, joignez la copie de la pièce : la loi demande de la garder cinq ans.</p>
 {% if phase == "preparation" %}<div class="actions actions--collees actions--deux"><button type="submit" name="action" value="refuser" class="bouton bouton--second bouton--grave">Je refuse</button><button type="submit" name="action" value="valider" class="bouton bouton--plein">Valider le contrôle</button></div>
 {% elif phase == "a_signer" %}<div class="actions actions--collees"><button type="submit" name="action" value="refuser" class="bouton bouton--plein bouton--grave">Je refuse : ne pas signer</button></div>{% endif %}
 </form>
