@@ -3,6 +3,7 @@ from functools import wraps
 
 from django import forms
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
@@ -112,7 +113,7 @@ def aujourd_hui(request):
     return render(request, "agence/aujourd_hui.html", {
         "onglet": "aujourd_hui", "maintenant": maintenant, "liste": liste, "programme": programme,
         "phrase": phrase_du_jour(liste), "sans_reponse": len(liste["demandes_sans_reponse"]), "cochee": cochee,
-        "bloc_change_le": les_mentions.bloc_change_recemment(maintenant),
+        "bloc_change_le": les_mentions.bloc_a_recoller(request.user),
         "a_surveiller": sum(a["nombre"] for a in chiffres.alertes(request.user, maintenant=maintenant)),
     })
 
@@ -1283,6 +1284,10 @@ def reglage_agence(request):
     from . import mentions
     titulaire = request.user.role == request.user.Role.TITULAIRE
     erreur = ""
+    if request.method == "POST" and request.POST.get("action") == "recolle":
+        mentions.noter_le_recollage(request.user)
+        messages.success(request, "C’est noté : votre signature est à jour.")
+        return redirect("reglage_agence")
     if request.method == "POST":
         if not titulaire:  # chacun lit le bloc à coller dans sa messagerie ; seul le titulaire règle les mentions
             raise PermissionDenied
@@ -1302,6 +1307,9 @@ def reglage_agence(request):
     valeurs = mentions.valeurs()
     return render(request, "agence/reglage_agence.html", {
         "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "titulaire": titulaire, "reglees_le": mentions.reglees_le(),
+        "a_recoller": mentions.bloc_a_recoller(request.user),
+        "equipe": mentions.a_jour(get_user_model().objects.filter(is_active=True).exclude(role="client"))
+        if titulaire and mentions.reglees_le() else None,
         "pied": "\n".join(mentions.pied_de_courriel(request.user)) if mentions.lignes() else "",
         "pied_lignes": [re.sub(r"(?<=\d) (?=\d{3} ?€|€)", "\u00a0", ligne)
                         for ligne in mentions.pied_de_courriel(request.user)],

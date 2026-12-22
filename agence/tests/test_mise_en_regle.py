@@ -142,8 +142,13 @@ class MentionsEtAvis(_Socle):
         self.client.force_login(self.nego)
         page = self.client.get(adresse)
         self.assertContains(page, "Signature de vos courriels")
-        self.assertContains(page, "Bloc modifié pour la dernière fois le")
+        self.assertContains(page, "Je l’ai recollé")
         self.assertContains(self.client.get(reverse("aujourd_hui")), "recollez le bloc")
+        # Le rappel suit la personne : il s'arrête quand elle dit l'avoir recollé, pas avant.
+        self.client.post(adresse, {"action": "recolle"})
+        self.assertNotContains(self.client.get(reverse("aujourd_hui")), "recollez le bloc")
+        self.assertContains(self.client.get(adresse), "Votre signature est à jour")
+        self.assertIsNotNone(mentions.bloc_a_recoller(self.titulaire))
         # Un enregistrement qui ne change rien au bloc ne redate rien.
         self.client.force_login(self.titulaire)
         avant = Journal.objects.filter(action=mentions.BLOC_CHANGE).count()

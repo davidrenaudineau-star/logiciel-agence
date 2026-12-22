@@ -77,10 +77,37 @@ def reglees_le():
     return timezone.localdate(dernier.quand) if dernier else None
 
 
-def bloc_change_recemment(maintenant=None):
-    """Sa date si le bloc a changé depuis moins de trente jours : l'écran du jour le rappelle à chacun."""
-    le = reglees_le()
-    return le if le and (timezone.localdate(maintenant) - le).days < 30 and not manquantes() else None
+BLOC_RECOLLE = "bloc au pied des courriels recollé"
+
+
+def _dernier_changement():
+    return Journal.objects.filter(action=BLOC_CHANGE).order_by("-quand").first()
+
+
+def a_recolle(agent):
+    """Vrai si cet agent a dit avoir recollé le bloc depuis son dernier changement."""
+    dernier = _dernier_changement()
+    return bool(dernier) and Journal.objects.filter(action=BLOC_RECOLLE, auteur=agent, quand__gte=dernier.quand).exists()
+
+
+def bloc_a_recoller(agent):
+    """La date du dernier changement tant que cet agent n'a pas dit l'avoir recollé : le rappel suit la personne,
+    pas le calendrier. Rien tant qu'une mention manque : il n'y a alors rien à copier."""
+    dernier = _dernier_changement()
+    if not dernier or manquantes() or a_recolle(agent):
+        return None
+    return timezone.localdate(dernier.quand)
+
+
+def noter_le_recollage(agent):
+    if _dernier_changement() and not a_recolle(agent):
+        Journal.objects.create(auteur=agent, par_ia=False, action=BLOC_RECOLLE, objet="Agence")
+
+
+def a_jour(agents):
+    """(combien ont recollé, sur combien) : le titulaire voit où en est l'équipe."""
+    agents = list(agents)
+    return sum(1 for agent in agents if a_recolle(agent)), len(agents)
 
 
 def manquantes():
