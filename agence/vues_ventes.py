@@ -46,7 +46,9 @@ def vente(request, pk):
         saisie = {cle: request.POST.get(cle, "").strip() for cle in CHAMPS}
         saisie["oui"] = [cle for cle in ventes.QUESTIONS if request.POST.get(f"q_{cle}")]
         try:
-            if action == "dire":
+            if action == "avis":
+                ventes.noter_l_avis(fiche, request.user, request.POST.get("avis", ""))
+            elif action == "dire":
                 ventes.noter(fiche, request.user, "dire", vu=request.POST.get("empreinte", ""))
             elif action in ("controle", "refuser"):
                 ventes.noter(fiche, request.user, "controle", piece=saisie["piece"], ne_le=_jour(saisie["ne_le"]),
@@ -127,6 +129,8 @@ def vente(request, pk):
         "deux_noms": offres.a_plusieurs(fiche.offre), "plusieurs": offres.signataires(maison) > 1,
         "risques": mandats.RISQUES.items(), "pieces_identite": mandats.PIECES.items(),
         "questions": ventes.QUESTIONS.items(), "controle": controle, "copie_manque": identites.manque(controle),
+        "avis_avant": ventes.avis_au_vendeur(fiche), "avis_choix": ventes.AVIS.items(),
+        "avis_en_retard": bool(ventes.avis_au_vendeur(fiche) and ventes.avis_au_vendeur(fiche) < timezone.localdate()),
         "aujourd_hui": timezone.localdate().isoformat(),
         "maintenant": timezone.localtime(maintenant).strftime("%Y-%m-%dT%H:%M"),
         "fin": fiche.fin_retractation_acheteur, "terminee": bool(fiche.close_le),

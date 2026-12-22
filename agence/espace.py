@@ -521,7 +521,8 @@ def carnet(personne, maison, maintenant=None):
             etape["note"] = ("Votre prix est proposé" if not a_repondre else "Elle attend votre réponse"
                              if len(attendent) == 1 else "Elles attendent votre réponse")
     termine_sans_vente = bool(mandat and mandat.etat == Mandat.Etat.TERMINE and vente is None)
-    mentions = [Reglage.valeur_de(cle, "") for cle in ("agence_nom", "agence_siege", "agence_carte")]
+    from . import mentions as de_l_agence
+    mentions = de_l_agence.lignes()
     return {
         "maison": maison, "salut": salut(personne), "etapes": chemin,
         "passees": faites[:-1] if len(faites) > 3 else [], "montrees": [e for e in chemin if len(faites) <= 3

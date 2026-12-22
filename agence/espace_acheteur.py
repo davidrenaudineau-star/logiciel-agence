@@ -397,7 +397,8 @@ def carnet(personne, maintenant=None):
     ecrits = _ecrits(personne)
     maison = maison_en_vue(les_offres, rendez_vous_, personne)
     reponse = next((o for o in les_offres if o["ton"] == "reponse"), None) if vente is None else None
-    mentions = [Reglage.valeur_de(cle, "") for cle in ("agence_nom", "agence_siege", "agence_carte")]
+    from . import mentions as de_l_agence
+    mentions = de_l_agence.lignes()
     return {
         "salut": espace.salut(personne), "maison": maison, "lieu": _lieu(personne, maison) if maison else "",
         "phrase": phrase(personne, vente, chemin, les_offres, prochaine, prenom, maintenant),

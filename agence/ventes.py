@@ -1187,6 +1187,34 @@ def controler_acheteur(offre, auteur, maintenant=None, piece="", ne_le=None, ne_
                            else f"refusé : {decision.strip()[:150]}")
 
 
+AVIS = {"recommande": "Lettre recommandée avec avis de réception",
+        "recommande_electronique": "Lettre recommandée électronique",
+        "remis": "Écrit remis contre signature"}
+AVIS_JOURS = 8
+
+
+def avis_au_vendeur(vente):
+    """La date limite pour informer le vendeur de la vente conclue, avec preuve de remise ; None si c'est fait ou sans objet."""
+    if vente.vendeur_avise_le or not vente.compromis_le or echouee(vente):
+        return None
+    return vente.compromis_le + timedelta(days=AVIS_JOURS)
+
+
+def noter_l_avis(vente, auteur, comment, le=None):
+    if not vente.compromis_le:
+        raise ValidationError("Le compromis n’est pas encore signé.")
+    if comment not in AVIS:
+        raise ValidationError("Indiquez comment le vendeur a été informé : il faut une preuve de remise.")
+    jour = le or timezone.localdate()
+    if jour < vente.compromis_le or jour > timezone.localdate():
+        raise ValidationError("La date est entre la signature du compromis et aujourd’hui.")
+    vente.vendeur_avise_le, vente.vendeur_avise_comment = jour, comment
+    vente.save(update_fields=["vendeur_avise_le", "vendeur_avise_comment"])
+    Journal.objects.create(auteur=auteur, action="vendeur informé de la vente conclue", objet=f"Vente {vente.pk}",
+                           detail=AVIS[comment])
+    return vente
+
+
 def echecs_possibles(vente):
     if vente.etat == V.OFFRE_ACCEPTEE:
         dernier = controle_de(vente)

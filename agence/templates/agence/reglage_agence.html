@@ -1,0 +1,20 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Mentions de l’agence · Réglage{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
+<header class="tete">
+<p class="etiquette">Réglage de l’agence</p>
+<h1>Mentions de l’agence</h1>
+<p class="guide guide--petit">Elles s’ajoutent seules au pied des annonces et de l’espace des clients. C’est le titulaire de la carte qui les confirme.</p>
+</header>
+{% if manquantes %}<p class="note note--alerte note--bloc">Encore à remplir : {{ manquantes|join:", "|lower }}.</p>{% endif %}
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<div class="groupe">
+{% for cle, nom, aide, valeur in champs %}<p class="champ"><label for="id_{{ cle }}"><span>{{ nom }}</span>{% if aide %}<i>{{ aide }}</i>{% endif %}</label><input id="id_{{ cle }}" name="{{ cle }}" maxlength="120" value="{{ valeur }}"></p>
+{% endfor %}</div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+{% endblock %}

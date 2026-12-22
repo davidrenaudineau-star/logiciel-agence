@@ -11,6 +11,14 @@
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if copie_manque %}<p class="note note--alerte note--bloc">Il manque la copie de la pièce d’identité de l’acheteur. <a href="{% url 'copies_identite' controle.pk %}">La joindre</a></p>{% endif %}
+{% if avis_avant %}<form method="post" class="saisie saisie--empile" novalidate>{% csrf_token %}
+<p class="note {% if avis_en_retard %}note--alerte {% endif %}note--bloc">Informez le vendeur de la vente conclue par un écrit dont vous gardez la preuve de remise, avant le {{ avis_avant|jour_long }}.</p>
+<fieldset class="choix"><legend>Comment il a été informé</legend>
+<div class="choix__options choix__options--pile">
+{% for valeur, nom in avis_choix %}<label><input type="radio" name="avis" value="{{ valeur }}"><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>
+<button type="submit" name="action" value="avis" class="bouton bouton--doux bouton--large">Noter que le vendeur est informé</button>
+</form>{% endif %}
 <div class="contact contact--noms{% if tel_notaire %} contact--trois{% endif %}">
 {% if offre.acheteur.telephone %}<a class="geste geste--appel" href="tel:{{ offre.acheteur.telephone_normalise|default:offre.acheteur.telephone }}">{% include "agence/_icone_tel.html" %}<span>Acheteur<b>{{ offre.acheteur.prenom|default:offre.acheteur.nom }}</b></span></a>{% endif %}
 {% if vendeur.telephone %}<a class="geste geste--appel" href="tel:{{ vendeur.telephone_normalise|default:vendeur.telephone }}">{% include "agence/_icone_tel.html" %}<span>Vendeur<b>{{ vendeur.prenom|default:vendeur.nom }}</b></span></a>{% endif %}

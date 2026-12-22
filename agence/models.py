@@ -732,6 +732,9 @@ class Vente(AvecResponsable):
     pret_obtenu_le = models.DateField(null=True, blank=True)
     acte_heure = models.TimeField(null=True, blank=True)
     acte_lieu = models.CharField(max_length=200, blank=True)
+    # Le vendeur est informé de la vente conclue par un écrit dont on garde la preuve de remise, sous huit jours.
+    vendeur_avise_le = models.DateField(null=True, blank=True)
+    vendeur_avise_comment = models.CharField(max_length=60, blank=True)
     # Ce que chacun a lu en dernier : « vendeur:compromis » → le moment dit, tel que le message l'a écrit.
     dits = models.JSONField(default=dict, blank=True)
     close_le = models.DateTimeField(null=True, blank=True)  # tout est dit aux deux : plus rien à faire ici

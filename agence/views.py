@@ -1269,6 +1269,27 @@ def reglage_termites(request):
 
 
 @reserve_a_l_agence
+def reglage_agence(request):
+    """Ce que l'agence doit dire d'elle-même partout : réglé une fois, par le titulaire de la carte."""
+    from . import mentions
+    if request.user.role != request.user.Role.TITULAIRE:
+        raise PermissionDenied
+    erreur = ""
+    if request.method == "POST":
+        try:
+            mentions.regler(request.user, request.POST)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            messages.success(request, "Mentions de l’agence enregistrées.")
+            return redirect("reglage_agence")
+    valeurs = mentions.valeurs()
+    return render(request, "agence/reglage_agence.html", {
+        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(),
+        "champs": [(cle, nom, aide, request.POST.get(cle, "") if erreur else valeurs[cle]) for cle, nom, aide in mentions.CHAMPS]})
+
+
+@reserve_a_l_agence
 def dossier_des_pieces(request, pk, pour):
     """Toutes les pièces reçues en un fichier à joindre : pour le notaire, ou pour un visiteur."""
     from django.http import HttpResponse

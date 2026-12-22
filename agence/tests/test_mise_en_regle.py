@@ -2,7 +2,7 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from agence import offres, ventes
+from agence import mentions, offres, ventes
 from agence.models import Controle, CopiePiece, Journal, Vente
 
 from . import test_offres
@@ -95,3 +95,45 @@ class ControleDesLOffre(_Socle):
         self.maison.responsable = self.nego
         self.maison.save()
         self.assertContains(self.client.post(adresse, self._saisie(decision="Pièce revue")), "seul le titulaire")
+
+
+class MentionsEtAvis(_Socle):
+    def test_les_mentions_de_l_agence_se_reglent_une_fois(self):
+        adresse = reverse("reglage_agence")
+        self.assertContains(self.client.get(adresse), "Encore à remplir")
+        saisie = {"nom": "Agence Essai", "siege": "Siège : 1 rue Essai, 13100 Aix-en-Provence", "siren": "123 456 789",
+                  "carte": "CPI 1310 2027 000 000 001, CCI Aix-Marseille-Provence",
+                  "fonds": "Ne détient aucun fonds pour le compte de ses clients",
+                  "mediateur": "Médiateur Essai, mediateur.exemple", "bareme": "agence.exemple/honoraires"}
+        self.assertContains(self.client.post(adresse, saisie), "commence par https://")
+        self.assertRedirects(self.client.post(adresse, dict(saisie, bareme="https://agence.exemple/honoraires")), adresse)
+        lignes = "\n".join(mentions.lignes())
+        for mot in ("Agence Essai", "SIREN 123 456 789", "Ne détient aucun fonds", "Médiateur de la consommation : Médiateur Essai",
+                    "Barème des honoraires : https://agence.exemple/honoraires"):
+            self.assertIn(mot, lignes)
+        self.assertEqual(mentions.manquantes(), [])
+        # Réservé au titulaire de la carte.
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.get(adresse).status_code, 403)
+
+    def test_le_vendeur_est_informe_de_la_vente_avec_preuve(self):
+        from datetime import timedelta
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
+        offre = self._chez_le_vendeur()
+        offre = offres.noter(offre, self.titulaire, "reponse", reponse="acceptee", comment="par courriel", tous=True)
+        vente = Vente.objects.get(offre=offre)
+        self.assertIsNone(ventes.avis_au_vendeur(vente))  # rien à dire tant que le compromis n'est pas signé
+        with self.assertRaises(ValidationError):
+            ventes.noter_l_avis(vente, self.titulaire, "recommande")
+        Vente.objects.filter(pk=vente.pk).update(etat="compromis", compromis_le=timezone.localdate() - timedelta(days=2))
+        vente = Vente.objects.get(pk=vente.pk)
+        self.assertEqual(ventes.avis_au_vendeur(vente), vente.compromis_le + timedelta(days=8))
+        page = self.client.get(reverse("vente", args=[vente.pk]))
+        self.assertContains(page, "preuve de remise")
+        self.assertContains(self.client.post(reverse("vente", args=[vente.pk]), {"action": "avis"}), "preuve de remise")
+        self.client.post(reverse("vente", args=[vente.pk]), {"action": "avis", "avis": "recommande"})
+        vente = Vente.objects.get(pk=vente.pk)
+        self.assertEqual(vente.vendeur_avise_comment, "recommande")
+        self.assertIsNone(ventes.avis_au_vendeur(vente))
+        self.assertNotContains(self.client.get(reverse("vente", args=[vente.pk])), "Noter que le vendeur est informé")

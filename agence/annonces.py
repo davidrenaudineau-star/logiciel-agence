@@ -443,6 +443,9 @@ def mentions(annonce):
     if agence[0]:
         lignes.append(agence[0] + (f", SIREN {agence[1]}" if agence[1] else "")
                       + (f", {agence[2][0].lower()}{agence[2][1:]}" if agence[2] else "") + ".")
+    bareme = Reglage.valeur_de("agence_bareme", "")
+    if bareme:
+        lignes.append(f"Barème des honoraires : {bareme}")
     lignes.append(f"Référence {reference(annonce)}. Pour visiter, contactez l’agence en citant cette référence.")
     return lignes
 
