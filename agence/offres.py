@@ -68,13 +68,17 @@ def nom_propose(personne):
     return f"{personne} et {conjoint}"[:160]
 
 
-def a_plusieurs(offre):
+def deux_noms(nom):
     """Deux personnes, pas une société dont le nom contient « et » (SCI Terre et Mer)."""
     import re
-    nom = nom_de(offre)
+    nom = (nom or "").strip()
     if not nom or nom.split()[0].upper().rstrip(".") in ("SCI", "SARL", "SAS", "SASU", "EURL", "SA", "SNC"):
         return False
     return bool(re.search(r"\s(et|&)\s|,|\s/\s", nom, re.I))
+
+
+def a_plusieurs(offre):
+    return deux_noms(nom_de(offre))
 
 
 def mandat_des_chiffres(maison):
@@ -176,8 +180,12 @@ def refus_de_saisir(maison, acheteur, montant, jusqu_au, comment, financement, m
                 "cet écrit et prévenez l’acheteur ; si la vente n’aboutit pas, vous noterez son offre ici.")
     if acheteur is None:
         return "Choisissez la personne qui fait l’offre."
-    if " et " in (au_nom_de or nom_propose(acheteur)) and not tous:
+    if deux_noms((au_nom_de or "").strip() or nom_propose(acheteur)) and not tous:
         return "L’offre porte deux noms : il faut l’écrit, ou la confirmation écrite, de chacun."
+    ancienne = en_cours(maison).filter(acheteur=acheteur, etat="contre_proposition", acheteur_informe_le__isnull=True).first()
+    if ancienne and not expiree(ancienne, maintenant):
+        return (f"Le vendeur a proposé {_euros(ancienne.contre_montant)} à cet acheteur, qui ne le sait pas encore : "
+                "dites-le-lui d’abord, depuis son offre.")
     if pieces.vendeurs(maison) and acheteur in pieces.vendeurs(maison):
         return "Cette personne est le vendeur de la maison."
     if comment not in ECRITS:
@@ -513,7 +521,8 @@ def message(offre, geste=None, agent=None, maintenant=None):
         else:
             fin = ("Vous êtes libre d’accepter, de refuser ou de proposer un autre prix : c’est vous qui décidez. "
                    "Je vous appelle aujourd’hui pour en parler.")
-        fin += (f" Votre réponse compte quand elle est écrite : un SMS ou un courriel de {vous} suffit. Attention : "
+        if sous_mandat:
+            fin += (f" Votre réponse compte quand elle est écrite : un SMS ou un courriel de {vous} suffit. Attention : "
                 "un oui écrit vous engage à vendre à ce prix, et vous ne pourrez plus accepter une autre offre, même "
                 "plus élevée. Un autre prix proposé par écrit vous engage de la même façon, jusqu’à la date que vous "
                 "fixez ; c’est aussi refuser l’offre telle qu’elle est : si l’acheteur dit non, son offre ne tient plus. "
@@ -611,13 +620,17 @@ def message(offre, geste=None, agent=None, maintenant=None):
                 "\n\n".join([bonjour_acheteur, corps, suite, signature]))
     if geste == "vendeur":
         bonjour, jour = pieces._salut(maison), _appel_promis(maintenant)
-        attend = next((o for o in autres if o.etat == "transmise"), None)
-        if acceptee_de(maison) or not sous_mandat:
+        attendent = [o for o in autres if o.etat == "transmise"]
+        if acceptee_de(maison) or not sous_mandat or contre_en_cours(maison, offre, maintenant):
             reste = "Je vous appelle aujourd’hui pour en parler."
-        elif attend:
-            reste = (f"L’offre de {nom_de(attend)} ({_euros(attend.montant)}, valable jusqu’au "
-                     f"{_jour(attend.valable_jusqu_au)}) attend toujours votre réponse écrite : vous pouvez de nouveau "
-                     "l’accepter, la refuser ou proposer un autre prix. Je vous appelle aujourd’hui pour en parler.")
+        elif attendent:
+            un = len(attendent) == 1
+            reste = (("L’offre de " if un else "Les offres de ") + pieces._liste(
+                [f"{nom_de(o)} ({_euros(o.montant)}, valable jusqu’au {_jour(o.valable_jusqu_au)})" for o in attendent])
+                + (" attend" if un else " attendent") + " toujours votre réponse écrite : vous pouvez "
+                + ("de nouveau " if offre.contre_montant else "") + ("l’accepter, la refuser" if un else
+                                                                     "en accepter une, les refuser")
+                + " ou proposer un autre prix. Je vous appelle aujourd’hui pour en parler.")
         else:
             reste = "Votre maison reste en vente, et les visites continuent. Je vous appelle aujourd’hui pour en parler."
         lue = connue(offre) or offre
@@ -632,7 +645,7 @@ def message(offre, geste=None, agent=None, maintenant=None):
             if offre.financement in ("pret", "pret_relais"):
                 reserves += ", et le prêt obtenu"
             if offre.financement in ("pret_relais", "vente_prealable"):
-                reserves += f", et {_ils(offre, 'son', 'leur')} bien actuel vendu"
+                reserves = reserves.replace(", et le prêt", ", le prêt") + f" et {_ils(offre, 'son', 'leur')} bien actuel vendu"
             suite = ("La suite se passe chez le notaire, qui prépare le compromis. Après la signature, l’acheteur a dix "
                      f"jours pour se rétracter : la vente ne sera donc sûre qu’{reserves}. Vous recevez le prix le "
                      "jour de l’acte définitif, en général deux à trois mois après le compromis. À la signature du compromis, "
@@ -687,20 +700,27 @@ def message(offre, geste=None, agent=None, maintenant=None):
                  f"{_jour(offre.valable_jusqu_au)} inclus. J’attends {vous} d’ici là : oui, non, "
                  "ou un autre prix. Comme pour la première date, un oui écrit vous engage à vendre à ce prix ; sans "
                  f"réponse écrite le {_jour(offre.valable_jusqu_au)} au soir, l’offre prend fin.")
+        tenu = contre_en_cours(maison, offre, maintenant)
+        if not sous_mandat or tenu:
+            corps = corps.split(" J’attends ")[0] + (
+                " Notre mandat a pris fin : je ne peux plus recueillir votre accord." if not sous_mandat else
+                f" Tant que votre proposition de {_euros(tenu.contre_montant)} à {nom_de(tenu)} court, vous pouvez "
+                "seulement refuser cette offre, ou attendre.")
         return ("vendeur", "Au vendeur : l’offre est maintenue", "L’offre est maintenue",
                 "\n\n".join([pieces._salut(maison), corps, signature]))
     if geste == "confirmer":
         su = v("Le vendeur en est informé", "Les vendeurs en sont informés")
         if offre.etat == "retiree":
             corps = (f"J’ai bien reçu votre écrit : votre offre de {_euros(offre.montant)} pour {la_maison} est retirée, "
-                     "et elle ne vous engage plus. " + (su + ". " if offre.transmise_au_vendeur_le else "")
+                     "et elle ne vous engage plus. " + (su + ". " if offre.vendeur_informe_le else "")
                      + "Si une autre maison vous intéresse, écrivez-moi : je vous réponds dans la journée.")
             return ("acheteur", "À l’acheteur : retrait bien reçu", "Votre offre est retirée",
                     "\n\n".join([bonjour_acheteur, corps, signature]))
         corps = (f"J’ai bien reçu votre écrit : votre offre de {_euros(offre.montant)} pour {la_maison} est maintenue "
-                 f"jusqu’au {_jour(offre.valable_jusqu_au)} inclus. {su}. Jusqu’à cette date, un oui écrit de "
-                 f"{v('sa', 'leur')} part vous engage à acheter à ce prix. Je vous écris dès que j’ai une réponse, et au "
-                 "plus tard le lendemain de cette date.")
+                 f"jusqu’au {_jour(offre.valable_jusqu_au)} inclus.{' ' + su + '.' if pieces.vendeurs(maison) else ''} "
+                 + (f"Jusqu’à cette date, un oui écrit de {v('sa', 'leur')} part vous engage à acheter à ce prix. "
+                    if sous_mandat and not contre_en_cours(maison, offre, maintenant) else "")
+                 + "Je vous écris dès que j’ai une réponse, et au plus tard le lendemain de cette date.")
         return ("acheteur", "À l’acheteur : nouvelle date bien reçue", "Votre offre est maintenue",
                 "\n\n".join([bonjour_acheteur, corps, signature]))
     if geste == "expiree":
@@ -728,7 +748,7 @@ def message(offre, geste=None, agent=None, maintenant=None):
                  "compromis et le délai de rétractation : si vous voulez que je vous rappelle au cas où celle-ci "
                  "n’irait pas au bout, ou que je continue de chercher pour vous, dites-le-moi d’un mot. Je vous appelle "
                  "aujourd’hui pour en parler.")
-        return ("acheteur", "À l’acheteur : une autre offre est acceptée", "Votre offre",
+        return ("acheteur", "À l’acheteur : offre non retenue", "Votre offre",
                 "\n\n".join([bonjour_acheteur, corps, suite, signature]))
     return None
 
@@ -755,7 +775,8 @@ def _fermer_les_taches(offre, maintenant, appels=False):
     if not appels:
         taches = taches.exclude(genre="appel").exclude(genre="suivi")
     else:  # l'appel promis dans le dernier message reste dû
-        taches = taches.exclude(genre="appel", titre__contains="suite de l’offre")
+        taches = taches.exclude(genre="appel", titre__contains="suite de l’offre").exclude(
+            genre="appel", titre__contains="n’est pas retenue")
     taches.update(faite_le=maintenant)
 
 
@@ -799,6 +820,8 @@ def _tache(offre, auteur, maintenant):
               "vendeur": (f"Dire au vendeur la suite de l’offre de {qui}", vite),
               "autre": (f"Prévenir {qui} : une autre offre est acceptée", vite),
               "expiree": (f"Offre de {qui} : délai passé, le dire", vite)}
+    if geste == "reponse" and mandat_de(offre.maison) is None:
+        return
     if geste in titres:
         titre, quand = titres[geste]
         Tache.objects.create(titre=titre[:200], pour_le=quand, maison=offre.maison, offre=offre,
@@ -978,7 +1001,7 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
     elif quoi == "autre":
         parti("autre")
         offre.save()
-        _appel(offre, auteur, offre.acheteur, maintenant, "suite de l’offre, une autre est acceptée", True)
+        _appel(offre, auteur, offre.acheteur, maintenant, "son offre n’est pas retenue", True)
         offre.autre_dit_le, offre.close_le, offre.etat = maintenant, maintenant, "refusee"
         offre.motif = "Une autre offre a été acceptée"
     elif quoi == "expiree":
@@ -1008,6 +1031,9 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
             raise ValidationError("Ils sont plusieurs : il faut l’écrit de chacun.")
         if offre.etat == "contre_proposition" and contre_en_cours(offre.maison, offre, maintenant):
             raise ValidationError("Le vendeur a proposé un prix à un autre acheteur : il ne peut pas en maintenir deux.")
+        if offre.etat == "contre_proposition" and any(o.etat == "recue" for o in autres_en_cours(offre, maintenant)):
+            raise ValidationError("Une offre reçue n’est pas encore transmise au vendeur : il doit l’avoir lue avant de "
+                                  "maintenir son prix.")
         if jusqu_au is None or jusqu_au < jour or jusqu_au > jour + timedelta(days=VALIDITE_MAX):
             raise ValidationError(f"Notez la nouvelle date : à venir, à moins de {VALIDITE_MAX} jours.")
         if offre.etat == "contre_proposition":

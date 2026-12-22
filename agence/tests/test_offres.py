@@ -541,6 +541,40 @@ class Offres(test_ecrans.AcheteursEtVisites):
         comptant.au_nom_de = "SCI Terre et Mer"
         self.assertFalse(offres.a_plusieurs(comptant))
 
+    # ---- quatrième passage : les derniers points du contradicteur
+
+    def test_derniers_verrous(self):
+        # Deux noms, quelle que soit l'écriture : l'écrit de chacun, dès la saisie.
+        refus = offres.refus_de_saisir(self.maison, self._luc(), 870000, self.dans, "par SMS", "comptant",
+                                       au_nom_de="Luc & Anne Blanc", tous=False)
+        self.assertIn("deux noms", refus)
+        # Une proposition du vendeur pas encore dite ne s'efface pas sous une nouvelle offre du même acheteur.
+        offre = self._propose(self._chez_le_vendeur())
+        self.assertIn("dites-le-lui d’abord", offres.refus_de_saisir(
+            self.maison, self.acheteur, 872000, self.dans, "par SMS", "pret", au_nom_de=offre.au_nom_de))
+        offre = offres.noter(offre, self.titulaire, "acheteur")
+        # Le vendeur tenu par ce prix : une autre offre retirée ne lui rend pas sa liberté.
+        tiers = self._chez_le_vendeur(acheteur=self._luc(), montant=870000)
+        attente = self._chez_le_vendeur(acheteur=self._acheteur(nom="Roux").personne, montant=860000)
+        tiers = offres.noter(tiers, self.titulaire, "prolonger", comment="par SMS",
+                             jusqu_au=timezone.localdate() + timedelta(days=9))
+        redit = offres.message(tiers, None, self.titulaire)[3]
+        self.assertIn("vous pouvez seulement refuser cette offre, ou attendre", redit)
+        self.assertNotIn("un oui écrit vous engage", redit)
+        tiers = offres.noter(tiers, self.titulaire, "redire")
+        self.assertNotIn("vous engage à acheter", offres.message(tiers, None, self.titulaire)[3])
+        tiers = offres.noter(tiers, self.titulaire, "confirmer")
+        tiers = offres.noter(tiers, self.titulaire, "retirer", comment="par SMS")
+        texte = offres.message(tiers, None, self.titulaire)[3]
+        self.assertNotIn("accepter", texte)
+        self.assertIn("Je vous appelle aujourd’hui pour en parler", texte)
+        # Il ne maintient pas son prix tant qu'une offre reçue ne lui est pas transmise.
+        self._offre(acheteur=self._acheteur(nom="Morel").personne, montant=890000)
+        with self.assertRaises(ValidationError):
+            offres.noter(offre, self.titulaire, "prolonger", comment="par SMS", tous=True,
+                         jusqu_au=timezone.localdate() + timedelta(days=6))
+        self.assertTrue(attente.pk)
+
 
 for _nom in dir(test_ecrans.AcheteursEtVisites):  # les essais hérités sont déjà lancés ailleurs : pas deux fois
     if _nom.startswith("test_") and _nom not in vars(Offres):

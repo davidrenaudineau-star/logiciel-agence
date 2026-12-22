@@ -7,7 +7,7 @@
 <header class="tete tete--piece">
 <p class="etiquette">Offre de {{ qui }}</p>
 <h1>{{ prix|milliers }}&nbsp;€</h1>
-<p class="etat etat--tete etat--pile"><span class="pastille {% if presse %}pastille--retard{% elif a_faire or offre.etat == "acceptee" %}pastille--etat{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if offre.prix_convenu and offre.prix_convenu != offre.montant %}<span>offre de départ : {{ offre.montant|milliers }}&nbsp;€</span>{% elif en_cours and offre.etat == "contre_proposition" %}<span>le vendeur propose {{ offre.contre_montant|milliers }}&nbsp;€ jusqu’au {{ offre.contre_jusqu_au|date:"j F"|lower }}</span>{% elif en_cours and offre.valable_jusqu_au %}<span>valable jusqu’au {{ offre.valable_jusqu_au|date:"j F"|lower }}</span>{% elif offre.motif %}<span>{{ offre.motif|lower }}</span>{% endif %}</p>
+<p class="etat etat--tete etat--pile"><span class="pastille {% if presse %}pastille--retard{% elif a_faire or offre.etat == "acceptee" %}pastille--etat{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if offre.prix_convenu and offre.prix_convenu != offre.montant %}<span>offre de départ : {{ offre.montant|milliers }}&nbsp;€</span>{% elif en_cours and offre.etat == "contre_proposition" %}<span>le vendeur propose {{ offre.contre_montant|milliers }}&nbsp;€ jusqu’au {{ offre.contre_jusqu_au|date:"j F"|lower }}</span>{% elif en_cours and offre.valable_jusqu_au %}<span>{% if expiree %}valait{% else %}valable{% endif %} jusqu’au {{ offre.valable_jusqu_au|date:"j F"|lower }}</span>{% elif offre.motif %}<span>{{ offre.motif|lower }}</span>{% endif %}</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if net %}<dl class="chiffres chiffres--deux">

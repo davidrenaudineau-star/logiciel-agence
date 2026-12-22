@@ -887,3 +887,6 @@ button.bouton--lien{width:100%}
 .liste--offres .offre__etat .pastille--etat{color:var(--action)}
 .liste--offres .offre__etat .pastille--retard{color:var(--retard)}
 .liste--offres .offre__etat .pastille--attente{color:#3F4963}
+.case{padding:10px 14px}
+.etat--pile{text-wrap:balance}
+.courrier summary{padding-block:14px;box-sizing:border-box}

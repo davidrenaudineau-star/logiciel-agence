@@ -30,7 +30,7 @@ def _compare(offre, mandat):
     offre.net = offres.net_vendeur(offre.montant, mandat) if mandat else None
     offre.finance = offres.FINANCEMENTS.get(offre.financement, "")
     vu = visites.financement_de(offre.acheteur)
-    offre.justificatif = bool(vu and vu.verifie_le)
+    offre.justificatif = offres.justificatif_vu(offre)
     return offre
 
 
@@ -71,7 +71,7 @@ def nouvelle(request, pk):
         saisie = {cle: request.POST.get(cle, "").strip()
                   for cle in ("montant", "jusqu_au", "comment", "financement", "apport", "conditions", "au_nom_de", "tous")}
         try:
-            offre = offres.saisir(maison, choisie, request.user, _entier(saisie["montant"].replace(" ", "")),
+            offre = offres.saisir(maison, choisie, request.user, _entier(saisie["montant"].replace(" ", "").replace("\u00a0", "").replace("€", "")),
                                   _jour(saisie["jusqu_au"]), saisie["comment"], saisie["financement"],
                                   au_nom_de=saisie["au_nom_de"], apport=_entier(saisie["apport"].replace(" ", "")),
                                   conditions=saisie["conditions"], tous=bool(saisie["tous"]))
@@ -111,7 +111,7 @@ def offre(request, pk):
                 offres.noter(fiche, request.user, action, vu=request.POST.get("empreinte", ""))
             elif action in ("reponse", "suite", "prolonger", "retirer"):
                 offres.noter(fiche, request.user, action, reponse=saisie["reponse"], comment=saisie["comment"],
-                             montant=_entier(saisie["montant"].replace(" ", "")), jusqu_au=_jour(saisie["jusqu_au"]),
+                             montant=_entier(saisie["montant"].replace(" ", "").replace("\u00a0", "").replace("€", "")), jusqu_au=_jour(saisie["jusqu_au"]),
                              tous=bool(saisie["tous"]), conditions=saisie["conditions"])
             else:
                 raise ValidationError("Ce geste n’existe pas.")
@@ -140,11 +140,11 @@ def offre(request, pk):
         "ecrits": offres.ECRITS, "prix": prix, "deux_noms": offres.a_plusieurs(fiche), "net": offres.net_vendeur(prix, mandat) if mandat else None,
         "ecart": (prix - mandat.prix) if mandat and mandat.prix else None,
         "ecart_abs": abs(prix - mandat.prix) if mandat and mandat.prix else None,
-        "financement": offres.FINANCEMENTS.get(fiche.financement, ""), "justificatif": bool(financement and financement.verifie_le),
+        "financement": offres.FINANCEMENTS.get(fiche.financement, ""), "justificatif": offres.justificatif_vu(fiche),
         "visite": visite, "expiree": offres.expiree(fiche, maintenant),
         "au_prix": offres.au_prix_du_mandat(fiche) and fiche.etat in ("recue", "transmise"),
         "a_faire": offres.a_faire(fiche, maintenant), "sans_mandat": offres.mandat_de(maison) is None,
         "tenu": offres.contre_en_cours(maison, fiche, maintenant),
         "en_cours": fiche.etat in offres.EN_COURS and not fiche.close_le,
         "aujourd_hui": timezone.localdate().isoformat(),
-        "autres": [_compare(o, mandat) for o in offres.en_cours(maison) if o.pk != fiche.pk]})
+        "autres": [_compare(o, mandat) for o in offres.autres_en_cours(fiche, maintenant)]})
