@@ -27,9 +27,9 @@
 {% if manquantes %}<p class="note note--bloc">{% if titulaire %}Remplissez d’abord ce qui manque{% else %}Le titulaire de la carte n’a pas fini de remplir les mentions{% endif %} : le bloc se copiera ensuite, complet.</p>
 {% else %}<button type="button" class="bouton bouton--doux bouton--large js-copier" data-texte="{{ pied }}" data-fait="Bloc copié"><span>Copier ce bloc</span></button>
 {% if a_recoller %}<form method="post" class="pied-courriel__date">{% csrf_token %}
-<p class="note note--bloc">Le bloc a changé le {{ a_recoller|jour_long }}. Recollez-le dans votre messagerie, puis dites-le ici : le rappel s’arrêtera.</p>
-<button type="submit" name="action" value="recolle" class="lien-discret">Je l’ai recollé</button></form>
+<p class="note note--bloc pied-courriel__attend">Le bloc a changé le {{ a_recoller|jour_long }}. Recollez-le dans votre messagerie, puis dites-le ici : le rappel s’arrêtera.</p>
+<button type="submit" name="action" value="recolle" class="pied-courriel__fait">Je l’ai recollé</button></form>
 {% elif reglees_le %}<p class="note note--bloc pied-courriel__date">Bloc modifié pour la dernière fois le {{ reglees_le|jour_long }}. Votre signature est à jour.</p>{% endif %}
-{% if equipe %}<p class="note note--bloc">{{ equipe.0 }} sur {{ equipe.1 }} dans l’équipe {{ equipe.0|pluralize:"a,ont" }} recollé le bloc depuis ce changement.</p>{% endif %}{% endif %}
+{% if equipe %}<p class="note note--bloc">{{ equipe.phrase }}{% if equipe.restent %} Reste : {{ equipe.restent|join:", " }}.{% endif %}</p>{% endif %}{% endif %}
 </section>{% elif not titulaire %}<p class="note note--bloc">Le titulaire de la carte n’a pas encore rempli les mentions de l’agence. Le bloc à coller s’affichera ici.</p>{% endif %}
 {% endblock %}

@@ -105,9 +105,17 @@ def noter_le_recollage(agent):
 
 
 def a_jour(agents):
-    """(combien ont recollé, sur combien) : le titulaire voit où en est l'équipe."""
+    """Où en est l'équipe, pour le titulaire : la phrase, et le nom de ceux à qui le rappeler."""
     agents = list(agents)
-    return sum(1 for agent in agents if a_recolle(agent)), len(agents)
+    restent = [agent.get_full_name() or agent.username for agent in agents if not a_recolle(agent)]
+    faits = len(agents) - len(restent)
+    if not restent:
+        phrase = "Toute l’équipe a recollé le bloc depuis ce changement."
+    elif not faits:
+        phrase = "Personne n’a encore recollé le bloc depuis ce changement."
+    else:
+        phrase = f"{faits} sur {len(agents)} dans l’équipe {'a' if faits == 1 else 'ont'} recollé le bloc."
+    return {"phrase": phrase, "restent": restent}
 
 
 def manquantes():
