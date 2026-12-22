@@ -1299,7 +1299,7 @@ def reglage_agence(request):
     return render(request, "agence/reglage_agence.html", {
         "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "titulaire": titulaire,
         "pied": "\n".join(mentions.pied_de_courriel(request.user)) if mentions.lignes() else "",
-        "pied_lignes": [re.sub(r"(?<=\d) (?=\d{3}\b|€)", "\u00a0", ligne)
+        "pied_lignes": [re.sub(r"(?<=\d) (?=\d{3} ?€|€)", "\u00a0", ligne)
                         for ligne in mentions.pied_de_courriel(request.user)],
         "champs": [(cle, nom, aide, request.POST.get(cle, "") if erreur else valeurs[cle]) for cle, nom, aide in mentions.CHAMPS]})
 
