@@ -47,6 +47,8 @@ def vente(request, pk):
         saisie["oui"] = [cle for cle in ventes.QUESTIONS if request.POST.get(f"q_{cle}")]
         try:
             if action in ("avis", "avis_corriger"):
+                if request.POST.get("avis_le", "").strip() and not _jour(request.POST.get("avis_le", "").strip()):
+                    raise ValidationError("La date d’envoi n’est pas lisible : écrivez-la comme 21/12/2026.")
                 ventes.noter_l_avis(fiche, request.user, request.POST.get("avis", ""),
                                     le=_jour(request.POST.get("avis_le", "").strip()) or None,
                                     reference=request.POST.get("avis_reference", ""), corriger=action == "avis_corriger")
@@ -133,7 +135,10 @@ def vente(request, pk):
         "questions": ventes.QUESTIONS.items(), "controle": controle, "copie_manque": identites.manque(controle),
         "avis_avant": ventes.avis_au_vendeur(fiche), "avis_choix": ventes.AVIS.items(),
         "avis_lettre": ventes.lettre_d_avis(fiche) if fiche.compromis_le else "",
-        "avis_fait": ventes.AVIS.get(fiche.vendeur_avise_comment, "") if fiche.vendeur_avise_le else "",
+        "avis_fait": (ventes.AVIS.get(fiche.vendeur_avise_comment, "")
+                      if fiche.vendeur_avise_le and not ventes.echouee(fiche) else ""),
+        "avis_ouvert": bool(ventes.avis_au_vendeur(fiche)
+                            and (ventes.avis_au_vendeur(fiche) - timezone.localdate()).days <= 3),
         "aujourd_hui_iso": timezone.localdate().isoformat(),
         "avis_en_retard": bool(ventes.avis_au_vendeur(fiche) and ventes.avis_au_vendeur(fiche) < timezone.localdate()),
         "aujourd_hui": timezone.localdate().isoformat(),

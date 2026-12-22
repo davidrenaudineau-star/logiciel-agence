@@ -2,6 +2,7 @@
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -22,11 +23,12 @@ def copies(request, pk):
         fichiers = request.FILES.getlist("fichier") or [None]
         ranges = 0
         try:
-            for fichier in fichiers:
-                identites.deposer(controle, request.user, fichier, request.POST.get("pour", ""))
-                ranges += 1
+            with transaction.atomic():  # un fichier refusé : rien du lot n'est rangé, et on le dit
+                for fichier in fichiers:
+                    identites.deposer(controle, request.user, fichier, request.POST.get("pour", ""))
+                    ranges += 1
         except ValidationError as refus:
-            erreur = refus.messages[0]
+            erreur, ranges = refus.messages[0] + (" Rien n’a été rangé." if len(fichiers) > 1 else ""), 0
         if ranges:
             messages.success(request, "Copie rangée." if ranges == 1 else f"{ranges} copies rangées.")
         if not erreur:
@@ -40,7 +42,8 @@ def copies(request, pk):
     return render(request, "agence/copies_identite.html", {
         "onglet": "dossiers", "controle": controle, "maison": controle.maison, "erreur": erreur,
         "copies": identites.copies_de(controle).order_by("pk"), "retour": retour,
-        "manque": identites.manque(controle), "attendues": identites.attendues(controle)})
+        "manque": identites.manque(controle), "attendues": identites.attendues(controle),
+        "noms": identites.noms(controle), "pour": request.POST.get("pour", "")})
 
 
 @reserve_a_l_agence

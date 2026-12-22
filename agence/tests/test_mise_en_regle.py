@@ -3,7 +3,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from agence import mentions, offres, ventes
-from agence.models import Controle, CopiePiece, Journal, Vente
+from agence.models import Offre, Controle, CopiePiece, Journal, Vente
 
 from . import test_offres
 
@@ -53,6 +53,11 @@ class ControleDesLOffre(_Socle):
         self.assertRedirects(self.client.post(adresse, {"fichier": photo, "pour": "Marc Jourdan"}), adresse)
         copie = CopiePiece.objects.filter(controle=controle).first()
         self.assertEqual(copie.pour, "Marc Jourdan")
+        # Recto et verso de la même personne ne font pas deux pièces ; et il faut dire à qui est la pièce.
+        verso = SimpleUploadedFile("verso.png", b"\x89PNG\r\n\x1a\n" + b"2" * 64, content_type="image/png")
+        self.assertContains(self.client.post(adresse, {"fichier": verso}), "dites à qui est cette pièce")
+        self.client.post(adresse, {"fichier": verso, "pour": "Marc Jourdan"})
+        self.assertContains(self.client.get(adresse), "Il en manque 1")
         # Ils achètent à deux : une seule copie ne suffit pas.
         self.assertContains(self.client.get(reverse("offre", args=[offre.pk])), "Il manque la copie")
         seconde = SimpleUploadedFile("piece2.png", b"\x89PNG\r\n\x1a\n" + b"1" * 64, content_type="image/png")
@@ -140,7 +145,7 @@ class MentionsEtAvis(_Socle):
         self.assertEqual(ventes.avis_au_vendeur(vente), vente.compromis_le + timedelta(days=8))
         page = self.client.get(reverse("vente", args=[vente.pk]))
         self.assertContains(page, "preuve de remise")
-        self.assertContains(page, "Copier la lettre")
+        self.assertContains(page, "Copier le texte de la lettre")
         adresse = reverse("vente", args=[vente.pk])
         self.assertContains(self.client.post(adresse, {"action": "avis"}), "preuve de remise")
         # Un recommandé sans son numéro ne prouve rien.
@@ -159,6 +164,12 @@ class MentionsEtAvis(_Socle):
             ventes.noter_l_avis(vente, self.titulaire, "remis")
         ventes.noter_l_avis(vente, self.titulaire, "remis", corriger=True)
         self.assertEqual(Vente.objects.get(pk=vente.pk).vendeur_avise_comment, "remis")
+
+    def test_le_controle_reste_possible_pendant_une_contre_proposition(self):
+        offre = self._chez_le_vendeur()
+        Offre.objects.filter(pk=offre.pk).update(etat="contre_proposition")
+        ventes.controler_acheteur(Offre.objects.get(pk=offre.pk), self.titulaire, accepte=False, decision="Refuse sa pièce.")
+        self.assertTrue(Controle.objects.filter(personne=self.acheteur, refuse=True).exists())
 
     def test_l_avis_ne_se_demande_ni_apres_l_acte_ni_sur_une_vente_echouee(self):
         from datetime import timedelta

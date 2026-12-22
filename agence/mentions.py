@@ -11,7 +11,7 @@ from .models import Journal, Reglage
 CHAMPS = (
     ("nom", "Nom de l’agence", "tel qu’il figure sur la carte"),
     ("forme", "Forme et capital", "par exemple : SAS au capital de 10 000 €"),
-    ("siege", "Siège", "l’adresse complète"),
+    ("siege", "Siège", "comme il s’écrira : « Siège : 1 rue… »"),
     ("siren", "SIREN", "neuf chiffres"),
     ("rcs", "Greffe d’immatriculation", "la ville, par exemple : Aix-en-Provence"),
     ("carte", "Carte professionnelle", "son numéro et la chambre de commerce qui l’a délivrée"),
@@ -32,7 +32,8 @@ def valeurs():
 
 def _prefixe(valeur, debut):
     """« Siège : … », « Carte professionnelle … » : le mot est ajouté s'il n'a pas été saisi."""
-    return valeur if not valeur or valeur.lower().startswith(debut.lower().split()[0]) else f"{debut} {valeur}"
+    from .models import sans_accents
+    return valeur if not valeur or sans_accents(valeur).lower().startswith(sans_accents(debut).lower().split()[0]) else f"{debut} {valeur}"
 
 
 def carte():
@@ -67,7 +68,7 @@ def regler(auteur, saisie):
         if len(propre[cle]) > LONGUEUR:
             raise ValidationError(f"« {nom} » est trop long ({len(propre[cle])} caractères, {LONGUEUR} au plus) : "
                                   "rien n’a été enregistré.")
-    if propre["siren"] and len("".join(c for c in propre["siren"] if c.isdigit())) != 9:
+    if propre["siren"] and (len(propre["siren"].replace(" ", "")) != 9 or not propre["siren"].replace(" ", "").isdigit()):
         raise ValidationError("Le SIREN compte neuf chiffres.")
     if propre["bareme"] and (not propre["bareme"].startswith("https://") or " " in propre["bareme"]
                              or any(c in propre["bareme"] for c in "<>\"'")):

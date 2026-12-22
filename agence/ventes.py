@@ -1019,6 +1019,8 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
         vente.compromis_le, vente.acte_prevu_le = signe_le, acte_avant
         vente.pret_avant = pret_avant if a_un_pret(vente) else None
         vente.save()
+        if not vente.vendeur_avise_le and not Tache.objects.filter(vente=vente, titre=AVIS_TACHE).exists():
+            _suivi(vente, auteur, AVIS_TACHE, signe_le + timedelta(days=1), maintenant)
         etats.changer_etat(vente, V.COMPROMIS, auteur)
         _fin_des_rendez_vous(vente, maintenant, "Signature du compromis")
         Recherche.objects.filter(personne=acheteur).exclude(etat__in=("a_achete", "desinscrit")).update(etat="compromis")
@@ -1154,7 +1156,7 @@ def controler_acheteur(offre, auteur, maintenant=None, piece="", ne_le=None, ne_
     vente = getattr(offre, "vente", None)
     acheteur, reponses = offre.acheteur, {cle: bool(valeur_) for cle, valeur_ in (reponses or {}).items()}
     deux = offres.a_plusieurs(offre)
-    if vente is None and offre.etat not in ("recue", "transmise"):
+    if (vente is None and (offre.etat not in offres.EN_COURS or offre.close_le)) or (vente is not None and echouee(vente)):
         raise ValidationError("Cette offre ne court plus : il n’y a plus de contrôle à faire ici.")
     if not accepte:
         if not decision.strip():

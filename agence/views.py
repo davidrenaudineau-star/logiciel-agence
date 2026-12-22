@@ -125,7 +125,13 @@ def _retour(request, **parametres):
 @reserve_a_l_agence
 @require_POST
 def tache_faite(request, pk):
-    tache = cocher_tache(get_object_or_404(_taches_de(request.user), pk=pk), request.user)
+    tache = get_object_or_404(_taches_de(request.user), pk=pk)
+    from . import ventes
+    if tache.titre == ventes.AVIS_TACHE and tache.vente_id and not tache.vente.vendeur_avise_le and not tache.faite_le:
+        # Cette tâche se ferme par sa preuve : le mode d'envoi, la date et le numéro du recommandé.
+        messages.info(request, "Notez d’abord comment le vendeur a été informé, en bas de cet écran.")
+        return redirect("vente", tache.vente_id)
+    tache = cocher_tache(tache, request.user)
     return _retour(request, faite=tache.pk)
 
 

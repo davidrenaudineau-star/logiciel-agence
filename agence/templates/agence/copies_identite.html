@@ -7,7 +7,7 @@
 <header class="tete">
 <p class="etiquette">{{ controle.personne }} · {{ maison.adresse }}</p>
 <h1>Copie de la pièce d’identité</h1>
-<p class="guide guide--petit">La loi demande de garder la copie de la pièce vue au contrôle, cinq ans après la fin de la relation. Seuls le titulaire de la carte et l’agent de la maison peuvent la relire ; chaque lecture est notée.</p>
+<p class="guide guide--petit">La loi demande de la garder cinq ans après la fin de la relation.</p>
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if copies %}<ul class="liste">{% for c in copies %}<li><a href="{% url 'copie_identite' c.pk %}" target="_blank" rel="noopener">
@@ -19,8 +19,11 @@
 <div class="depot"><label for="id_fichier"><b>{% if copies %}Ajouter une copie{% else %}La copie de la pièce{% endif %}</b><span>Recto et verso, lisibles. Un PDF, ou une photo par face : vous pouvez en choisir plusieurs. 15 Mo au plus par fichier.</span></label>
 <input id="id_fichier" name="fichier" type="file" multiple accept="application/pdf,image/jpeg,image/png">
 <label for="id_fichier" class="depot__bouton" hidden>Prendre en photo ou choisir</label><p class="depot__noms" hidden aria-live="polite"></p></div>
-{% if attendues > 1 %}<p class="champ"><label for="id_pour"><span>À qui est cette pièce</span></label>
-<input id="id_pour" name="pour" maxlength="80" autocapitalize="words" placeholder="Son prénom et son nom"></p>{% endif %}
+{% if noms %}<fieldset class="choix"><legend>À qui est cette pièce</legend>
+<div class="choix__options choix__options--pile">
+{% for nom in noms %}<label><input type="radio" name="pour" value="{{ nom }}"{% if nom == pour %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+</div></fieldset>{% endif %}
+<p class="note note--avant">Seuls le titulaire de la carte et l’agent de la maison peuvent relire une copie ; chaque lecture est notée.</p>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Ranger la copie</button></div>
 </form>
 {% endblock %}
