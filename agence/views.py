@@ -90,7 +90,7 @@ def phrase_du_jour(liste):
 
 @reserve_a_l_agence
 def aujourd_hui(request):
-    from . import comptes_rendus
+    from . import chiffres, comptes_rendus
     maintenant = timezone.now()
     comptes_rendus.preparer(maintenant)  # chaque lundi, le point de la semaine écoulée attend sa relecture
     liste = liste_du_jour(request.user, maintenant)
@@ -111,6 +111,7 @@ def aujourd_hui(request):
     return render(request, "agence/aujourd_hui.html", {
         "onglet": "aujourd_hui", "maintenant": maintenant, "liste": liste, "programme": programme,
         "phrase": phrase_du_jour(liste), "sans_reponse": len(liste["demandes_sans_reponse"]), "cochee": cochee,
+        "a_surveiller": sum(a["nombre"] for a in chiffres.alertes(request.user, maintenant=maintenant)),
     })
 
 

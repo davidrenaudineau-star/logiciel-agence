@@ -57,11 +57,15 @@ class Chiffres(_Socle):
         fil = {e["cle"]: e["nombre"] for e in tableau["fil"]}
         self.assertEqual((fil["actes"], fil["compromis"]), (1, 1))
         self.assertEqual(tableau["delais"]["ventes"], 1)
+        self.assertEqual(tableau["argent"]["signes_ht"], round(attendu / 1.2))
+        for cle in ("mandat_accord", "accord_acte", "mandat_acte"):  # jamais de durée négative à l'écran
+            self.assertTrue(tableau["delais"][cle] is None or tableau["delais"][cle] >= 0, cle)
+        self.assertNotRegex(self.client.get(self.page + "?periode=30").content.decode(), r">-\d")
         self.assertLess(tableau["delais"]["ecart"], 0)  # vendue sous le prix du mandat
         self.assertEqual(tableau["argent"]["compromis"], 0)  # une vente signée n'est plus « à venir »
         page = self.client.get(self.page + "?periode=30")
         self.assertContains(page, f"{attendu:,}".replace(",", "\u202f").split("\u202f")[0])
-        self.assertContains(page, "Ventes signées chez le notaire")
+        self.assertContains(page, "Actes authentiques signés")
         self.assertNotContains(page, "Par négociateur")  # une seule personne porte des dossiers
 
     def test_la_periode_trie_et_compare(self):
@@ -97,7 +101,7 @@ class Chiffres(_Socle):
         self.assertEqual(tableau["equipe"], [])
         self.client.force_login(self.nego)
         page = self.client.get(self.page)
-        self.assertContains(page, "Vos dossiers")
+        self.assertContains(page, "Vos chiffres")
         self.assertNotContains(page, "Par négociateur")
         # Une vente passée au négociateur : elle devient la sienne, et le titulaire lit l'équipe.
         Vente.objects.update(responsable=self.nego)
@@ -121,7 +125,44 @@ class Chiffres(_Socle):
         tableau = chiffres.tableau(self.titulaire, "30")
         self.assertIn("demandes", [a["cle"] for a in tableau["alertes"]])
         self.assertContains(self.client.get(self.page), "Voir les demandes")
-        self.assertIn("Site", [o["nom"] for o in tableau["origines"]])
+        site = next(o for o in tableau["origines"] if o["nom"] == "Site")
+        self.assertEqual(site["acheteurs"], 1)  # une question n'est pas une demande d'estimation
+        self.assertEqual(tableau["delais"]["jamais"], 1)  # jamais rappelée : elle pèse dans « sur combien »
+        self.assertEqual(tableau["delais"]["a_temps"], 0)
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "à surveiller")
+
+    def test_les_alertes_ne_se_laissent_pas_endormir(self):
+        maintenant = timezone.now()
+        Vente.objects.all().delete()
+        mandat = Mandat.objects.get(maison=self.maison)
+        Mandat.objects.filter(pk=mandat.pk).update(signe_le=maintenant - timedelta(days=120))
+        Visite.objects.update(creneau=maintenant + timedelta(days=3))  # une visite prévue ne vaut pas une visite faite
+        cles = [a["cle"] for a in chiffres.tableau(self.titulaire, "30")["alertes"]]
+        self.assertIn("visites", cles)
+        self.assertIn("echu", cles)  # terme dépassé : toujours dit, et la maison reste comptée
+        self.assertNotIn("terme", cles)
+        self.assertEqual(chiffres.tableau(self.titulaire, "30")["argent"]["a_vendre_nombre"], 1)
+        Mandat.objects.filter(pk=mandat.pk).update(prix=None)
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertEqual((tableau["argent"]["a_vendre_nombre"], tableau["argent"]["sans_prix"]), (1, 1))
+        Mandat.objects.filter(pk=mandat.pk).update(etat=Mandat.Etat.TERMINE)
+        page = self.client.get(self.page)
+        self.assertContains(page, "il faut rentrer des mandats")
+        self.assertContains(page, "Mandats terminés sans vente")
+
+    def test_la_maison_vendue_par_un_collegue_n_est_plus_a_vendre(self):
+        Mandat.objects.filter(maison=self.maison).update(responsable=self.nego)  # le mandat est à lui, la vente au titulaire
+        tableau = chiffres.tableau(self.nego, "30")
+        self.assertEqual(tableau["argent"]["a_vendre_nombre"], 0)
+        self.assertEqual((tableau["argent"]["accords"], tableau["alertes"]), (0, []))
+
+    def test_le_pret_qui_approche(self):
+        vente = self._signe(jours=20)
+        Vente.objects.filter(pk=vente.pk).update(pret_avant=timezone.localdate() + timedelta(days=5), pret_obtenu_le=None)
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertIn("prets_proches", [a["cle"] for a in tableau["alertes"]])
+        self.assertEqual(tableau["argent"]["prets_attendus"], 1)
+        self.assertContains(self.client.get(self.page), "prêt à obtenir")
 
     def test_l_ecran_et_son_entree(self):
         self.assertContains(self.client.get(reverse("aujourd_hui")), self.page)

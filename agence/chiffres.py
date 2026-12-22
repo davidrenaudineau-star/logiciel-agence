@@ -16,9 +16,11 @@ DEFAUT = "90"
 RAPPEL_HEURES = 2  # une demande se rappelle dans les deux heures ouvrées
 SANS_VISITE_JOURS = 21
 TERME_JOURS = 30
+PRET_JOURS = 7  # prévenir une semaine avant la date limite du prêt
+TVA = 20  # pour cent : les honoraires se lisent aussi hors taxes
 EN_COURS = (Vente.Etat.OFFRE_ACCEPTEE, Vente.Etat.COMPROMIS)
 CANAUX = {"site": "Site", "application": "Application", "telephone": "Téléphone", "téléphone": "Téléphone",
-          "google": "Google", "instagram": "Instagram", "recommandation": "Recommandation"}
+          "google": "Google", "instagram": "Instagram", "recommandation": "Bouche à oreille"}
 
 
 def bornes(cle, jour):
@@ -28,10 +30,14 @@ def bornes(cle, jour):
     return (debut, jour), (debut - timedelta(days=jours), debut - timedelta(days=1))
 
 
-def _a_lui(requete, utilisateur):
-    """Le titulaire lit les chiffres de l'agence ; un négociateur lit les siens, et seulement les siens."""
+def _a_lui(requete, utilisateur, libres=False):
+    """Le titulaire lit les chiffres de l'agence ; un négociateur lit les siens, et seulement les siens.
+
+    « libres » : avec ce qui n'a encore personne (les demandes : chacun doit pouvoir les rappeler)."""
     if utilisateur.role == Utilisateur.Role.NEGOCIATEUR:
-        return requete.filter(responsable=utilisateur)
+        from django.db.models import Q
+        return requete.filter(Q(responsable=utilisateur) | Q(responsable__isnull=True) if libres
+                              else Q(responsable=utilisateur))
     return requete
 
 
@@ -63,32 +69,42 @@ def origine(maison):
                    default=None)
     if premiere and premiere.canal:
         return canal(premiere.canal)
-    for lien in maison.proprietaires.all():
+    for lien in sorted(maison.proprietaires.all(), key=lambda l: l.pk):
         if lien.personne.origine:
             return canal(lien.personne.origine)
     return canal("")
 
 
 def _moyenne(valeurs):
-    valeurs = [v for v in valeurs if v is not None]
+    """La moyenne de ce qui a un sens : une durée négative est une date mal saisie, elle ne compte pas."""
+    valeurs = [v for v in valeurs if v is not None and v >= 0]
     return round(sum(valeurs) / len(valeurs)) if valeurs else None
+
+
+def hors_taxes(montant):
+    return round(montant * 100 / (100 + TVA))
 
 
 def _faits(utilisateur):
     """Tout ce qui se date, relu une fois : la période ne fait ensuite que trier."""
-    demandes = list(_a_lui(Demande.objects.all(), utilisateur))
+    demandes = list(_a_lui(Demande.objects.all(), utilisateur, libres=True))
     estimations = list(_a_lui(Estimation.objects.filter(remise_le__isnull=False), utilisateur))
     mandats = list(_a_lui(Mandat.objects.filter(numero__isnull=False, signe_le__isnull=False), utilisateur)
                    .exclude(etat=Mandat.Etat.RETRACTE).select_related("maison", "responsable")
                    .prefetch_related("maison__demandes", "maison__proprietaires__personne"))
-    les_ventes = list(_a_lui(Vente.objects.all(), utilisateur).select_related("offre", "mandat__maison", "responsable"))
+    les_ventes = list(_a_lui(Vente.objects.all(), utilisateur)
+                      .select_related("offre", "mandat__maison", "mandat__responsable", "responsable"))
     return demandes, estimations, mandats, les_ventes
+
+
+def _vendeur(demande):
+    return demande.objet == "estimation"
 
 
 def _compte(faits, periode):
     demandes, estimations, mandats, les_ventes = faits
     return {
-        "demandes": sum(_dans(_jour(d.recue_le), periode) for d in demandes),
+        "demandes": sum(_vendeur(d) and _dans(_jour(d.recue_le), periode) for d in demandes),
         "estimations": sum(_dans(e.remise_le, periode) for e in estimations),
         "mandats": sum(_dans(_jour(m.signe_le), periode) for m in mandats),
         "accords": sum(_dans(accord_le(v), periode) for v in les_ventes),
@@ -97,8 +113,13 @@ def _compte(faits, periode):
     }
 
 
-ETAPES = (("demandes", "Demandes reçues"), ("estimations", "Estimations remises"), ("mandats", "Mandats signés"),
+ETAPES = (("demandes", "Demandes d’estimation"), ("estimations", "Estimations remises"), ("mandats", "Mandats signés"),
           ("accords", "Offres acceptées"), ("compromis", "Compromis signés"), ("actes", "Actes signés"))
+
+
+def _ecart(vente):
+    """Le prix vendu par rapport au prix du mandat, en dixièmes de pour cent."""
+    return round(1000 * (ventes.prix(vente) - vente.mandat.prix) / vente.mandat.prix) if vente.mandat.prix else None
 
 
 def tableau(utilisateur, cle=DEFAUT, maintenant=None):
@@ -120,87 +141,122 @@ def tableau(utilisateur, cle=DEFAUT, maintenant=None):
     en_cours = [v for v in les_ventes if v.etat in EN_COURS]
     sous_compromis = [v for v in en_cours if v.etat == Vente.Etat.COMPROMIS]
     accord_seul = [v for v in en_cours if v.etat == Vente.Etat.OFFRE_ACCEPTEE]
-    maisons_prises = {v.mandat.maison_id for v in en_cours}
-    a_vendre = [m for m in mandats if m.etat == Mandat.Etat.SIGNE and m.maison_id not in maisons_prises and m.prix]
+    # Une maison est « prise » dès qu'une vente court, même suivie par un collègue : on ne lit que son identifiant.
+    maisons_prises = set(Vente.objects.filter(etat__in=EN_COURS).values_list("mandat__maison_id", flat=True))
+    en_vente = [m for m in mandats if m.etat == Mandat.Etat.SIGNE and m.maison_id not in maisons_prises]
+    signes = sum(honoraires(v) for v in actes)
+    prochain = min((v.acte_prevu_le for v in sous_compromis if v.acte_prevu_le), default=None)
     argent = {
-        "signes": sum(honoraires(v) for v in actes), "signes_nombre": len(actes),
+        "signes": signes, "signes_ht": hors_taxes(signes), "signes_nombre": len(actes),
         "signes_avant": sum(honoraires(v) for v in actes_avant),
         "compromis": sum(honoraires(v) for v in sous_compromis), "compromis_nombre": len(sous_compromis),
+        "prochain_acte": prochain,
+        "prets_attendus": sum(ventes.a_un_pret(v) and not v.pret_obtenu_le for v in sous_compromis),
         "accords": sum(honoraires(v) for v in accord_seul), "accords_nombre": len(accord_seul),
-        "a_vendre": sum(offres.honoraires(m.prix, m) for m in a_vendre), "a_vendre_nombre": len(a_vendre),
+        "a_vendre": sum(offres.honoraires(m.prix, m) for m in en_vente if m.prix), "a_vendre_nombre": len(en_vente),
+        "sans_prix": sum(not m.prix for m in en_vente),
     }
 
-    # Les délais : seulement ce qui s'est réellement passé dans la période.
-    rappelees = [d for d in demandes if _dans(_jour(d.recue_le), periode) and d.traitee_le]
-    a_temps = sum(d.traitee_le <= horaires.ajouter_heures_ouvrees(d.recue_le, RAPPEL_HEURES) for d in rappelees)
-    accords = [v for v in les_ventes if _dans(accord_le(v), periode)]
+    # Le rythme : les demandes dont le délai de rappel est passé, et les ventes allées jusqu'à l'acte.
+    echues = [d for d in demandes if _dans(_jour(d.recue_le), periode)
+              and horaires.ajouter_heures_ouvrees(d.recue_le, RAPPEL_HEURES) <= maintenant]
+    limite = {d.pk: horaires.ajouter_heures_ouvrees(d.recue_le, RAPPEL_HEURES) for d in echues}
+    remises = [e for e in estimations if _dans(e.remise_le, periode)]
+    avec_mandat = {m.maison_id for m in mandats}
+    visites = dict()
+    if actes:
+        from django.db.models import Count
+        visites = dict(Visite.objects.filter(maison__in=[v.mandat.maison_id for v in actes], annulee_le__isnull=True,
+                                             creneau__lte=maintenant)
+                       .values_list("maison_id").annotate(n=Count("pk")))
+    perdus = sum(m.etat == Mandat.Etat.TERMINE for m in mandats)
     delais = {
-        "rappelees": len(rappelees), "a_temps": a_temps,
-        "mandat_accord": _moyenne([(accord_le(v) - _jour(v.mandat.signe_le)).days for v in accords
-                                   if v.mandat.signe_le]),
+        "rappelees": len(echues), "a_temps": sum(bool(d.traitee_le) and d.traitee_le <= limite[d.pk] for d in echues),
+        "jamais": sum(not d.traitee_le for d in echues),
+        "remises": len(remises), "devenues_mandat": sum(e.maison_id in avec_mandat for e in remises),
+        "mandat_accord": _moyenne([(accord_le(v) - _jour(v.mandat.signe_le)).days for v in actes
+                                   if v.mandat.signe_le and accord_le(v)]),
         "accord_acte": _moyenne([(v.acte_le - accord_le(v)).days for v in actes if accord_le(v)]),
         "mandat_acte": _moyenne([(v.acte_le - _jour(v.mandat.signe_le)).days for v in actes if v.mandat.signe_le]),
-        "ecart": _moyenne([round(1000 * (ventes.prix(v) - v.mandat.prix) / v.mandat.prix) for v in actes
-                           if v.mandat.prix]),
-        "ventes": len(actes),
+        "visites": _moyenne([visites.get(v.mandat.maison_id, 0) for v in actes]),
+        "ecart": None, "ventes": len(actes), "perdus": perdus,
     }
-    if delais["ecart"] is not None:
-        delais["ecart"] = delais["ecart"] / 10
+    ecarts = [e for e in map(_ecart, actes) if e is not None]
+    if ecarts:
+        delais["ecart"] = round(sum(ecarts) / len(ecarts)) / 10
 
-    # D'où viennent les demandes et les mandats de la période.
+    # D'où viennent les vendeurs, les mandats et les acheteurs de la période.
     sources = {}
     for d in demandes:
         if _dans(_jour(d.recue_le), periode):
-            sources.setdefault(canal(d.canal), [0, 0])[0] += 1
+            sources.setdefault(canal(d.canal), [0, 0, 0])[0 if _vendeur(d) else 2] += 1
     for m in mandats:
         if _dans(_jour(m.signe_le), periode):
-            sources.setdefault(origine(m.maison), [0, 0])[1] += 1
-    origines = [{"nom": nom, "demandes": n[0], "mandats": n[1]}
-                for nom, n in sorted(sources.items(), key=lambda s: (-s[1][1], -s[1][0], s[0]))]
+            sources.setdefault(origine(m.maison), [0, 0, 0])[1] += 1
+    origines = [{"nom": nom, "vendeurs": n[0], "mandats": n[1], "acheteurs": n[2]}
+                for nom, n in sorted(sources.items(), key=lambda s: (-s[1][1], -s[1][0], -s[1][2], s[0]))]
 
     return {"cle": cle, "periode": periode, "avant": avant, "fil": fil, "argent": argent, "delais": delais,
-            "origines": origines, "alertes": alertes(utilisateur, mandats, en_cours, maintenant),
-            "equipe": equipe(utilisateur, mandats, les_ventes, periode), "vide": not any(ici.values())}
+            "origines": origines, "alertes": alertes(utilisateur, mandats, en_cours, maintenant, maisons_prises),
+            "equipe": equipe(utilisateur, mandats, les_ventes, periode),
+            "vide": not any(ici.values())}
 
 
-def alertes(utilisateur, mandats, en_cours, maintenant):
+def _alerte(cle, lignes, un, plusieurs, maisons=()):
+    return {"cle": cle, "nombre": len(lignes), "maisons": list(maisons), "nom": un if len(lignes) == 1 else plusieurs}
+
+
+def alertes(utilisateur, mandats=None, en_cours=None, maintenant=None, maisons_prises=None):
     """Ce qui décroche aujourd'hui, quelle que soit la période affichée."""
+    maintenant = maintenant or timezone.now()
+    if mandats is None:
+        _, _, mandats, les_ventes = _faits(utilisateur)
+        en_cours = [v for v in les_ventes if v.etat in EN_COURS]
+    if maisons_prises is None:
+        maisons_prises = set(Vente.objects.filter(etat__in=EN_COURS).values_list("mandat__maison_id", flat=True))
     jour = timezone.localdate(maintenant)
-    maisons_prises = {v.mandat.maison_id for v in en_cours}
     lignes = []
     tard = [d for d in demandes_sans_reponse(utilisateur)
             if horaires.ajouter_heures_ouvrees(d.recue_le, RAPPEL_HEURES) < maintenant]
     if utilisateur.role == Utilisateur.Role.NEGOCIATEUR:
         tard = [d for d in tard if d.responsable_id in (None, utilisateur.pk)]
     if tard:
-        lignes.append({"cle": "demandes", "nombre": len(tard), "maisons": [],
-                       "nom": "demande attend un rappel depuis plus de deux heures ouvrées" if len(tard) == 1 else
-                              "demandes attendent un rappel depuis plus de deux heures ouvrées"})
+        lignes.append(_alerte("demandes", tard, "demande attend un rappel depuis plus de deux heures ouvrées",
+                              "demandes attendent un rappel depuis plus de deux heures ouvrées"))
     en_vente = [m for m in mandats if m.etat == Mandat.Etat.SIGNE and m.maison_id not in maisons_prises]
+    passes = [m for m in en_vente if fin_du_mandat(m) and fin_du_mandat(m) < jour]
+    if passes:
+        lignes.append(_alerte("echu", passes, "mandat a dépassé son terme de trois mois",
+                              "mandats ont dépassé leur terme de trois mois", [m.maison for m in passes]))
     terme = [m for m in en_vente if fin_du_mandat(m) and jour <= fin_du_mandat(m) <= jour + timedelta(days=TERME_JOURS)]
     if terme:
-        lignes.append({"cle": "terme", "nombre": len(terme), "maisons": [m.maison for m in terme],
-                       "nom": "mandat arrive à son terme dans les trente jours" if len(terme) == 1 else
-                              "mandats arrivent à leur terme dans les trente jours"})
+        lignes.append(_alerte("terme", terme, "mandat arrive à son terme dans les trente jours",
+                              "mandats arrivent à leur terme dans les trente jours", [m.maison for m in terme]))
     seuil = maintenant - timedelta(days=SANS_VISITE_JOURS)
     anciens = [m for m in en_vente if m.signe_le <= seuil]
-    visitees = set(Visite.objects.filter(maison__in=[m.maison_id for m in anciens], creneau__gte=seuil,
+    visitees = set(Visite.objects.filter(maison__in=[m.maison_id for m in anciens], creneau__range=(seuil, maintenant),
                                          annulee_le__isnull=True).values_list("maison_id", flat=True))
     calmes = [m for m in anciens if m.maison_id not in visitees]
     if calmes:
-        lignes.append({"cle": "visites", "nombre": len(calmes), "maisons": [m.maison for m in calmes],
-                       "nom": "maison en vente sans visite depuis trois semaines" if len(calmes) == 1 else
-                              "maisons en vente sans visite depuis trois semaines"})
+        lignes.append(_alerte("visites", calmes, "maison en vente n’a pas été visitée depuis trois semaines",
+                              "maisons en vente n’ont pas été visitées depuis trois semaines",
+                              [m.maison for m in calmes]))
     prets = [v for v in en_cours if ventes.pret_en_retard(v, maintenant)]
     if prets:
-        lignes.append({"cle": "prets", "nombre": len(prets), "maisons": [v.mandat.maison for v in prets],
-                       "nom": "vente dont le prêt a dépassé sa date limite" if len(prets) == 1 else
-                              "ventes dont le prêt a dépassé sa date limite"})
+        lignes.append(_alerte("prets", prets, "vente dont le prêt a dépassé sa date limite",
+                              "ventes dont le prêt a dépassé sa date limite", [v.mandat.maison for v in prets]))
+    proches = [v for v in en_cours if v.etat == Vente.Etat.COMPROMIS and ventes.a_un_pret(v) and not v.pret_obtenu_le
+               and v.pret_avant and jour <= v.pret_avant <= jour + timedelta(days=PRET_JOURS)]
+    if proches:
+        lignes.append(_alerte("prets_proches", proches, "prêt doit être obtenu dans les sept jours",
+                              "prêts doivent être obtenus dans les sept jours", [v.mandat.maison for v in proches]))
     return lignes
 
 
 def equipe(utilisateur, mandats, les_ventes, periode):
-    """Par négociateur, pour le titulaire, dès qu'ils sont plusieurs à porter des dossiers."""
+    """Par négociateur, pour le titulaire, dès qu'ils sont plusieurs à porter des dossiers.
+
+    Le mandat va à celui qui l'a rentré, la vente à celui qui l'a menée : ce sont deux colonnes."""
     if utilisateur.role == Utilisateur.Role.NEGOCIATEUR:
         return []
     lignes = {}
