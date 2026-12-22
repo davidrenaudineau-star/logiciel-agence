@@ -78,7 +78,7 @@
 {% elif geste == "dossier" %}
 {% if manques %}<p class="note note--alerte note--bloc">Il manque encore pour le compromis : {{ manques|join:", "|lower }}. Le message le dit au notaire.</p>{% endif %}
 <a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'dossier_des_pieces' maison.pk 'notaire' %}">Télécharger les pièces à joindre</a>
-{% include "agence/_courrier.html" with titre="Au notaire : le dossier de la vente" texte=notaire.2 mel=notaire.0 sujet=notaire.1 ouvert=True mel_d_abord=True pli="notaire" geste="" %}
+{% include "agence/_courrier.html" with titre="Au notaire : le dossier de la vente" texte=notaire.2 mel=notaire.0 sujet=notaire.1 ouvert=True mel_d_abord=True pli="notaire" pli_court=True geste="" %}
 <form method="post" class="apres-liste">{% csrf_token %}<button type="submit" name="action" value="dossier" class="bouton bouton--plein bouton--large">Le dossier est parti chez le notaire</button></form>
 {% elif geste == "date_compromis" or geste == "date_acte" %}
 <form method="post" class="saisie saisie--empile apres-liste" novalidate>{% csrf_token %}
@@ -95,7 +95,7 @@
 <form method="post" class="saisie saisie--empile apres-liste" novalidate>{% csrf_token %}
 <p class="note note--avant">Une fois le compromis signé, recopiez ses dates.</p>
 <div class="groupe">
-<p class="champ"><label for="id_signe_le"><span>Compromis signé le</span></label><input type="date" id="id_signe_le" name="signe_le" max="{{ aujourd_hui }}" value="{{ saisie.signe_le }}{% if not saisie.signe_le and not compromis_a_venir %}{{ aujourd_hui }}{% endif %}"></p>
+<p class="champ"><label for="id_signe_le"><span>Compromis signé le</span></label><input type="date" id="id_signe_le" name="signe_le" max="{{ aujourd_hui }}" value="{{ saisie.signe_le }}{% if not saisie.signe_le and not compromis_a_venir %}{{ vente.compromis_prevu_le|date:"Y-m-d" }}{% endif %}"></p>
 {% if pret %}<p class="champ"><label for="id_pret_avant"><span>Prêt à obtenir avant le</span><i>la date écrite dans le compromis</i></label><input type="date" id="id_pret_avant" name="pret_avant" min="{{ aujourd_hui }}" value="{{ saisie.pret_avant }}"></p>{% endif %}
 <p class="champ"><label for="id_acte_avant"><span>Acte prévu au plus tard le</span></label><input type="date" id="id_acte_avant" name="acte_avant" min="{{ aujourd_hui }}" value="{{ saisie.acte_avant }}"></p>
 </div>
@@ -113,7 +113,6 @@
 </form>
 {% elif geste == "delai" %}
 <p class="note note--haut">Rien à faire d’ici le {{ fin|date:"j F"|lower }} au soir. Une lettre postée le dernier jour met quelques jours à arriver : appelez le notaire à partir du {{ confirmation|date:"j F"|lower }}, la tâche vous le rappellera.</p>
-{% if question %}<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="mailto:{{ question.0|urlencode:',@' }}?subject={{ question.1|urlencode:'' }}&amp;body={{ question.2|urlencode:'' }}">Préparer la question à l’étude</a>{% endif %}
 {% elif geste == "retractation" %}
 <p class="note note--avant">Le délai est passé depuis le {{ fin|date:"j F"|lower }} au soir. Une lettre postée le dernier jour peut encore arriver : faites-le confirmer par le notaire avant de l’écrire au vendeur.</p>
 {% if question %}<a class="bouton bouton--doux bouton--large bouton--lien apres-liste" href="mailto:{{ question.0|urlencode:',@' }}?subject={{ question.1|urlencode:'' }}&amp;body={{ question.2|urlencode:'' }}">Demander à l’étude</a>{% endif %}

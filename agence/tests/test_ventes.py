@@ -524,13 +524,15 @@ class Ventes(_Socle):
         ventes.noter(vente, self.titulaire, "controle", accepte=False, decision="Fonds sans explication")
         vente = Vente.objects.get(pk=vente.pk)
         self.assertIn("refus_agence", ventes.echecs_possibles(vente))
-        with self.assertRaises(ValidationError):
-            ventes.noter(vente, self.nego, "echouer", pourquoi="refus_agence")
+        for sortie in (dict(pourquoi="refus_agence"), dict(pourquoi="offre_abandonnee", par="acheteur", comment="par SMS", tous=True)):
+            with self.assertRaises(ValidationError):  # après un refus, seul le titulaire décide de la suite
+                ventes.noter(vente, self.nego, "echouer", **sortie)
         vente = ventes.noter(vente, self.titulaire, "echouer", pourquoi="refus_agence")
         self.assertEqual(vente.etat, "annulee")
         for a_qui in ("vendeur", "acheteur"):
             texte = ventes.message(vente, f"echec:{a_qui}", self.titulaire)[3]
-            self.assertIn("ne se fera pas", texte)
+            self.assertIn("met fin à son intervention", texte)
+            self.assertNotIn("de nouveau à vendre", texte)
             self.assertNotIn("renonce", texte)
             self.assertNotIn("notaire me confirme", texte)
             self.assertNotIn("doute", texte)
@@ -550,3 +552,19 @@ class Ventes(_Socle):
         vente = ventes.noter(vente, self.titulaire, "acter", acte_le=hier)
         self.assertEqual((vente.etat, vente.acte_le), ("acte", hier))
         self.assertIn(ventes._jour(hier), ventes.message(vente, "acte:vendeur", self.titulaire)[3])
+
+    def test_quatrieme_passage_du_contradicteur(self):
+        vente = self.vente
+        self._jusqu_au_compromis(vente)  # la date du compromis est dite aux deux
+        vente = Vente.objects.get(pk=vente.pk)
+        ventes.noter(vente, self.titulaire, "controle", accepte=False, decision="Fonds sans explication")
+        vente = ventes.noter(Vente.objects.get(pk=vente.pk), self.titulaire, "echouer", pourquoi="refus_agence")
+        for a_qui in ("vendeur", "acheteur"):  # le rendez-vous annoncé est dit annulé
+            self.assertIn("est annulé", ventes.message(vente, f"echec:{a_qui}", self.titulaire)[3])
+
+    def test_pas_de_question_a_l_etude_pendant_le_delai(self):
+        vente = self._signe(jours=0)
+        Vente.objects.filter(pk=vente.pk).update(notaire_vendeur_mel="etude@exemple.fr")
+        vente = Vente.objects.get(pk=vente.pk)
+        self.assertEqual(ventes.etape(vente), "delai")
+        self.assertIsNone(ventes.au_notaire(vente, "delai", self.titulaire))

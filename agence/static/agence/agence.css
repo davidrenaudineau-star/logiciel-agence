@@ -920,3 +920,8 @@ button.bouton--lien{width:100%}
 .saisie .coches__titre{margin:0 0 -12px}
 .saisie .coches--apres{margin-top:-8px}
 @media (max-width:359px){.ligne-deux--seule .bouton{font-size:16px;padding:0 18px}}
+/* Vente, quatrième passage */
+.lecture--pli{max-height:180px}
+.lecture--pli-court{max-height:154px}
+.saisie .choix + .bouton--lien{margin:6px 0 -10px}
+.courrier + form.apres-liste{margin-top:16px}
