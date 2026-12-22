@@ -176,11 +176,11 @@ class Espace(_Socle):
                                  au_nom_de="Paul Durand", financement="comptant", etat="transmise",
                                  transmise_au_vendeur_le=timezone.now() - timedelta(days=5), valable_jusqu_au=hier)
         page = self._page()
-        self.assertIn("arrivée à son terme", page)
+        self.assertIn("sans suite", page)  # son accord donné, une autre offre n'attend plus rien de lui
         self.assertNotIn("Paul Durand", page)  # une offre close ne garde pas le nom de son auteur
-        Offre.objects.filter(pk=o.pk).update(valable_jusqu_au=hier + timedelta(days=9), date_a_redire=True)
+        Offre.objects.filter(pk=o.pk).update(valable_jusqu_au=hier + timedelta(days=9), date_a_redire=True, date_dite=hier)
         page = self._page()
-        self.assertIn("Elle attend votre réponse", page)
+        self.assertNotIn("Elle attend votre réponse", page)
         self.assertNotIn("Valable jusqu’au", page)  # la prolongation ne lui a pas encore été redite
 
     def test_la_vente_non_aboutie_ne_se_decouvre_pas_ici(self):

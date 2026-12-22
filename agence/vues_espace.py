@@ -41,7 +41,7 @@ def entrer(request, jeton):
         compte.espace_vu_le = timezone.now()
         compte.save(update_fields=["espace_vu_le"])
         return _sans_trace(redirect("espace"))
-    maison = espace.maisons_de(compte.personne).first()
+    maison = next(iter(espace.maisons_ouvertes(compte.personne)), None)
     agent = maison.responsable if maison else None
     return _sans_trace(render(request, "espace/entrer.html", {
         "personne": compte.personne, "salut": espace.salut(compte.personne), "maison": maison,

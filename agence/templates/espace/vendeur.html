@@ -38,16 +38,16 @@
 <div class="e-agent__carte"><span class="vignette vignette--lettres" aria-hidden="true">{{ agent.first_name|slice:":1" }}{{ agent.last_name|slice:":1" }}</span>
 <span class="e-liste__texte"><b>{{ agent_nom }}</b><span>Votre agent. Pour toute question, c’est à {{ agent_prenom }} qu’il faut le dire.</span></span></div>
 <div class="e-agent__gestes{% if not agent.telephone or not agent.email %} e-agent__gestes--seul{% endif %}">
-{% if agent.telephone %}<a class="bouton {% if a_repondre %}bouton--doux{% else %}bouton--plein{% endif %}" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
+{% if agent.telephone %}<a class="bouton {% if a_repondre or a_fournir and apres_compromis and agent.email %}bouton--doux{% else %}bouton--plein{% endif %}" href="tel:{{ agent.telephone }}">Appeler</a>{% endif %}
 {% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Courriel</a>{% endif %}
 </div>
 </section>{% endif %}
 
 {% if a_fournir or recus %}<section aria-labelledby="t-pieces"><h2 id="t-pieces">Vos papiers</h2>
-{% if a_fournir %}<div class="e-papiers"><p class="e-papiers__titre">{{ a_fournir|length }} papier{{ a_fournir|length|pluralize }} à nous transmettre</p>
+{% if a_fournir %}<div class="e-papiers"><p class="e-papiers__titre{% if a_repondre %} e-papiers__titre--calme{% endif %}">{{ a_fournir|length }} papier{{ a_fournir|length|pluralize }} à nous transmettre</p>
 <ul>{% for nom in a_fournir %}<li>{{ nom }}</li>{% endfor %}</ul></div>
 <p class="note">Le notaire en a besoin pour préparer la signature. Une photo de chaque page suffit. Si l’un d’eux ne vous concerne pas, dites-le à {{ agent_prenom }}.</p>
-{% if agent.email %}<a class="bouton bouton--doux bouton--large e-geste" href="mailto:{{ agent.email }}?subject={{ sujet_papiers|urlencode }}">Envoyer mes papiers par courriel</a>{% endif %}{% endif %}
+{% if agent.email %}<a class="bouton {% if apres_compromis and not a_repondre %}bouton--plein{% else %}bouton--doux{% endif %} bouton--large e-geste" href="mailto:{{ agent.email }}?subject={{ sujet_papiers|urlencode }}">Envoyer mes papiers par courriel</a>{% endif %}{% endif %}
 {% if recus %}<details class="e-pli e-pli--seul"><summary><b>{{ recus|length }} papier{{ recus|length|pluralize }} bien reçu{{ recus|length|pluralize }}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
 <ul class="e-pli__liste">{% for nom in recus %}<li>{{ nom }}</li>{% endfor %}</ul></details>{% endif %}
 </section>{% endif %}
@@ -64,12 +64,13 @@
 </div></details>{% endif %}
 </section>{% endif %}
 
+{% if sites and not apres_compromis %}<p class="note">{{ sites }}</p>{% endif %}
 {% if visites_faites %}<section aria-labelledby="t-visites"><h2 id="t-visites">Les visites</h2>
 {% if apres_compromis %}<details class="e-pli e-pli--seul"><summary><b>{{ visites_faites }} visite{{ visites_faites|pluralize }} avant la vente</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
 <ul class="e-pli__liste">{% for r in retours %}<li><b>{{ r.quand|jour_long|capfirst }}</b><br>{{ r.texte|linebreaksbr }}</li>{% empty %}<li>Aucun retour écrit.</li>{% endfor %}</ul></details>
 {% else %}<p class="e-compte"><b>{{ visites_faites }}</b> visite{{ visites_faites|pluralize }} faite{{ visites_faites|pluralize }}</p>
 {% if retours_attendus %}<p class="note e-compte__suite">{% if retours_attendus == 1 %}Le retour d’une visite vous sera donné{% else %}Les retours de {{ retours_attendus }} visites vous seront donnés{% endif %} par {{ agent_prenom }}.</p>{% endif %}
-{% if sites %}<p class="note e-compte__suite">{{ sites }}</p>{% endif %}
+
 {% if retours %}<ul class="e-retours">{% for r in retours %}<li><p class="e-retours__quand">{{ r.quand|jour_long|capfirst }}</p><p>{{ r.texte|linebreaksbr }}</p></li>{% endfor %}</ul>{% endif %}{% endif %}
 </section>{% endif %}
 

@@ -678,6 +678,7 @@ class Offre(AvecResponsable):
     contre_conditions = models.TextField(blank=True)  # ce que le vendeur demande en plus de son prix
     a_confirmer = models.CharField(max_length=10, blank=True)  # « date » ou « retrait » : l'écrit de l'acheteur reste à confirmer
     date_a_redire = models.BooleanField(default=False)  # le délai a été repoussé : l'autre partie ne le sait pas encore
+    date_dite = models.DateField(null=True, blank=True)  # la date de validité que le vendeur a lue, tant que la nouvelle reste à redire
 
     def au_prix_du_mandat(self):
         mandat = self.maison.mandats.filter(etat=Mandat.Etat.SIGNE).first()

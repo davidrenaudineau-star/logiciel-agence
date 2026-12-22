@@ -22,7 +22,7 @@
 </ul>{% endif %}
 <a class="bouton {% if compte %}bouton--plein{% else %}bouton--doux{% endif %} bouton--large bouton--lien e-voir" href="{% url 'espace_apercu' personne.pk %}">Voir ce qu’il {% if compte %}voit{% else %}verra{% endif %}</a>
 <form method="post" class="saisie">{% csrf_token %}<input type="hidden" name="bon" value="{{ bon }}">
-<div class="actions"><button type="submit" name="action" value="creer" class="bouton {% if compte %}bouton--doux{% else %}bouton--plein{% endif %}">{% if compte %}Refaire son lien{% else %}Créer son lien{% endif %}</button></div>
+<div class="actions"><button type="submit" name="action" value="creer" class="bouton bouton--large {% if compte %}bouton--doux{% else %}bouton--plein{% endif %}">{% if compte %}Refaire son lien{% else %}Créer son lien{% endif %}</button></div>
 {% if compte %}<p class="note">Un nouveau lien remplace l’ancien, qui ne répond plus : l’espace resté ouvert avec l’ancien se referme aussi.</p>
 <button type="submit" name="action" value="fermer" class="lien-discret">Fermer son espace</button>{% endif %}
 </form>

@@ -7,7 +7,7 @@
 <p class="etiquette">{{ agence }}</p>
 <h1>{{ salut }}</h1>
 {% if maison %}<p class="e-seuil__adresse">{{ maison.adresse }}, {{ maison.commune }}</p>{% endif %}
-<p class="e-seuil__texte">Voici votre espace{% if agent_nom %}, tenu par {{ agent_nom }}{% endif %} : où en est la vente de votre maison, vos prochains rendez-vous et tout ce qui vous a été écrit.</p>
+<p class="e-seuil__texte">Voici votre espace{% if agent_nom %}, tenu par {{ agent_nom }}{% endif %} : où en est la vente de votre maison, vos rendez-vous, vos papiers, les offres et tout ce qui vous a été écrit.</p>
 <form method="post">{% csrf_token %}<button type="submit" class="bouton bouton--plein">Ouvrir mon espace</button></form>
 <p class="note">Ce lien est le vôtre : il ouvre votre espace sans mot de passe. Chaque propriétaire reçoit le sien.</p>
 </div>

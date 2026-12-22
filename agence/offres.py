@@ -1040,6 +1040,8 @@ def noter(offre, auteur, quoi, maintenant=None, vu=None, **dit):
             offre.contre_jusqu_au = jusqu_au
             offre.date_a_redire = bool(offre.acheteur_informe_le)
         else:
+            if offre.transmise_au_vendeur_le and not offre.date_a_redire:
+                offre.date_dite = offre.valable_jusqu_au  # ce que le vendeur a lu : son espace s'y tient
             offre.valable_jusqu_au = jusqu_au
             offre.date_a_redire = bool(offre.transmise_au_vendeur_le)
             offre.a_confirmer = "date" if offre.accuse_le else ""

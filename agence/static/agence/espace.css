@@ -62,7 +62,10 @@
 .e-plis--dedans{margin:4px 0 12px}
 .e-pli--seul{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:0 14px;margin-top:10px}
 .e-pli--suite{background:none;border:0;padding:0}
-.e-pli--suite > summary{min-height:44px;color:var(--action)}
+.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px;color:var(--action)}
+.e-papiers__titre--calme{background:#F1EDE4;color:var(--encre)}
+.e-liste li:has(.e-liste__texte > span:nth-child(4)) .e-date{align-self:flex-start}
+.note a{color:var(--action);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .e-pli--suite > summary b{font-size:15px}
 .e-pli summary{display:grid;grid-template-columns:1fr 24px;gap:0 10px;align-items:center;min-height:56px;padding:8px 0;cursor:pointer;list-style:none}
 .e-pli summary::-webkit-details-marker{display:none}
