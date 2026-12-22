@@ -18,7 +18,7 @@
 {% else %}<p class="note note--alerte">Personne n’a encore visité cette maison. Créez d’abord la fiche de l’acheteur, puis notez son offre depuis sa fiche.</p>{% endif %}
 <div class="groupe">
 <p class="champ"><label for="id_au_nom_de"><span>Au nom de</span><i>facultatif · si l’offre porte deux noms</i></label><input id="id_au_nom_de" name="au_nom_de" maxlength="160" value="{{ saisie.au_nom_de }}" placeholder="{% if choisie %}{{ choisie }}{% if choisie.conjoint %} et {{ choisie.conjoint }}{% endif %}{% else %}Les noms écrits sur l’offre{% endif %}" autocomplete="off"></p>
-<p class="champ"><label for="id_montant"><span>Prix proposé</span><i>honoraires inclus · mandat&nbsp;: {{ mandat.prix|milliers }}&nbsp;€</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" value="{{ saisie.montant }}" autocomplete="off"></p>
+<p class="champ"><label for="id_montant"><span>Prix proposé</span><i>honoraires inclus · mandat&nbsp;: {{ mandat.prix|milliers }}&nbsp;€</i></label><input id="id_montant" name="montant" inputmode="numeric" maxlength="12" placeholder="En euros" value="{{ saisie.montant }}" autocomplete="off"></p>
 <p class="champ"><label for="id_jusqu_au"><span>Valable jusqu’au</span><i>la date écrite sur l’offre</i></label><input type="date" id="id_jusqu_au" name="jusqu_au" min="{{ aujourd_hui }}" value="{{ jusqu_au }}"></p>
 </div>
 <fieldset class="choix"><legend>Arrivée</legend><div class="choix__options choix__options--pile">
@@ -28,7 +28,7 @@
 {% for cle, nom, choisi in financements %}<label><input type="radio" name="financement" value="{{ cle }}"{% if choisi %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
 </div></fieldset>
 <div class="groupe">
-<p class="champ"><label for="id_apport"><span>Apport</span><i>facultatif · jamais dit au vendeur</i></label><input id="id_apport" name="apport" inputmode="numeric" maxlength="12" value="{{ saisie.apport }}" autocomplete="off"></p>
+<p class="champ"><label for="id_apport"><span>Apport</span><i>facultatif · jamais dit au vendeur</i></label><input id="id_apport" name="apport" inputmode="numeric" maxlength="12" placeholder="En euros" value="{{ saisie.apport }}" autocomplete="off"></p>
 <p class="champ"><label for="id_conditions"><span>Autres demandes de l’offre</span><i>facultatif · lu par le vendeur</i></label>
 <textarea id="id_conditions" name="conditions" rows="3" maxlength="2000" placeholder="Date de signature souhaitée, meubles laissés, travaux à faire avant…">{{ saisie.conditions }}</textarea></p>
 </div>

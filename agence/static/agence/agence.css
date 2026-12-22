@@ -882,3 +882,8 @@ button.bouton--lien{width:100%}
 .saisie--empile .champ label i{font-size:13px}
 .contact--noms .geste span{font-size:13px}
 .saisie.apres-liste{flex:none}
+@media (max-width:359px){.saisie--empile .champ label{flex-wrap:nowrap}.saisie--empile .champ label i{flex-basis:auto}}
+.liste--offres .offre__etat .pastille{font:600 13px/18px var(--texte)}
+.liste--offres .offre__etat .pastille--etat{color:var(--action)}
+.liste--offres .offre__etat .pastille--retard{color:var(--retard)}
+.liste--offres .offre__etat .pastille--attente{color:#3F4963}

@@ -59,7 +59,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertIn("Transmettre au vendeur", tache.titre)
         self.assertContains(self.client.get(reverse("aujourd_hui")), reverse("offre", args=[offre.pk]))
         self.assertContains(self.client.get(self.liste), "À transmettre au vendeur")
-        self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "1 offre en cours")
+        self.assertContains(self.client.get(reverse("fiche_maison", args=[self.maison.pk])), "1 en cours")
 
     def test_ce_que_le_vendeur_lit_et_ne_lit_pas(self):
         offre = self._offre(conditions="Meubles du salon laissés.")
@@ -453,14 +453,18 @@ class Offres(test_ecrans.AcheteursEtVisites):
         self.assertIsNone(offre.close_le)  # l'acheteur n'a encore rien lu
         a_qui, _, _, texte = offres.message(offre, None, self.titulaire, apres)
         self.assertEqual(a_qui, "acheteur")
-        self.assertIn("votre offre prend fin", texte)
+        self.assertIn("Il avait proposé 880\u00a0000\u00a0€ jusqu’au", texte)
+        self.assertIn("Votre offre prend fin et ne vous engage plus. Je vous appelle aujourd’hui", texte)
+        self.assertNotIn("ne propose pas d’autre prix", texte)
         offre = offres.noter(offre, self.titulaire, "acheteur", maintenant=apres)
         self.assertTrue(offre.close_le)
+        self.assertTrue(Tache.objects.filter(offre=offre, genre="appel", personne=self.acheteur,
+                                             faite_le__isnull=True).exists())
 
     def test_les_promesses_du_second_passage(self):
         offre = self._offre(acheteur=self._luc(), montant=870000, financement="pret")
         offre = offres.noter(offre, self.titulaire, "transmettre")
-        self.assertTrue(Tache.objects.filter(offre=offre, titre__contains="accord de principe de sa banque",
+        self.assertTrue(Tache.objects.filter(offre=offre, titre__contains="Accord de banque",
                                              faite_le__isnull=True).exists())
         accuse = offres.message(offre, None, self.titulaire)[3]
         self.assertIn("environ 7 à 8 % du prix", accuse)
@@ -469,7 +473,7 @@ class Offres(test_ecrans.AcheteursEtVisites):
         offre = offres.noter(offre, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
         texte = offres.message(offre, None, self.titulaire)[3]
         self.assertIn("Ce dépôt vous est rendu en entier si vous vous rétractez dans les dix jours", texte)
-        self.assertIn("Vous achetez avec un prêt : s’il vous est refusé", texte)
+        self.assertIn("ou si votre prêt est refusé : cette condition sera écrite dans le compromis", texte)
         for geste in ("acheteur", "vendeur"):
             self.assertNotIn(" ;", offres.message(offre, geste, self.titulaire)[3])
         # Une vente qui échoue : « une autre offre est acceptée » n'est plus à dire.
@@ -480,6 +484,62 @@ class Offres(test_ecrans.AcheteursEtVisites):
         offres.vente_non_aboutie(Vente.objects.get(offre=offre))
         self.assertFalse(Tache.objects.filter(offre=autre, faite_le__isnull=True,
                                               titre__contains="offre est acceptée").exists())
+
+    # ---- troisième passage des relecteurs
+
+    def test_le_vendeur_lit_toutes_les_offres_avant_de_s_engager(self):
+        premiere = self._chez_le_vendeur()
+        seconde = self._offre(acheteur=self._luc(), montant=880000)  # reçue, pas encore transmise
+        with self.assertRaises(ValidationError):
+            offres.noter(premiere, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
+        seconde = offres.noter(seconde, self.titulaire, "transmettre")
+        seconde = offres.noter(seconde, self.titulaire, "accuse")
+        # L'offre retirée : le vendeur lit que l'autre attend toujours sa réponse.
+        premiere = offres.noter(premiere, self.titulaire, "retirer", comment="par SMS", tous=True)
+        texte = offres.message(premiere, None, self.titulaire)[3]
+        self.assertIn("L’offre de Luc Blanc (880\u00a0000\u00a0€, valable jusqu’au", texte)
+        self.assertIn("attend toujours votre réponse écrite", texte)
+        self.assertNotIn("reste en vente", texte)
+
+    def test_l_offre_remplacee_puis_retiree_le_vendeur_l_apprend(self):
+        premiere = self._chez_le_vendeur(montant=855000)
+        nouvelle = self._offre(montant=865000)  # remplace, pas encore transmise
+        nouvelle = offres.noter(nouvelle, self.titulaire, "retirer", comment="par SMS", tous=True)
+        self.assertEqual(offres.etape(nouvelle), "vendeur")
+        self.assertIn("retirent par écrit leur offre de 855\u00a0000\u00a0€", offres.message(nouvelle, None, self.titulaire)[3])
+        # Même chose si la nouvelle passe sa date sans avoir été transmise.
+        autre = self._chez_le_vendeur(acheteur=self._luc(), montant=870000)
+        suivante = self._offre(acheteur=autre.acheteur, montant=872000)
+        apres = timezone.now() + timedelta(days=12)
+        self.assertIn("sans qu’elle ait pu être transmise", offres.message(suivante, None, self.titulaire, apres)[3])
+        suivante = offres.noter(suivante, self.titulaire, "expiree", maintenant=apres)
+        self.assertEqual(offres.etape(suivante, apres), "vendeur")
+        self.assertIn("(870\u00a0000\u00a0€) que je vous avais transmise a pris fin",
+                      offres.message(suivante, None, self.titulaire, apres)[3])
+        suivante = offres.noter(suivante, self.titulaire, "vendeur", maintenant=apres)
+        self.assertTrue(suivante.close_le)
+
+    def test_ce_que_l_acheteur_lit_selon_son_financement_et_ses_noms(self):
+        luc = self._luc()
+        Financement.objects.create(personne=luc, type="comptant", verifie_le=timezone.now())
+        offre = self._offre(acheteur=luc, montant=870000, financement="pret")
+        vendeur = offres.message(offre, None, self.titulaire)[3]
+        self.assertIn("je n’ai pas encore vu de justificatif de la banque", vendeur)  # des fonds vus ne sont pas un accord de prêt
+        offre = offres.noter(offre, self.titulaire, "transmettre")
+        self.assertIn("oui vous engage à acheter à ce prix", offres.message(offre, None, self.titulaire)[3])
+        comptant = self._offre(acheteur=self._acheteur(nom="Roux").personne, montant=860000, financement="comptant")
+        comptant = offres.noter(comptant, self.titulaire, "transmettre")
+        comptant = offres.noter(comptant, self.titulaire, "accuse")
+        offres.noter(offre, self.titulaire, "accuse")
+        comptant = offres.noter(comptant, self.titulaire, "reponse", reponse="acceptee", comment="par SMS", tous=True)
+        texte = offres.message(comptant, None, self.titulaire)[3]
+        self.assertNotIn("votre prêt", texte)
+        self.assertIn("Vous achetez sans prêt", texte)
+        for nom in ("Marc & Élise Jourdan", "Marc ET Élise Jourdan", "Jourdan Marc, Jourdan Élise"):
+            comptant.au_nom_de = nom
+            self.assertTrue(offres.a_plusieurs(comptant), nom)
+        comptant.au_nom_de = "SCI Terre et Mer"
+        self.assertFalse(offres.a_plusieurs(comptant))
 
 
 for _nom in dir(test_ecrans.AcheteursEtVisites):  # les essais hérités sont déjà lancés ailleurs : pas deux fois

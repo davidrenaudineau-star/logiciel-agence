@@ -136,7 +136,7 @@ def offre(request, pk):
         "qui": offres.nom_de(fiche), "courrier": courrier,
         "empreinte": offres.empreinte(courrier[3]) if courrier else "",
         "envoi": (_personne(fiche.acheteur) if courrier[0] == "acheteur" else _vendeurs(maison)) if courrier else {},
-        "sans_vendeur": not vendeurs, "plusieurs": len(vendeurs) > 1, "vendeur": vendeurs[0] if vendeurs else None,
+        "sans_vendeur": not vendeurs, "plusieurs": offres.signataires(maison) > 1, "vendeur": vendeurs[0] if vendeurs else None,
         "ecrits": offres.ECRITS, "prix": prix, "deux_noms": offres.a_plusieurs(fiche), "net": offres.net_vendeur(prix, mandat) if mandat else None,
         "ecart": (prix - mandat.prix) if mandat and mandat.prix else None,
         "ecart_abs": abs(prix - mandat.prix) if mandat and mandat.prix else None,
