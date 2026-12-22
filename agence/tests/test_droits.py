@@ -43,7 +43,7 @@ class VosDroits(_Socle):
         page = self.client.get(reverse("espace_droits"))
         self.assertNotContains(page, "Vous pouvez encore changer d’avis")
         self.assertContains(page, "a pris fin le " + droits.jour_long(mandat.dernier_jour_retractation))
-        self.assertContains(page, "5 % du prix auquel la maison est vendue")
+        self.assertContains(page, "5\u00a0% du prix auquel la maison est vendue")
 
     def test_mediateur_et_donnees_viennent_des_reglages(self):
         mentions.regler(self.titulaire, {"nom": "Agence Essai", "mediateur": "Médiateur Essai, mediateur.exemple",

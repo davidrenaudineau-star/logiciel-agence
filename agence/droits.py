@@ -53,7 +53,8 @@ def _vendeur(maison, prenom, maintenant, ambre):
     if mandat.exclusif and fin and fin >= jour:
         lignes.append(f"Il confie la vente à l’agence seule jusqu’au {jour_long(fin)}. Pendant ce temps, toute personne "
                       "intéressée par votre maison passe par l’agence.")
-        lignes.append("Une fois le délai de rétractation passé, le mandat vous engage jusqu’à cette date. Si votre projet "
+        lignes.append(("Une fois le délai de rétractation passé, le mandat" if mandat.en_retractation(maintenant)
+                       else "Le mandat") + " vous engage jusqu’à cette date. Si votre projet "
                       f"change, dites-le à {prenom}.")
         lignes.append("Passé cette date, regardez votre mandat : soit il s’arrête de lui-même, soit il continue pour la "
                       "durée qui y est écrite. S’il continue, vous pouvez l’arrêter à tout moment par lettre recommandée "
@@ -72,10 +73,15 @@ def _vendeur(maison, prenom, maintenant, ambre):
     lignes = [f"{taux:g}".replace(".", ",") + f" % du prix auquel la maison est vendue, toutes taxes comprises, à votre "
               f"charge{exemple}.",
               "Ils ne sont dus que si la vente est signée chez le notaire, et se paient ce jour-là."]
-    lignes.append("Attention : si vous vendez sans l’agence à un acheteur qu’elle vous a présenté, pendant le mandat, ou "
-                  "après sa fin pendant la durée que votre mandat indique, vous devez à l’agence l’indemnité prévue par "
-                  "votre mandat. Son montant y est écrit." + (" Il en va de même si vous vendez sans l’agence pendant l’exclusivité."
-                              if mandat.exclusif else ""))
+    if mandat.exclusif:
+        lignes.append("Attention : pendant l’exclusivité, si vous vendez sans l’agence, même à un acheteur trouvé par "
+                      "vous-même, vous lui devez l’indemnité prévue par votre mandat. Il en va de même après la fin du "
+                      "mandat, pendant la durée qu’il indique, si vous vendez à un acheteur qu’elle vous a présenté. Le "
+                      "montant est écrit dans le mandat.")
+    else:
+        lignes.append("Attention : si vous vendez sans l’agence à un acheteur qu’elle vous a présenté, pendant le mandat, "
+                      "ou après sa fin pendant la durée qu’il indique, vous lui devez l’indemnité prévue par votre "
+                      "mandat. Le montant est écrit dans le mandat.")
     sections.append({"cle": "honoraires", "titre": "Les honoraires de l’agence", "lien_bareme": True, "lignes": lignes})
     return sections
 

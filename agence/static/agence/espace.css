@@ -122,7 +122,7 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 .e-droit--agence p + p{margin-top:4px}
 .e-droit--commun{background:none;border:0;border-top:1px solid var(--filet);border-radius:0;padding:16px 0 4px}
 .e-insecable{white-space:nowrap}
-@media (max-width:359px){.e-insecable{font-size:14px;letter-spacing:-.01em}}
+@media (max-width:359px){.e-insecable{white-space:normal;overflow-wrap:anywhere}}
 .e-droit .lien{display:inline-flex;align-items:center;min-height:44px}
 .e-droits__volet{margin:22px 0 10px}
 .e-droits-page .retour{margin-bottom:4px}

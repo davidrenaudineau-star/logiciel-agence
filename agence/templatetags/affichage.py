@@ -165,4 +165,4 @@ def ecart(nombre):
 def courriels(texte):
     """Garde chaque adresse de courriel d'un seul tenant : on ne la coupe pas en bout de ligne."""
     return mark_safe(re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", lambda m: f'<span class="e-insecable">{m.group(0)}</span>',
-                            escape(texte)))
+                            re.sub(r" ([:;?€%])", "\u00a0\\1", escape(texte))))
