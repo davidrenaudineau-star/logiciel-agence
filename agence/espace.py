@@ -31,10 +31,11 @@ def refus_d_ouvrir(personne):
     compte = getattr(personne, "compte", None)
     if compte is not None and compte.est_de_l_agence:
         return "Cette personne a un compte de l’agence : elle n’a pas d’espace de client."
-    if courriers.represente_par(personne):
+    if personne.proprietes.exists() and courriers.represente_par(personne):
         return f"On n’écrit pas à cette personne en direct : l’espace se propose à {courriers.represente_par(personne)}."
-    if not personne.proprietes.exists():
-        return "L’espace est pour l’instant réservé aux vendeurs : cette personne n’a pas de maison au dossier."
+    from . import espace_acheteur
+    if not personne.proprietes.exists() and not espace_acheteur.est_acheteur(personne):
+        return "Cette personne n’a ni maison ni projet d’achat au dossier : il n’y a encore rien à lui montrer."
     if not (personne.courriel or personne.telephone):
         return "Il faut un téléphone ou un courriel pour lui envoyer son lien."
     return ""
@@ -70,7 +71,8 @@ def _fermer_les_visites(compte):
 
 def termine(personne, maintenant=None):
     """Toutes ses maisons sont vendues depuis plus de trente jours : l'espace se referme de lui-même."""
-    return not maisons_ouvertes(personne, maintenant)
+    from . import espace_acheteur
+    return not maisons_ouvertes(personne, maintenant) and not espace_acheteur.suivi(personne, maintenant)
 
 
 def maisons_ouvertes(personne, maintenant=None):
@@ -90,8 +92,12 @@ def tenu_par_une_vente(personne, maintenant=None):
     if compte is None or not compte.espace_jusqu_au:
         return False
     # Seul un lien encore valable le jour du compromis est tenu : un lien déjà échu ne se rouvre jamais seul.
+    from . import espace_acheteur
+    siennes = Vente.objects.filter(mandat__maison__in=maisons_ouvertes(personne, maintenant))
+    if espace_acheteur.suivi(personne, maintenant):
+        siennes = siennes | Vente.objects.filter(offre__acheteur=personne)
     return any(vente.compromis_le and vente.compromis_le <= compte.espace_jusqu_au and not ventes.echouee(vente)
-               for vente in Vente.objects.filter(mandat__maison__in=maisons_ouvertes(personne, maintenant)))
+               for vente in siennes.distinct())
 
 
 def fermer(personne, auteur, maintenant=None):
@@ -130,8 +136,10 @@ def ouvert(compte, maintenant=None):
 def invitation(personne, lien, agent):
     """Le message qui porte le lien : il part du téléphone de l'agent, et n'est pas gardé (il contient le secret)."""
     prenom = (agent.first_name or agent.username) if agent else ""
-    return (f"{courriers._salut(personne)}\n\nVoici le lien de votre espace : vous y retrouvez où en est la vente de "
-            f"votre maison, vos prochains rendez-vous, les retours de visite et tout ce que je vous ai écrit.\n\n{lien}\n\n"
+    quoi = ("où en est la vente de votre maison, vos prochains rendez-vous, les retours de visite"
+            if personne.proprietes.exists() else "vos visites, votre offre et les étapes de votre achat")
+    return (f"{courriers._salut(personne)}\n\nVoici le lien de votre espace : vous y retrouvez {quoi} "
+            f"et tout ce que je vous ai écrit.\n\n{lien}\n\n"
             f"Ce lien est personnel : il ouvre votre espace sans mot de passe, ne le transmettez pas. "
             f"Je vous annonce toujours les nouvelles moi-même avant qu’elles n’y apparaissent.\n\n{prenom}".strip())
 
@@ -435,6 +443,26 @@ def _retours(maison, maintenant):
     return len(faites), donnes, sum(1 for v in faites if not v.vendeur_informe_le)
 
 
+def objet_lisible(titre):
+    """Le titre d'un message est écrit pour l'agent : ni le canal, ni « remis à », ni un titre qui parle de lui à la
+    troisième personne (« Où en est sa recherche ») ne se lisent chez le client."""
+    import re
+    objet = titre or "Message"
+    for canal in courriers.CANAUX.values():
+        objet = objet.removesuffix(f", {canal}")
+    objet = objet.split(", remis à ")[0]
+    return "Message" if re.search(r"\b(sa|son|ses|lui|leur|leurs)\b", objet.lower()) else objet
+
+
+def sans_salut(personne, texte):
+    corps, salut_ = texte.strip(), courriers._salut(personne)
+    if corps.startswith(salut_):
+        corps = corps[len(salut_):].strip()
+    elif corps.startswith("Bonjour") and "\n" in corps:
+        corps = corps.split("\n", 1)[-1].strip()
+    return " ".join(corps.split())
+
+
 def _ecrits(personne, maison):
     ecrits = list(Echange.objects.filter(personne=personne, canal="message", maison=maison)
                   .order_by("-quand")[:MESSAGES_MONTRES])
@@ -449,11 +477,8 @@ def _ecrits(personne, maison):
             corps = corps[len(salut_):].strip()
         elif corps.startswith("Bonjour"):
             corps = corps.split("\n", 1)[-1].strip() if "\n" in corps else corps
-        objet = e.suite or "Message"  # le titre est écrit pour l'agent : ni le canal ni « remis à » ne se lisent ici
-        for canal in courriers.CANAUX.values():
-            objet = objet.removesuffix(f", {canal}")
-        e.objet, e.apercu = objet.split(", remis à ")[0], " ".join(corps.split())
-        e.ia = objet.startswith("Compte rendu") and CompteRendu.objects.filter(
+        e.objet, e.apercu = objet_lisible(e.suite), " ".join(corps.split())
+        e.ia = e.objet.startswith("Compte rendu") and CompteRendu.objects.filter(
             mandat__maison=maison, envoye_le=e.quand, ecrit_par_ia=True).exists()
     return ecrits
 

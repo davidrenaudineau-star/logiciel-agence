@@ -5,7 +5,7 @@
 {% block contenu %}
 <a class="retour" href="{% url 'fiche_personne' personne.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ personne }}</a>
 <header class="tete">
-<p class="etiquette">Espace du vendeur</p>
+<p class="etiquette">Espace du client</p>
 <h1>{% if lien %}Son lien est prêt{% elif compte %}Son espace est ouvert{% else %}Lui ouvrir son espace{% endif %}</h1>
 </header>
 {% if refus %}<p class="note note--alerte note--bloc">{{ refus }}</p>
@@ -15,12 +15,13 @@
 {% include "agence/_courrier.html" with titre="Le message avec son lien" texte=texte tel=tel mel=mel sujet="Votre espace" ouvert=True mel_d_abord=True geste="" %}
 <p class="telephone__lien"><span>{{ lien }}</span><button type="button" class="bouton bouton--doux js-copier" data-texte="{{ lien }}" data-fait="Lien copié">Copier le lien</button></p>
 {% else %}
-<p class="note note--intro">Le vendeur y lit, sur son téléphone, où en est sa vente, ses rendez-vous, ses papiers, les retours de visite, les offres et vos messages. <b>Il n’y voit que ce que vous lui avez déjà dit ou écrit.</b> L’espace se referme seul un mois après la vente.</p>
+<p class="note note--intro">{% if vend %}Le vendeur y lit, sur son téléphone, où en est sa vente, ses rendez-vous, ses papiers, les retours de visite, les offres et vos messages.{% else %}L’acheteur y lit, sur son téléphone, ses visites, où en est son offre, les étapes de son achat et vos messages.{% endif %} <b>Il n’y voit que ce que vous lui avez déjà dit ou écrit.</b> L’espace se referme seul un mois après la vente.</p>
 {% if compte %}<ul class="lignes lignes--simples">
 <li>Lien valable<span>{% if tenu %}Jusqu’à un mois après la vente{% else %}Jusqu’au {{ compte.espace_jusqu_au|jour_long }}{% endif %}</span></li>
 <li>Dernière consultation<span>{% if compte.espace_vu_le %}{{ compte.espace_vu_le|jour_long|capfirst }}, {{ compte.espace_vu_le|heure }}{% else %}Pas encore ouvert{% endif %}</span></li>
 </ul>{% endif %}
 <a class="bouton {% if compte %}bouton--plein{% else %}bouton--doux{% endif %} bouton--large bouton--lien e-voir" href="{% url 'espace_apercu' personne.pk %}">Voir ce qu’il {% if compte %}voit{% else %}verra{% endif %}</a>
+{% if vend and achete %}<a class="bouton bouton--doux bouton--large bouton--lien e-voir" href="{% url 'espace_apercu' personne.pk %}?volet=achat">Voir le côté de son achat</a>{% endif %}
 <form method="post" class="saisie">{% csrf_token %}<input type="hidden" name="bon" value="{{ bon }}">
 <div class="actions"><button type="submit" name="action" value="creer" class="bouton bouton--large {% if compte %}bouton--doux{% else %}bouton--plein{% endif %}">{% if compte %}Refaire son lien{% else %}Créer son lien{% endif %}</button></div>
 {% if compte %}<p class="note">Un nouveau lien remplace l’ancien, qui ne répond plus : l’espace resté ouvert avec l’ancien se referme aussi.</p>

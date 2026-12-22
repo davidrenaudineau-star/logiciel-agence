@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import espace
+from . import espace, espace_acheteur
 from .models import Maison, Personne, Reglage
 from .parcours import a_lui
 from .views import reserve_a_l_agence
@@ -43,6 +43,8 @@ def entrer(request, jeton):
         return _sans_trace(redirect("espace"))
     maison = next(iter(espace.maisons_ouvertes(compte.personne)), None)
     agent = maison.responsable if maison else None
+    if maison is None:  # un acheteur : son agent est celui de sa recherche
+        agent = espace_acheteur.carnet(compte.personne)["agent"]
     return _sans_trace(render(request, "espace/entrer.html", {
         "personne": compte.personne, "salut": espace.salut(compte.personne), "maison": maison,
         "agent_nom": (agent.get_full_name() or agent.username) if agent else "",
@@ -71,16 +73,30 @@ def reserve_au_client(vue):
 
 
 @reserve_au_client
+def achat(request):
+    """Le côté acheteur de l'espace : sa recherche, ses visites, son offre, son achat."""
+    personne = request.user.personne
+    if not espace_acheteur.suivi(personne):
+        raise Http404
+    contexte = espace_acheteur.carnet(personne)
+    contexte.update({"personne": personne, "vend_aussi": bool(espace.maisons_ouvertes(personne))})
+    return render(request, "espace/acheteur.html", contexte)
+
+
+@reserve_au_client
 def accueil(request, pk=None):
     personne = request.user.personne
     maisons = espace.maisons_ouvertes(personne)
+    if not maisons and pk is None and espace_acheteur.suivi(personne):
+        return redirect("espace_achat")
     if not maisons:
         return render(request, "espace/ferme.html", status=403)
     maison = next((m for m in maisons if m.pk == pk), None) if pk else maisons[0]
     if maison is None:
         raise Http404
     contexte = espace.carnet(personne, maison)
-    contexte.update({"personne": personne, "maisons": maisons if len(maisons) > 1 else []})
+    contexte.update({"personne": personne, "maisons": maisons if len(maisons) > 1 else [],
+                     "achete_aussi": espace_acheteur.suivi(personne)})
     return render(request, "espace/vendeur.html", contexte)
 
 
@@ -125,6 +141,8 @@ def espace_de(request, pk):
     compte = getattr(personne, "compte", None)
     contexte["compte"] = compte if compte is not None and espace.ouvert(compte) else None
     contexte["tenu"] = bool(contexte["compte"]) and espace.tenu_par_une_vente(personne)
+    contexte["vend"] = bool(espace.maisons_ouvertes(personne))
+    contexte["achete"] = espace_acheteur.suivi(personne)
     return _sans_trace(render(request, "agence/espace_personne.html", contexte))
 
 
@@ -133,12 +151,18 @@ def espace_de(request, pk):
 def apercu(request, pk, maison=None):
     """« Voir ce qu'il voit » : la page du vendeur, telle qu'elle s'affiche chez lui, sans rien y changer."""
     personne = _son_vendeur(request, pk)
+    compte = getattr(personne, "compte", None)
     maisons = espace.maisons_ouvertes(personne)
+    if (request.GET.get("volet") == "achat" or not maisons) and espace_acheteur.suivi(personne):
+        contexte = espace_acheteur.carnet(personne)
+        contexte.update({"personne": personne, "vend_aussi": bool(maisons), "apercu": True,
+                         "ferme": compte is None or not espace.ouvert(compte)})
+        return render(request, "espace/acheteur.html", contexte)
     choisie = next((m for m in maisons if m.pk == maison), None) if maison else (maisons[0] if maisons else None)
     if choisie is None:
         raise Http404
-    compte = getattr(personne, "compte", None)
     contexte = espace.carnet(personne, choisie)
     contexte.update({"personne": personne, "maisons": maisons if len(maisons) > 1 else [], "apercu": True,
+                     "achete_aussi": espace_acheteur.suivi(personne),
                      "ferme": compte is None or not espace.ouvert(compte)})
     return render(request, "espace/vendeur.html", contexte)

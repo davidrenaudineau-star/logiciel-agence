@@ -94,3 +94,12 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 @media (min-width:520px){.e-tete__photo{border-radius:24px;margin-top:20px}.e-tete{margin-left:0;margin-right:0}.e-tete__texte{padding-left:0;padding-right:0}}
 @media (max-width:420px){.e-chemin li.est-en-cours{grid-template-columns:24px 1fr}.e-chemin li.est-en-cours .e-chemin__quand{grid-column:2;margin-top:-6px;padding-bottom:6px}}
 @media (max-width:359px){.e-chemin li{grid-template-columns:24px 1fr}.e-chemin__quand{grid-column:2;margin-top:-6px;padding-bottom:6px}.e-date{width:46px}.e-ou__phrase{font-size:20px;line-height:27px}}
+.e-tete--nue{margin-bottom:18px}
+.e-tete--nue .e-tete__texte{padding-top:calc(28px + env(safe-area-inset-top))}
+.e-etat--calme{background:#F1EDE4;color:var(--encre)}
+.e-fiche{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:0 14px}
+.e-fiche > div{display:grid;grid-template-columns:104px 1fr;gap:12px;padding:12px 0}
+.e-fiche > div + div{border-top:1px solid var(--filet)}
+.e-fiche dt{font:400 15px/21px var(--texte);color:var(--second)}
+.e-fiche dd{margin:0;font:600 16px/22px var(--texte)}
+.e-fiche + .note{margin:10px 0 0}

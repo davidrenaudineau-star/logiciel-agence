@@ -211,11 +211,8 @@ class Espace(_Socle):
         self.assertContains(self.client.get(reverse("fiche_personne", args=[self.vendeur.pk])), "Son espace")
         self.client.post(ecran, {"action": "fermer"})
         self.assertContains(self.client.get(ecran), "Lui ouvrir son espace")
-        # Un acheteur n'a pas d'espace pour l'instant ; un négociateur n'ouvre pas celui d'un dossier d'un collègue.
-        self.assertContains(self.client.get(reverse("espace_de", args=[self.acheteur.pk])), "réservé aux vendeurs")
-        self.assertEqual(Utilisateur.objects.filter(personne=self.acheteur).count(), 0)
-        self.client.post(reverse("espace_de", args=[self.acheteur.pk]), {"action": "creer"})
-        self.assertEqual(Utilisateur.objects.filter(personne=self.acheteur).count(), 0)
+        # Un acheteur a le sien (essais à part) ; un négociateur n'ouvre pas celui d'un dossier d'un collègue.
+        self.assertContains(self.client.get(reverse("espace_de", args=[self.acheteur.pk])), "L’acheteur y lit")
         self.client.force_login(self.nego)
         self.assertEqual(self.client.get(ecran).status_code, 404)
         # Un agent qui ouvre l'adresse de l'espace revient chez lui.

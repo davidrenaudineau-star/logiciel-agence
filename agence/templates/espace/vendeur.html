@@ -10,6 +10,7 @@
 <p class="e-tete__adresse">{{ maison.adresse }}, {{ maison.commune }}</p>
 </div>
 </header>
+{% if achete_aussi %}<nav class="e-maisons" aria-label="Vos projets"><a href="#" aria-current="true">Votre vente</a><a href="{% if apercu %}{% url 'espace_apercu' personne.pk %}?volet=achat{% else %}{% url 'espace_achat' %}{% endif %}">Votre achat</a></nav>{% endif %}
 {% if maisons %}<nav class="e-maisons" aria-label="Vos maisons">{% for m in maisons %}<a href="{% if apercu %}{% url 'espace_apercu_maison' personne.pk m.pk %}{% else %}{% url 'espace_maison' m.pk %}{% endif %}" {% if m.pk == maison.pk %}aria-current="true"{% endif %}>{{ m.adresse }}</a>{% endfor %}</nav>{% endif %}
 
 <section class="e-ou" aria-labelledby="t-ou"><h2 id="t-ou" class="invisible">Où en est votre vente</h2>

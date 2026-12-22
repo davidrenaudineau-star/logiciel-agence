@@ -13,6 +13,7 @@ urlpatterns = [
     path("espace/", vues_espace.accueil, name="espace"),
     path("espace/maisons/<int:pk>/", vues_espace.accueil, name="espace_maison"),
     path("espace/entrer/<str:jeton>/", vues_espace.entrer, name="espace_entrer"),
+    path("espace/achat/", vues_espace.achat, name="espace_achat"),
     path("espace/quitter/", vues_espace.quitter, name="espace_quitter"),
     path("agence/personnes/<int:pk>/espace/", vues_espace.espace_de, name="espace_de"),
     path("agence/personnes/<int:pk>/espace/apercu/", vues_espace.apercu, name="espace_apercu"),
