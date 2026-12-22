@@ -136,11 +136,23 @@ class MentionsEtAvis(_Socle):
         # Le même bloc, prêt à coller dans la signature de la messagerie : il suit chaque courriel.
         page = self.client.get(adresse)
         self.assertContains(page, "Au pied de vos courriels")
-        self.assertContains(page, "Copier ces mentions")
-        self.assertIn("Ne détient aucun fonds", mentions.pied_de_courriel())
-        # Réservé au titulaire de la carte.
+        self.assertContains(page, "Copier ce bloc")
+        self.assertIn("Ne détient aucun fonds", "\n".join(mentions.pied_de_courriel(self.titulaire)))
+        # Le négociateur lit le bloc, avec son nom, et le copie ; régler les mentions reste au titulaire de la carte.
         self.client.force_login(self.nego)
-        self.assertEqual(self.client.get(adresse).status_code, 403)
+        page = self.client.get(adresse)
+        self.assertContains(page, "Signature de vos courriels")
+        self.assertContains(page, "Copier ce bloc")
+        self.assertNotContains(page, "Enregistrer")
+        self.nego.first_name, self.nego.last_name = "Nina", "Essai"
+        self.assertEqual(mentions.pied_de_courriel(self.nego)[0], "Nina Essai")
+        self.assertEqual(self.client.post(adresse, saisie).status_code, 403)
+        # Tant qu'une mention manque, rien ne se copie : un bloc incomplet partirait dans tous les courriels.
+        from agence.models import Reglage
+        Reglage.objects.filter(cle="agence_mediateur").delete()
+        page = self.client.get(adresse)
+        self.assertNotContains(page, "Copier ce bloc")
+        self.assertContains(page, "n’a pas fini de remplir")
 
     def test_le_vendeur_est_informe_de_la_vente_avec_preuve(self):
         from datetime import timedelta

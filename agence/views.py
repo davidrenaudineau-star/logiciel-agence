@@ -1280,21 +1280,27 @@ def reglage_termites(request):
 def reglage_agence(request):
     """Ce que l'agence doit dire d'elle-même partout : réglé une fois, par le titulaire de la carte."""
     from . import mentions
-    if request.user.role != request.user.Role.TITULAIRE:
-        raise PermissionDenied
+    titulaire = request.user.role == request.user.Role.TITULAIRE
     erreur = ""
     if request.method == "POST":
+        if not titulaire:  # chacun lit le bloc à coller dans sa messagerie ; seul le titulaire règle les mentions
+            raise PermissionDenied
+        avant = mentions.lignes()
         try:
             mentions.regler(request.user, request.POST)
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
-            messages.success(request, "Mentions de l’agence enregistrées.")
+            messages.success(request, "Mentions de l’agence enregistrées." + (
+                " Si le bloc est déjà dans une messagerie, recollez-le : il a changé."
+                if avant and avant != mentions.lignes() else ""))
             return redirect("reglage_agence")
     valeurs = mentions.valeurs()
     return render(request, "agence/reglage_agence.html", {
-        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "pied": mentions.pied_de_courriel(),
-        "pied_lignes": [re.sub(r"(?<=\d) (?=\d|€)", "\u00a0", ligne) for ligne in mentions.lignes()],
+        "onglet": "dossiers", "erreur": erreur, "manquantes": mentions.manquantes(), "titulaire": titulaire,
+        "pied": "\n".join(mentions.pied_de_courriel(request.user)) if mentions.lignes() else "",
+        "pied_lignes": [re.sub(r"(?<=\d) (?=\d{3}\b|€)", "\u00a0", ligne)
+                        for ligne in mentions.pied_de_courriel(request.user)],
         "champs": [(cle, nom, aide, request.POST.get(cle, "") if erreur else valeurs[cle]) for cle, nom, aide in mentions.CHAMPS]})
 
 

@@ -52,10 +52,13 @@ def lignes():
                         f"Barème des honoraires : {v['bareme']}" if v["bareme"] else "") if m]
 
 
-def pied_de_courriel():
-    """Le bloc à coller une fois dans la signature de sa messagerie : les mêmes mentions que partout, en clair.
-    Tant que le logiciel n'envoie pas lui-même les courriels, c'est la messagerie de l'agent qui le porte."""
-    return "\n".join(lignes())
+def pied_de_courriel(agent=None):
+    """Les lignes du bloc à coller dans la signature de sa messagerie : son nom et son numéro, puis les mêmes
+    mentions que partout. Tant que le logiciel n'envoie pas lui-même les courriels, c'est la messagerie qui le porte."""
+    v = valeurs()
+    nom = (agent.get_full_name() if agent else "") or ""
+    telephone = (getattr(agent, "telephone", "") or "") or v["telephone"]
+    return [m for m in (nom, telephone) if m] + lignes()
 
 
 def manquantes():

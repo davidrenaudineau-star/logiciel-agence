@@ -4,7 +4,7 @@
 {% block barre %}{% endblock %}
 {% block contenu %}
 <a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
-<header class="tete">
+{% if titulaire %}<header class="tete">
 <p class="etiquette">Réglage de l’agence</p>
 <h1>Mentions de l’agence</h1>
 <p class="guide guide--petit">Elles s’ajoutent seules au pied des annonces et de l’espace des clients. C’est le titulaire de la carte qui les confirme.</p>
@@ -17,9 +17,14 @@
 {% endfor %}</div>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>
-{% if pied %}<section class="pied-courriel" aria-labelledby="t-pied"><h2 id="t-pied">Au pied de vos courriels</h2>
-<p class="guide guide--petit">La loi demande ces mentions sur chaque courriel de l’agence. Collez ce bloc une fois dans la signature de votre messagerie{% if manquantes %}, quand tout sera rempli{% endif %} : il suivra tous vos envois. Les SMS n’en ont pas besoin.</p>
-<p class="pied-courriel__texte">{% for ligne in pied_lignes %}{{ ligne }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>
-<button type="button" class="bouton bouton--doux bouton--large js-copier" data-texte="{{ pied }}" data-fait="Mentions copiées"><span>Copier ces mentions</span></button>
-</section>{% endif %}
+{% else %}<header class="tete">
+<p class="etiquette">Votre messagerie</p>
+<h1>Signature de vos courriels</h1>
+</header>{% endif %}
+{% if pied %}<section class="pied-courriel{% if not titulaire %} pied-courriel--seul{% endif %}" aria-label="Au pied de vos courriels">{% if titulaire %}<h2>Au pied de vos courriels</h2>{% endif %}
+<p class="guide guide--petit">Ces mentions doivent figurer sur les courriels de l’agence. Collez ce bloc une fois dans la signature de votre messagerie, sur le téléphone et sur l’ordinateur : il suivra tous vos envois.</p>
+<p class="pied-courriel__texte">{% for ligne in pied_lignes %}<span>{{ ligne }}</span>{% endfor %}</p>
+{% if manquantes %}<p class="note note--bloc">{% if titulaire %}Remplissez d’abord ce qui manque{% else %}Le titulaire de la carte n’a pas fini de remplir les mentions{% endif %} : le bloc se copiera ensuite, complet.</p>
+{% else %}<button type="button" class="bouton bouton--doux bouton--large js-copier" data-texte="{{ pied }}" data-fait="Bloc copié"><span>Copier ce bloc</span></button>{% endif %}
+</section>{% elif not titulaire %}<p class="note note--bloc">Le titulaire de la carte n’a pas encore rempli les mentions de l’agence. Le bloc à coller s’affichera ici.</p>{% endif %}
 {% endblock %}
