@@ -285,8 +285,15 @@ def _ancien(visite, qui):
 
 
 def diagnostics_prets(maison):
-    """Vrai si la performance énergétique et l'état des risques sont reçus : le dossier peut partir."""
-    return dossier_du_visiteur(maison, "dpe") and dossier_du_visiteur(maison, "erp")
+    """Vrai si la performance énergétique, l'état des risques et, s'il est dû, l'audit énergétique sont reçus :
+    le dossier peut partir. Ils sont dus au visiteur dès la première visite."""
+    lignes = {l["ligne"].cle: l for l in pieces.lignes(maison)}
+
+    def recu(cle):
+        return bool(cle in lignes and lignes[cle]["fait"] and lignes[cle]["piece"])
+
+    audit_du = "audit" in lignes and lignes["audit"].get("etat") != "sans_objet"
+    return recu("dpe") and recu("erp") and (recu("audit") or not audit_du)
 
 
 def _diagnostics_remis(visite):

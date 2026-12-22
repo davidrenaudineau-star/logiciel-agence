@@ -2,6 +2,7 @@
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -32,6 +33,13 @@ def _compare(offre, mandat):
     vu = visites.financement_de(offre.acheteur)
     offre.justificatif = offres.justificatif_vu(offre)
     return offre
+
+
+def _identite(offre):
+    """Où en est le contrôle de l'acheteur : il se fait dès l'offre, sans attendre l'accord du vendeur."""
+    from . import ventes
+    dernier = ventes.controle_de_l_offre(offre)
+    return "refuse" if dernier and dernier.refuse else "faite" if dernier and dernier.valide else "a_faire"
 
 
 @reserve_a_l_agence
@@ -95,6 +103,47 @@ def nouvelle(request, pk):
 
 
 @reserve_a_l_agence
+def controle(request, pk):
+    """Le contrôle d'identité de l'acheteur, dès son offre."""
+    from . import mandats, ventes
+    _propre(request)
+    fiche = get_object_or_404(Offre.objects.select_related("maison", "acheteur"), pk=pk)
+    maison = _maison(request, fiche.maison_id)
+    if getattr(fiche, "vente", None) is not None:  # une fois l'offre acceptée, le contrôle se suit sur la vente
+        return redirect("vente", fiche.vente.pk)
+    acheteur, dernier = fiche.acheteur, ventes.controle_de_l_offre(fiche)
+    erreur, saisie = "", {}
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        saisie = {cle: request.POST.get(cle, "").strip() for cle in ("piece", "ne_le", "ne_a", "risque", "gel", "decision", "second")}
+        saisie["oui"] = [cle for cle in ventes.QUESTIONS if request.POST.get(f"q_{cle}")]
+        try:
+            if action not in ("controle", "refuser"):
+                raise ValidationError("Ce geste n’existe pas.")
+            with transaction.atomic():
+                ventes.controler_acheteur(
+                    fiche, request.user, piece=saisie["piece"], ne_le=_jour(saisie["ne_le"]), ne_a=saisie["ne_a"],
+                    reponses={cle: cle in saisie["oui"] for cle in ventes.QUESTIONS}, risque=saisie["risque"],
+                    gel=bool(saisie["gel"]), decision=saisie["decision"], accepte=action == "controle",
+                    second=bool(saisie["second"]))
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            messages.success(request, "Noté : l’identité de l’acheteur est vérifiée." if action == "controle"
+                             else "Noté : contrôle refusé. Appelez le titulaire de la carte.")
+            return redirect("offre", fiche.pk)
+    if not saisie:
+        saisie = {"piece": dernier.piece_type if dernier else "",
+                  "ne_le": acheteur.ne_le.strftime("%d/%m/%Y") if acheteur.ne_le else "", "ne_a": acheteur.ne_a,
+                  "risque": dernier.niveau_risque if dernier else "", "oui": []}
+    return render(request, "agence/offre_controle.html", {
+        "onglet": "dossiers", "maison": maison, "offre": fiche, "controle": dernier, "erreur": erreur, "saisie": saisie,
+        "qui": offres.nom_de(fiche), "pieces_identite": mandats.PIECES.items(), "questions": ventes.QUESTIONS.items(),
+        "risques": mandats.RISQUES.items(), "deux_noms": offres.a_plusieurs(fiche),
+        "conjoint": acheteur.conjoint})
+
+
+@reserve_a_l_agence
 def offre(request, pk):
     """Une offre : son fil, et le seul geste qui attend."""
     _propre(request)
@@ -147,4 +196,5 @@ def offre(request, pk):
         "tenu": offres.contre_en_cours(maison, fiche, maintenant),
         "en_cours": fiche.etat in offres.EN_COURS and not fiche.close_le,
         "aujourd_hui": timezone.localdate().isoformat(), "vente": getattr(fiche, "vente", None),
+        "identite": _identite(fiche),
         "autres": [_compare(o, mandat) for o in offres.autres_en_cours(fiche, maintenant)]})

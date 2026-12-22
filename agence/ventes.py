@@ -66,8 +66,12 @@ def vend_son_bien(vente):
     return vente.offre.financement == "vente_prealable"
 
 
+def controle_de_l_offre(offre):
+    return Controle.objects.filter(personne=offre.acheteur, maison=offre.maison).order_by("-pk").first()
+
+
 def controle_de(vente):
-    return Controle.objects.filter(personne=vente.offre.acheteur, maison=vente.mandat.maison).order_by("-pk").first()
+    return controle_de_l_offre(vente.offre)
 
 
 def controle_valide(vente):
@@ -1136,11 +1140,18 @@ def noter(vente, auteur, quoi, maintenant=None, vu=None, **dit):
     return vente
 
 
-def _controler(vente, auteur, maintenant, piece="", ne_le=None, ne_a="", reponses=None, risque="", gel=False,
-               decision="", accepte=True, second=False, **_):
-    """Le contrôle contre le blanchiment de l'acheteur, avant tout envoi au notaire. La décision est celle de l'agent."""
-    acheteur, reponses = vente.offre.acheteur, {cle: bool(valeur_) for cle, valeur_ in (reponses or {}).items()}
-    deux = offres.a_plusieurs(vente.offre)
+def _controler(vente, auteur, maintenant, **dit):
+    controler_acheteur(vente.offre, auteur, maintenant, **dit)
+
+
+def controler_acheteur(offre, auteur, maintenant=None, piece="", ne_le=None, ne_a="", reponses=None, risque="", gel=False,
+                       decision="", accepte=True, second=False, **_):
+    """Le contrôle contre le blanchiment de l'acheteur. Il se fait dès son offre, et au plus tard avant tout envoi au
+    notaire. La décision est celle de l'agent."""
+    maintenant = maintenant or timezone.now()
+    vente = getattr(offre, "vente", None)
+    acheteur, reponses = offre.acheteur, {cle: bool(valeur_) for cle, valeur_ in (reponses or {}).items()}
+    deux = offres.a_plusieurs(offre)
     if not accepte:
         if not decision.strip():
             raise ValidationError("Écrivez en une phrase pourquoi vous refusez.")
@@ -1166,11 +1177,12 @@ def _controler(vente, auteur, maintenant, piece="", ne_le=None, ne_a="", reponse
         acheteur.ne_le, acheteur.ne_a = ne_le, ne_a.strip()[:80]
         acheteur.save(update_fields=["ne_le", "ne_a"])
     Controle.objects.create(
-        personne=acheteur, maison=vente.mandat.maison, piece_type=piece if piece in mandats.PIECES else "",
+        personne=acheteur, maison=offre.maison, piece_type=piece if piece in mandats.PIECES else "",
         niveau_risque=risque if accepte else "", questions=reponses, refuse=not accepte, decision=decision.strip()[:200],
         gel_avoirs_verifie_le=timezone.localdate(maintenant) if accepte else None,
         valide_par=auteur if accepte else None, valide_le=maintenant if accepte else None)
-    Journal.objects.create(auteur=auteur, action="contrôle de l'acheteur", objet=f"Vente {vente.pk}",
+    Journal.objects.create(auteur=auteur, action="contrôle de l'acheteur",
+                           objet=f"Vente {vente.pk}" if vente is not None else f"Offre {offre.pk}",
                            detail=("validé" + (", les deux acheteurs vus" if deux else "")) if accepte
                            else f"refusé : {decision.strip()[:150]}")
 

@@ -41,6 +41,7 @@ urlpatterns = [
     path("agence/maisons/<int:pk>/offres/", vues_offres.liste, name="offres"),
     path("agence/maisons/<int:pk>/offres/nouvelle/", vues_offres.nouvelle, name="nouvelle_offre"),
     path("agence/offres/<int:pk>/", vues_offres.offre, name="offre"),
+    path("agence/offres/<int:pk>/identite/", vues_offres.controle, name="offre_controle"),
     path("agence/ventes/<int:pk>/", vues_ventes.vente, name="vente"),
     path("agence/chiffres/", vues_chiffres.tableau, name="chiffres"),
     path("agence/maisons/<int:pk>/pieces/", views.pieces, name="pieces"),

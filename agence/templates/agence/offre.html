@@ -34,6 +34,11 @@
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul>
 <p class="note note--sous-liste">Le vendeur les compare ; aucun acheteur n’apprend le montant ni le nom d’un autre.</p></section>{% endif %}
 
+{% if en_cours and not vente %}{% if identite == "a_faire" %}<a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'offre_controle' offre.pk %}">Vérifier l’identité de l’acheteur</a>
+<p class="note note--sous-liste">Lutte contre le blanchiment : à faire dès l’offre, sans attendre la réponse du vendeur.</p>
+{% elif identite == "refuse" %}<p class="note note--alerte note--bloc">Contrôle d’identité refusé : seul le titulaire de la carte décide de la suite. <a href="{% url 'offre_controle' offre.pk %}">Voir</a></p>
+{% else %}<p class="note note--sous-liste">Identité de l’acheteur vérifiée. <a href="{% url 'offre_controle' offre.pk %}">Revoir</a></p>{% endif %}{% endif %}
+
 <section aria-labelledby="t-fil"><h2 id="t-fil">Où elle en est</h2>
 <div class="points points--liens points--etat">
 {% for p in points %}<div class="point{% if p.fait %} point--fait{% elif p.cle == geste %} point--cours{% endif %}">{% include "agence/_coche.html" with fait=p.fait %}

@@ -44,37 +44,7 @@
 <div class="actions actions--collees"><button type="submit" name="action" value="notaires" class="bouton bouton--plein">Noter les notaires</button></div>
 </form>
 {% elif geste == "controle" %}
-<form method="post" class="saisie saisie--empile apres-liste" novalidate>{% csrf_token %}
-<p class="note note--avant">Lutte contre le blanchiment : obligatoire avant d’envoyer le dossier au notaire. C’est vous qui décidez, pas le logiciel.</p>
-{% if controle.refuse %}<p class="erreur erreur--bloc">Refus déjà noté : {{ controle.decision }}</p>{% endif %}
-<fieldset class="choix"><legend>Pièce de {{ offre.acheteur }} que vous avez vue</legend>
-<div class="choix__options choix__options--pile">
-{% for valeur, nom in pieces_identite %}<label><input type="radio" name="piece" value="{{ valeur }}"{% if saisie.piece == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
-</div></fieldset>
-<div class="groupe">
-<p class="champ"><label for="id_ne_le"><span>Né(e) le</span><i>8 chiffres suffisent : 12031970</i></label><input id="id_ne_le" name="ne_le" inputmode="numeric" maxlength="10" placeholder="12/03/1970" value="{{ saisie.ne_le }}"></p>
-<p class="champ"><label for="id_ne_a"><span>À</span><i>ville, pays si ce n’est pas la France</i></label><input id="id_ne_a" name="ne_a" maxlength="80" value="{{ saisie.ne_a }}" autocapitalize="words"></p>
-</div>
-<p class="coches__titre">Cochez ce qui est vrai{% if deux_noms %}, pour l’un ou l’autre{% endif %}</p>
-<div class="coches">
-{% for cle, question in questions %}<label class="coche-simple coche-simple--carte"><input type="checkbox" name="q_{{ cle }}" value="1"{% if cle in saisie.oui %} checked{% endif %}><span>{{ question }}</span></label>{% endfor %}
-</div>
-<fieldset class="choix"><legend>Niveau de risque</legend>
-<div class="choix__options">
-{% for valeur, nom in risques %}<label><input type="radio" name="risque" value="{{ valeur }}"{% if saisie.risque == valeur %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
-</div></fieldset>
-<a class="bouton bouton--doux bouton--large bouton--lien" href="https://gels-avoirs.dgtresor.gouv.fr/" target="_blank" rel="noopener">Ouvrir le registre national des gels</a>
-<div class="coches coches--apres">
-<label class="coche-simple coche-simple--carte"><input type="checkbox" name="gel" value="1"><span>J’ai cherché son nom et sa date de naissance : cette personne n’y figure pas</span></label>
-{% if deux_noms %}<label class="coche-simple coche-simple--carte"><input type="checkbox" name="second" value="1"><span>J’ai vu aussi la pièce de {{ conjoint|default:"l’autre acheteur" }} et cherché son nom au registre : rien à signaler</span></label>{% endif %}
-</div>
-<div class="groupe groupe--apres">
-<p class="champ"><label for="id_decision"><span>Votre décision</span><i>si doute ou refus</i></label>
-<textarea id="id_decision" name="decision" rows="2" maxlength="200" placeholder="Ce qui motive votre décision">{{ saisie.decision }}</textarea></p>
-</div>
-<p class="note">Un doute, ou un nom au registre : n’envoyez rien au notaire et appelez le titulaire de la carte. Ne dites jamais à l’acheteur qu’un doute existe. Le logiciel ne garde ni copie ni numéro de la pièce : rangez la copie comme l’agence le prévoit.</p>
-<div class="actions actions--collees actions--deux"><button type="submit" name="action" value="refuser" class="bouton bouton--second bouton--grave">Je refuse</button><button type="submit" name="action" value="controle" class="bouton bouton--plein">Valider le contrôle</button></div>
-</form>
+{% include "agence/_controle_acheteur.html" %}
 {% elif geste == "dossier" %}
 {% if manques %}<p class="note note--alerte note--bloc">Il manque encore pour le compromis : {{ manques|join:", "|lower }}. Le message le dit au notaire.</p>{% endif %}
 <a class="bouton bouton--doux bouton--large bouton--lien" href="{% url 'dossier_des_pieces' maison.pk 'notaire' %}">Télécharger les pièces à joindre</a>
