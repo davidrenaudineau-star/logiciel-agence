@@ -9,7 +9,7 @@
 <h1>{{ prix|milliers }}&nbsp;€</h1>
 <p class="etat etat--tete etat--pile"><span class="pastille {% if presse %}pastille--retard{% elif a_faire or vente.etat == "acte" %}pastille--etat{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if detail %}<span>{{ detail }}</span>{% endif %}</p>
 </header>
-{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if erreur and not avis_erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
 {% if copie_manque %}<p class="note note--alerte note--bloc">Il manque la copie de la pièce d’identité de l’acheteur. <a href="{% url 'copies_identite' controle.pk %}">La joindre</a></p>{% endif %}
 
 <div class="contact contact--noms{% if tel_notaire %} contact--trois{% endif %}">
@@ -181,7 +181,8 @@
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
 </section>
 {% if avis_avant %}<details class="replie replie--suite" id="avis"{% if avis_ouvert %} open{% endif %}><summary>Informer le vendeur de la vente conclue</summary>
-<form method="post" class="saisie saisie--empile" novalidate>{% csrf_token %}
+<form method="post" action="#avis" class="saisie saisie--empile" novalidate>{% csrf_token %}
+{% if avis_erreur %}<p class="erreur erreur--bloc" role="alert">{{ avis_erreur }}</p>{% endif %}
 <p class="note {% if avis_en_retard %}note--alerte {% endif %}note--bloc">À faire par un écrit dont vous gardez la preuve de remise, avant le {{ avis_avant|jour_long }}.</p>
 <button type="button" class="lien-discret js-copier" data-texte="{{ avis_lettre }}" data-fait="Lettre copiée">Copier le texte de la lettre</button>
 <fieldset class="choix"><legend>Comment il a été informé</legend>
@@ -194,16 +195,17 @@
 </div>
 <button type="submit" name="action" value="avis" class="bouton bouton--doux bouton--large">Noter que le vendeur est informé</button>
 </form></details>
-{% elif avis_fait %}<details class="replie replie--suite" id="avis"><summary>Vendeur informé de la vente le {{ vente.vendeur_avise_le|jour_long }}</summary>
+{% elif avis_fait %}<details class="replie replie--suite" id="avis"{% if avis_erreur %} open{% endif %}><summary>Vendeur informé de la vente le {{ vente.vendeur_avise_le|jour_long }}</summary>
 <p class="note note--avant">{{ avis_fait }}{% if vente.vendeur_avise_reference %}, n° {{ vente.vendeur_avise_reference }}{% endif %}.{% if vente.vendeur_avise_comment != "remis" %} Gardez l’avis de réception avec le dossier.{% else %} Gardez l’exemplaire signé avec le dossier.{% endif %}</p>
-<form method="post" class="saisie saisie--empile" novalidate>{% csrf_token %}
+<form method="post" action="#avis" class="saisie saisie--empile" novalidate>{% csrf_token %}
+{% if avis_erreur %}<p class="erreur erreur--bloc" role="alert">{{ avis_erreur }}</p>{% endif %}
 <fieldset class="choix"><legend>Corriger</legend>
 <div class="choix__options choix__options--pile">
-{% for valeur, nom in avis_choix %}<label><input type="radio" name="avis" value="{{ valeur }}"{% if valeur == vente.vendeur_avise_comment %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
+{% for valeur, nom in avis_choix %}<label><input type="radio" name="avis" value="{{ valeur }}"{% if valeur == avis_saisi.avis|default:vente.vendeur_avise_comment %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
 </div></fieldset>
 <div class="groupe">
 <p class="champ"><label for="id_avis_le"><span>Envoyé le</span></label><input id="id_avis_le" name="avis_le" type="date" value="{{ vente.vendeur_avise_le|date:'Y-m-d' }}" max="{{ aujourd_hui_iso }}"></p>
-<p class="champ"><label for="id_avis_reference"><span>Numéro du recommandé</span></label><input id="id_avis_reference" name="avis_reference" maxlength="60" value="{{ vente.vendeur_avise_reference }}"></p>
+<p class="champ"><label for="id_avis_reference"><span>Numéro du recommandé</span></label><input id="id_avis_reference" name="avis_reference" maxlength="60" value="{% if avis_saisi %}{{ avis_saisi.avis_reference }}{% else %}{{ vente.vendeur_avise_reference }}{% endif %}"></p>
 </div>
 <button type="submit" name="action" value="avis_corriger" class="bouton bouton--doux bouton--large">Enregistrer la correction</button>
 </form></details>{% endif %}

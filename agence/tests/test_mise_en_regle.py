@@ -150,6 +150,10 @@ class MentionsEtAvis(_Socle):
         self.assertContains(self.client.post(adresse, {"action": "avis"}), "preuve de remise")
         # Un recommandé sans son numéro ne prouve rien.
         self.assertContains(self.client.post(adresse, {"action": "avis", "avis": "recommande"}), "numéro du recommandé")
+        # Après une erreur, ce qui a été saisi reste, et le message est dans le bloc.
+        page = self.client.post(adresse, {"action": "avis", "avis_reference": "1A 999"})
+        self.assertContains(page, 'value="1A 999"')
+        self.assertContains(page, 'id="avis" open')
         hier = (timezone.localdate() - timedelta(days=1)).isoformat()
         self.client.post(adresse, {"action": "avis", "avis": "recommande", "avis_le": hier, "avis_reference": "1A 234 567 8901 2"})
         vente = Vente.objects.get(pk=vente.pk)

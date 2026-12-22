@@ -997,3 +997,4 @@ button.bouton--lien{width:100%}
 .replie .note--bloc{margin-bottom:0}
 .replie .lien-discret{margin-top:0;color:var(--action);text-decoration:none}
 .replie--suite{margin-top:-28px;scroll-margin-top:16px}
+.sans-barre .page > .replie--suite:last-child{margin-top:-28px}

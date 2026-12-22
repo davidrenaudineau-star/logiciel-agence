@@ -141,7 +141,8 @@ def vente(request, pk):
             "avis" in request.GET or request.POST.get("action") == "avis"
             or (ventes.avis_au_vendeur(fiche) - timezone.localdate()).days <= 3)),
         "avis_saisi": {cle: request.POST.get(cle, "").strip() for cle in ("avis", "avis_le", "avis_reference")}
-        if request.POST.get("action") == "avis" else {},
+        if request.POST.get("action") in ("avis", "avis_corriger") else {},
+        "avis_erreur": erreur if request.POST.get("action") in ("avis", "avis_corriger") else "",
         "aujourd_hui_iso": timezone.localdate().isoformat(),
         "avis_en_retard": bool(ventes.avis_au_vendeur(fiche) and ventes.avis_au_vendeur(fiche) < timezone.localdate()),
         "aujourd_hui": timezone.localdate().isoformat(),
