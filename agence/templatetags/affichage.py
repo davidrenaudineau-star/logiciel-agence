@@ -86,6 +86,12 @@ def milliers(nombre):
 
 
 @register.filter
+def montant(nombre):
+    """Comme « milliers », avec une espace qui se voit encore en petit corps."""
+    return milliers(nombre).replace("\u202f", "\u00a0")
+
+
+@register.filter
 def mois_an(jour):
     """« mars 2025 »"""
     if isinstance(jour, str):

@@ -75,6 +75,13 @@ def origine(maison):
     return canal("")
 
 
+def maisons_prises():
+    """Les maisons qui ne sont plus à vendre alors que leur mandat est encore « signé » : une vente court, même
+    suivie par un collègue (on ne lit que l'identifiant), ou la commune a préempté."""
+    return set(Vente.objects.filter(etat__in=EN_COURS + (Vente.Etat.PREEMPTION,))
+               .values_list("mandat__maison_id", flat=True))
+
+
 def _moyenne(valeurs):
     """La moyenne de ce qui a un sens : une durée négative est une date mal saisie, elle ne compte pas."""
     valeurs = [v for v in valeurs if v is not None and v >= 0]
@@ -141,16 +148,19 @@ def tableau(utilisateur, cle=DEFAUT, maintenant=None):
     en_cours = [v for v in les_ventes if v.etat in EN_COURS]
     sous_compromis = [v for v in en_cours if v.etat == Vente.Etat.COMPROMIS]
     accord_seul = [v for v in en_cours if v.etat == Vente.Etat.OFFRE_ACCEPTEE]
-    # Une maison est « prise » dès qu'une vente court, même suivie par un collègue : on ne lit que son identifiant.
-    maisons_prises = set(Vente.objects.filter(etat__in=EN_COURS).values_list("mandat__maison_id", flat=True))
-    en_vente = [m for m in mandats if m.etat == Mandat.Etat.SIGNE and m.maison_id not in maisons_prises]
+    prises = maisons_prises()
+    en_vente = [m for m in mandats if m.etat == Mandat.Etat.SIGNE and m.maison_id not in prises]
+    ages = [(jour - _jour(m.signe_le)).days for m in en_vente]
     signes = sum(honoraires(v) for v in actes)
-    prochain = min((v.acte_prevu_le for v in sous_compromis if v.acte_prevu_le), default=None)
+    a_venir = sorted(v.acte_prevu_le for v in sous_compromis if v.acte_prevu_le and v.acte_prevu_le >= jour)
     argent = {
         "signes": signes, "signes_ht": hors_taxes(signes), "signes_nombre": len(actes),
         "signes_avant": sum(honoraires(v) for v in actes_avant),
         "compromis": sum(honoraires(v) for v in sous_compromis), "compromis_nombre": len(sous_compromis),
-        "prochain_acte": prochain,
+        "prochain_acte": a_venir[0] if a_venir else None, "dernier_acte": a_venir[-1] if len(a_venir) > 1 else None,
+        "en_retractation": sum(bool(v.fin_retractation_acheteur) and v.fin_retractation_acheteur >= jour
+                               and not v.retractation_passee_le for v in sous_compromis),
+        "age_moyen": _moyenne(ages), "age_max": max(ages, default=None),
         "prets_attendus": sum(ventes.a_un_pret(v) and not v.pret_obtenu_le for v in sous_compromis),
         "accords": sum(honoraires(v) for v in accord_seul), "accords_nombre": len(accord_seul),
         "a_vendre": sum(offres.honoraires(m.prix, m) for m in en_vente if m.prix), "a_vendre_nombre": len(en_vente),
@@ -162,24 +172,28 @@ def tableau(utilisateur, cle=DEFAUT, maintenant=None):
               and horaires.ajouter_heures_ouvrees(d.recue_le, RAPPEL_HEURES) <= maintenant]
     limite = {d.pk: horaires.ajouter_heures_ouvrees(d.recue_le, RAPPEL_HEURES) for d in echues}
     remises = [e for e in estimations if _dans(e.remise_le, periode)]
-    avec_mandat = {m.maison_id for m in mandats}
-    visites = dict()
+    signatures = {}
+    for m in mandats:
+        signatures.setdefault(m.maison_id, []).append(_jour(m.signe_le))
+    # Les visites qui ont mené à la vente : faites jusqu'au jour de l'accord.
+    creneaux = {}
     if actes:
-        from django.db.models import Count
-        visites = dict(Visite.objects.filter(maison__in=[v.mandat.maison_id for v in actes], annulee_le__isnull=True,
-                                             creneau__lte=maintenant)
-                       .values_list("maison_id").annotate(n=Count("pk")))
-    perdus = sum(m.etat == Mandat.Etat.TERMINE for m in mandats)
+        for maison, creneau in Visite.objects.filter(maison__in=[v.mandat.maison_id for v in actes],
+                                                     annulee_le__isnull=True).values_list("maison_id", "creneau"):
+            creneaux.setdefault(maison, []).append(_jour(creneau))
+    nombre_visites = [sum(c <= (accord_le(v) or v.acte_le) for c in creneaux.get(v.mandat.maison_id, []))
+                      for v in actes]
+    nombre_visites = [n for n in nombre_visites if n]  # zéro visite avant une vente : des visites non saisies
     delais = {
         "rappelees": len(echues), "a_temps": sum(bool(d.traitee_le) and d.traitee_le <= limite[d.pk] for d in echues),
         "jamais": sum(not d.traitee_le for d in echues),
-        "remises": len(remises), "devenues_mandat": sum(e.maison_id in avec_mandat for e in remises),
+        "remises": len(remises), "devenues_mandat": sum(any(s >= e.remise_le for s in signatures.get(e.maison_id, [])) for e in remises),
         "mandat_accord": _moyenne([(accord_le(v) - _jour(v.mandat.signe_le)).days for v in actes
                                    if v.mandat.signe_le and accord_le(v)]),
         "accord_acte": _moyenne([(v.acte_le - accord_le(v)).days for v in actes if accord_le(v)]),
         "mandat_acte": _moyenne([(v.acte_le - _jour(v.mandat.signe_le)).days for v in actes if v.mandat.signe_le]),
-        "visites": _moyenne([visites.get(v.mandat.maison_id, 0) for v in actes]),
-        "ecart": None, "ventes": len(actes), "perdus": perdus,
+        "visites": int(sum(nombre_visites) / len(nombre_visites) + 0.5) if nombre_visites else None,
+        "ecart": None, "ventes": len(actes),
     }
     ecarts = [e for e in map(_ecart, actes) if e is not None]
     if ecarts:
@@ -197,7 +211,7 @@ def tableau(utilisateur, cle=DEFAUT, maintenant=None):
                 for nom, n in sorted(sources.items(), key=lambda s: (-s[1][1], -s[1][0], -s[1][2], s[0]))]
 
     return {"cle": cle, "periode": periode, "avant": avant, "fil": fil, "argent": argent, "delais": delais,
-            "origines": origines, "alertes": alertes(utilisateur, mandats, en_cours, maintenant, maisons_prises),
+            "origines": origines, "alertes": alertes(utilisateur, mandats, en_cours, maintenant, prises),
             "equipe": equipe(utilisateur, mandats, les_ventes, periode),
             "vide": not any(ici.values())}
 
@@ -206,14 +220,15 @@ def _alerte(cle, lignes, un, plusieurs, maisons=()):
     return {"cle": cle, "nombre": len(lignes), "maisons": list(maisons), "nom": un if len(lignes) == 1 else plusieurs}
 
 
-def alertes(utilisateur, mandats=None, en_cours=None, maintenant=None, maisons_prises=None):
+def alertes(utilisateur, mandats=None, en_cours=None, maintenant=None, prises=None):
     """Ce qui décroche aujourd'hui, quelle que soit la période affichée."""
     maintenant = maintenant or timezone.now()
-    if mandats is None:
-        _, _, mandats, les_ventes = _faits(utilisateur)
-        en_cours = [v for v in les_ventes if v.etat in EN_COURS]
-    if maisons_prises is None:
-        maisons_prises = set(Vente.objects.filter(etat__in=EN_COURS).values_list("mandat__maison_id", flat=True))
+    if mandats is None:  # pour le compteur de l'écran « Aujourd'hui » : le strict nécessaire
+        mandats = list(_a_lui(Mandat.objects.filter(numero__isnull=False, signe_le__isnull=False), utilisateur)
+                       .exclude(etat=Mandat.Etat.RETRACTE).select_related("maison"))
+        en_cours = list(_a_lui(Vente.objects.filter(etat__in=EN_COURS), utilisateur)
+                        .select_related("offre", "mandat__maison"))
+    maisons_prises = globals()['maisons_prises']() if prises is None else prises
     jour = timezone.localdate(maintenant)
     lignes = []
     tard = [d for d in demandes_sans_reponse(utilisateur)
@@ -225,13 +240,16 @@ def alertes(utilisateur, mandats=None, en_cours=None, maintenant=None, maisons_p
                               "demandes attendent un rappel depuis plus de deux heures ouvrées"))
     en_vente = [m for m in mandats if m.etat == Mandat.Etat.SIGNE and m.maison_id not in maisons_prises]
     passes = [m for m in en_vente if fin_du_mandat(m) and fin_du_mandat(m) < jour]
+    if mandats and not en_vente:
+        lignes.append({"cle": "stock", "nombre": 1, "maisons": [], "nom": "Plus aucune maison à vendre"})
     if passes:
-        lignes.append(_alerte("echu", passes, "mandat a dépassé son terme de trois mois",
-                              "mandats ont dépassé leur terme de trois mois", [m.maison for m in passes]))
+        lignes.append(_alerte("echu", passes, "mandat a passé ses trois mois : à revoir avec le vendeur",
+                              "mandats ont passé leurs trois mois : à revoir avec le vendeur",
+                              [m.maison for m in passes]))
     terme = [m for m in en_vente if fin_du_mandat(m) and jour <= fin_du_mandat(m) <= jour + timedelta(days=TERME_JOURS)]
     if terme:
-        lignes.append(_alerte("terme", terme, "mandat arrive à son terme dans les trente jours",
-                              "mandats arrivent à leur terme dans les trente jours", [m.maison for m in terme]))
+        lignes.append(_alerte("terme", terme, "mandat arrive au bout de ses trois mois dans les trente jours",
+                              "mandats arrivent au bout de leurs trois mois dans les trente jours", [m.maison for m in terme]))
     seuil = maintenant - timedelta(days=SANS_VISITE_JOURS)
     anciens = [m for m in en_vente if m.signe_le <= seuil]
     visitees = set(Visite.objects.filter(maison__in=[m.maison_id for m in anciens], creneau__range=(seuil, maintenant),
@@ -271,7 +289,7 @@ def equipe(utilisateur, mandats, les_ventes, periode):
             ligne(m.responsable)["mandats"] += 1
     for v in les_ventes:
         if v.etat == Vente.Etat.ACTE and _dans(v.acte_le, periode):
-            une = ligne(v.responsable or v.mandat.responsable)
+            une = ligne(v.responsable)
             une["actes"] += 1
             une["honoraires"] += honoraires(v)
     return sorted(lignes.values(), key=lambda l: (-l["honoraires"], -l["mandats"], l["nom"])) if len(lignes) > 1 else []

@@ -146,15 +146,38 @@ class Chiffres(_Socle):
         tableau = chiffres.tableau(self.titulaire, "30")
         self.assertEqual((tableau["argent"]["a_vendre_nombre"], tableau["argent"]["sans_prix"]), (1, 1))
         Mandat.objects.filter(pk=mandat.pk).update(etat=Mandat.Etat.TERMINE)
-        page = self.client.get(self.page)
-        self.assertContains(page, "il faut rentrer des mandats")
-        self.assertContains(page, "Mandats terminés sans vente")
+        self.assertContains(self.client.get(self.page), "Plus aucune maison à vendre")
+        self.assertIn("stock", [a["cle"] for a in chiffres.alertes(self.titulaire)])
+
+    def test_la_maison_preemptee_n_est_plus_a_vendre(self):
+        Vente.objects.filter(pk=self.vente.pk).update(etat=Vente.Etat.PREEMPTION)
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertEqual((tableau["argent"]["a_vendre_nombre"], tableau["argent"]["accords"]), (0, 0))
+        self.assertNotIn("visites", [a["cle"] for a in tableau["alertes"]])
+
+    def test_estimations_et_visites_ne_se_flattent_pas(self):
+        from agence.models import Estimation
+        vente = self._vendue()
+        Visite.objects.update(creneau=timezone.now() - timedelta(days=60))
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertEqual(tableau["delais"]["visites"], 1)  # la visite de l'acheteur, faite avant son offre
+        Visite.objects.update(creneau=timezone.now() - timedelta(hours=2))  # après l'accord : elle n'a pas mené à la vente
+        self.assertIsNone(chiffres.tableau(self.titulaire, "30")["delais"]["visites"])
+        self.assertContains(self.client.get(self.page + "?periode=30"), "visites non saisies")
+        # Une estimation remise après le mandat ne « devient » pas ce mandat.
+        Estimation.objects.all().delete()
+        Estimation.objects.create(maison=vente.mandat.maison, prix_conseille=900000, remise_le=timezone.localdate(),
+                                  responsable=self.titulaire)
+        Mandat.objects.update(signe_le=timezone.now() - timedelta(days=200))
+        delais = chiffres.tableau(self.titulaire, "30")["delais"]
+        self.assertEqual((delais["remises"], delais["devenues_mandat"]), (1, 0))
 
     def test_la_maison_vendue_par_un_collegue_n_est_plus_a_vendre(self):
         Mandat.objects.filter(maison=self.maison).update(responsable=self.nego)  # le mandat est à lui, la vente au titulaire
         tableau = chiffres.tableau(self.nego, "30")
         self.assertEqual(tableau["argent"]["a_vendre_nombre"], 0)
-        self.assertEqual((tableau["argent"]["accords"], tableau["alertes"]), (0, []))
+        self.assertEqual(tableau["argent"]["accords"], 0)
+        self.assertEqual([a["cle"] for a in tableau["alertes"]], ["stock"])  # il n'a plus rien à vendre, sans adresse
 
     def test_le_pret_qui_approche(self):
         vente = self._signe(jours=20)
