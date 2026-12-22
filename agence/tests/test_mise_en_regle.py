@@ -149,6 +149,13 @@ class MentionsEtAvis(_Socle):
         self.assertNotContains(self.client.get(reverse("aujourd_hui")), "bloc à recoller")
         self.assertContains(self.client.get(adresse), "Votre signature est à jour")
         self.assertIsNotNone(mentions.bloc_a_recoller(self.titulaire))
+        # Le titulaire, une fois à jour lui-même, lit encore sur son écran du jour qui reste à relancer.
+        self.client.force_login(self.titulaire)
+        self.client.post(adresse, {"action": "recolle"})
+        autres = type(self.nego).objects.exclude(role="client").exclude(pk__in=[self.titulaire.pk, self.nego.pk])
+        self.assertEqual(self.client.get(reverse("aujourd_hui")).context["bloc_reste"],
+                         [a.get_full_name() or a.username for a in autres])
+        self.client.force_login(self.nego)
         # Un enregistrement qui ne change rien au bloc ne redate rien.
         self.client.force_login(self.titulaire)
         avant = Journal.objects.filter(action=mentions.BLOC_CHANGE).count()

@@ -114,6 +114,9 @@ def aujourd_hui(request):
         "onglet": "aujourd_hui", "maintenant": maintenant, "liste": liste, "programme": programme,
         "phrase": phrase_du_jour(liste), "sans_reponse": len(liste["demandes_sans_reponse"]), "cochee": cochee,
         "bloc_change_le": les_mentions.bloc_a_recoller(request.user),
+        "bloc_reste": les_mentions.reste_dans_l_equipe(
+            get_user_model().objects.filter(is_active=True).exclude(role="client").exclude(pk=request.user.pk))
+        if request.user.role == "titulaire" else [],
         "a_surveiller": sum(a["nombre"] for a in chiffres.alertes(request.user, maintenant=maintenant)),
     })
 

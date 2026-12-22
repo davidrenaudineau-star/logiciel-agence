@@ -104,6 +104,13 @@ def noter_le_recollage(agent):
         Journal.objects.create(auteur=agent, par_ia=False, action=BLOC_RECOLLE, objet="Agence")
 
 
+def reste_dans_l_equipe(agents):
+    """Pour l'écran du jour du titulaire : les noms de ceux qui n'ont pas recollé, tant qu'il y en a."""
+    if not _dernier_changement() or manquantes():
+        return []
+    return a_jour(agents)["restent"]
+
+
 def a_jour(agents):
     """Où en est l'équipe, pour le titulaire : la phrase, et le nom de ceux à qui le rappeler."""
     agents = list(agents)
