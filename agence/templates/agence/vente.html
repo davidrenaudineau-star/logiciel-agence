@@ -180,21 +180,21 @@
 <span class="liste__texte"><b>L’offre acceptée</b><span>Prix, conditions, messages</span></span>
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
 </section>
-{% if avis_avant %}<details class="replie"{% if avis_ouvert %} open{% endif %}><summary>Informer le vendeur de la vente conclue</summary>
+{% if avis_avant %}<details class="replie replie--suite" id="avis"{% if avis_ouvert %} open{% endif %}><summary>Informer le vendeur de la vente conclue</summary>
 <form method="post" class="saisie saisie--empile" novalidate>{% csrf_token %}
 <p class="note {% if avis_en_retard %}note--alerte {% endif %}note--bloc">À faire par un écrit dont vous gardez la preuve de remise, avant le {{ avis_avant|jour_long }}.</p>
 <button type="button" class="lien-discret js-copier" data-texte="{{ avis_lettre }}" data-fait="Lettre copiée">Copier le texte de la lettre</button>
 <fieldset class="choix"><legend>Comment il a été informé</legend>
-<div class="choix__options choix__options--pile">
-{% for valeur, nom in avis_choix %}<label><input type="radio" name="avis" value="{{ valeur }}"><span>{{ nom }}</span></label>{% endfor %}
+<div class="choix__options choix__options--pile choix__options--ronds">
+{% for valeur, nom in avis_choix %}<label><input type="radio" name="avis" value="{{ valeur }}"{% if valeur == avis_saisi.avis %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
 </div></fieldset>
 <div class="groupe">
-<p class="champ"><label for="id_avis_le"><span>Envoyé le</span></label><input id="id_avis_le" name="avis_le" type="date" value="{{ aujourd_hui_iso }}" max="{{ aujourd_hui_iso }}"></p>
-<p class="champ"><label for="id_avis_reference"><span>Numéro du recommandé</span><i>inutile pour un écrit remis en main propre</i></label><input id="id_avis_reference" name="avis_reference" maxlength="60" autocapitalize="characters"></p>
+<p class="champ"><label for="id_avis_le"><span>Envoyé le</span></label><input id="id_avis_le" name="avis_le" type="date" value="{{ avis_saisi.avis_le|default:aujourd_hui_iso }}" max="{{ aujourd_hui_iso }}"></p>
+<p class="champ"><label for="id_avis_reference"><span>Numéro du recommandé</span><i>inutile pour un écrit remis en main propre</i></label><input id="id_avis_reference" name="avis_reference" maxlength="60" autocapitalize="characters" value="{{ avis_saisi.avis_reference }}"></p>
 </div>
 <button type="submit" name="action" value="avis" class="bouton bouton--doux bouton--large">Noter que le vendeur est informé</button>
 </form></details>
-{% elif avis_fait %}<details class="replie"><summary>Vendeur informé de la vente le {{ vente.vendeur_avise_le|jour_long }}</summary>
+{% elif avis_fait %}<details class="replie replie--suite" id="avis"><summary>Vendeur informé de la vente le {{ vente.vendeur_avise_le|jour_long }}</summary>
 <p class="note note--avant">{{ avis_fait }}{% if vente.vendeur_avise_reference %}, n° {{ vente.vendeur_avise_reference }}{% endif %}.{% if vente.vendeur_avise_comment != "remis" %} Gardez l’avis de réception avec le dossier.{% else %} Gardez l’exemplaire signé avec le dossier.{% endif %}</p>
 <form method="post" class="saisie saisie--empile" novalidate>{% csrf_token %}
 <fieldset class="choix"><legend>Corriger</legend>

@@ -137,8 +137,11 @@ def vente(request, pk):
         "avis_lettre": ventes.lettre_d_avis(fiche) if fiche.compromis_le else "",
         "avis_fait": (ventes.AVIS.get(fiche.vendeur_avise_comment, "")
                       if fiche.vendeur_avise_le and not ventes.echouee(fiche) else ""),
-        "avis_ouvert": bool(ventes.avis_au_vendeur(fiche)
-                            and (ventes.avis_au_vendeur(fiche) - timezone.localdate()).days <= 3),
+        "avis_ouvert": bool(ventes.avis_au_vendeur(fiche) and (
+            "avis" in request.GET or request.POST.get("action") == "avis"
+            or (ventes.avis_au_vendeur(fiche) - timezone.localdate()).days <= 3)),
+        "avis_saisi": {cle: request.POST.get(cle, "").strip() for cle in ("avis", "avis_le", "avis_reference")}
+        if request.POST.get("action") == "avis" else {},
         "aujourd_hui_iso": timezone.localdate().isoformat(),
         "avis_en_retard": bool(ventes.avis_au_vendeur(fiche) and ventes.avis_au_vendeur(fiche) < timezone.localdate()),
         "aujourd_hui": timezone.localdate().isoformat(),

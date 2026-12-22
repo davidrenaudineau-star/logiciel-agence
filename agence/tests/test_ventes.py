@@ -383,6 +383,17 @@ class Ventes(_Socle):
         self.assertEqual(arretee.etat, "annulee")
         self.assertIn("s’arrête", ventes.message(arretee, None, self.titulaire)[3])
 
+    def test_la_tache_d_avis_au_vendeur_se_pose_a_la_signature_et_se_ferme_par_sa_preuve(self):
+        vente = self._signe()
+        tache = Tache.objects.get(vente=vente, titre=ventes.AVIS_TACHE, faite_le__isnull=True)
+        reponse = self.client.post(reverse("tache_faite", args=[tache.pk]))
+        self.assertRedirects(reponse, reverse("vente", args=[vente.pk]) + "?avis=1#avis", fetch_redirect_response=False)
+        tache.refresh_from_db()
+        self.assertIsNone(tache.faite_le)
+        ventes.noter_l_avis(Vente.objects.get(pk=vente.pk), self.titulaire, "remis")
+        tache.refresh_from_db()
+        self.assertIsNotNone(tache.faite_le)
+
     def _signe_apres(self, vente):
         jour = timezone.localdate() - timedelta(days=14)
         jour -= timedelta(days=1 if jour.weekday() == 6 or horaires.est_ferie(jour) else 0)

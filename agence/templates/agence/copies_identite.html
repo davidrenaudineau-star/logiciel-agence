@@ -20,7 +20,7 @@
 <input id="id_fichier" name="fichier" type="file" multiple accept="application/pdf,image/jpeg,image/png">
 <label for="id_fichier" class="depot__bouton" hidden>Prendre en photo ou choisir</label><p class="depot__noms" hidden aria-live="polite"></p></div>
 {% if noms %}<fieldset class="choix"><legend>À qui est cette pièce</legend>
-<div class="choix__options choix__options--pile">
+<div class="choix__options choix__options--pile choix__options--ronds">
 {% for nom in noms %}<label><input type="radio" name="pour" value="{{ nom }}"{% if nom == pour %} checked{% endif %}><span>{{ nom }}</span></label>{% endfor %}
 </div></fieldset>{% endif %}
 <p class="note note--avant">Seuls le titulaire de la carte et l’agent de la maison peuvent relire une copie ; chaque lecture est notée.</p>

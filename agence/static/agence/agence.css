@@ -993,3 +993,7 @@ button.bouton--lien{width:100%}
 /* Réglage de l'agence : l'aide passe sous le libellé, la valeur se lit en entier. */
 .champ--aide-dessous label{flex-direction:column;gap:2px}
 .liste--avant-titre{margin-bottom:28px}
+.choix__options--ronds input:not(:checked) + span::after{content:"";flex:none;width:18px;height:18px;margin-left:12px;border:1.5px solid var(--champ);border-radius:50%}
+.replie .note--bloc{margin-bottom:0}
+.replie .lien-discret{margin-top:0;color:var(--action);text-decoration:none}
+.replie--suite{margin-top:-28px;scroll-margin-top:16px}
