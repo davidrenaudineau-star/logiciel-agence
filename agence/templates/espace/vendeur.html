@@ -15,15 +15,7 @@
 
 <section class="e-ou" aria-labelledby="t-ou"><h2 id="t-ou" class="invisible">Où en est votre vente</h2>
 <p class="e-ou__phrase">{{ phrase }}</p>
-<div class="e-chemin">
-{% if passees %}<details class="e-chemin__avant"><summary><span class="e-chemin__point est-plein" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg></span><span>{{ passees|length }} étapes franchies</span><svg class="icone e-chemin__fleche" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
-<ol>{% for etape in passees %}<li class="est-fait"><span class="e-chemin__point" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg></span><span class="e-chemin__nom">{{ etape.nom }}</span>{% if etape.quand %}<span class="e-chemin__quand">{{ etape.quand|jour_mois }}</span>{% endif %}</li>{% endfor %}</ol></details>{% endif %}
-<ol>{% for etape in montrees %}<li class="{% if etape.fait %}est-fait{% elif etape.en_cours %}est-en-cours{% endif %}">
-<span class="e-chemin__point" aria-hidden="true">{% if etape.fait %}<svg class="icone" viewBox="0 0 24 24"><path d="m6.5 12.5 3.6 3.6L17.5 8.5"/></svg>{% endif %}</span>
-<span class="e-chemin__nom">{{ etape.nom }}{% if etape.fait %}<span class="invisible"> : fait</span>{% endif %}</span>
-{% if etape.fait and etape.quand %}<span class="e-chemin__quand">{{ etape.quand|jour_mois }}</span>{% elif etape.prevu %}<span class="e-chemin__quand e-chemin__quand--suite">Prévue le {{ etape.prevu|jour_mois }}</span>{% elif etape.note %}<span class="e-chemin__quand e-chemin__quand--suite">{{ etape.note }}</span>{% elif etape.en_cours %}<span class="e-chemin__quand e-chemin__quand--suite">À venir</span>{% endif %}
-</li>{% endfor %}</ol>
-</div>
+{% include "espace/_chemin.html" %}
 </section>
 
 {% if a_repondre %}{% include "espace/_offres.html" %}{% endif %}
@@ -43,6 +35,7 @@
 {% if agent.email %}<a class="bouton bouton--doux" href="mailto:{{ agent.email }}">Courriel</a>{% endif %}
 </div>
 {% if agent.telephone or agent.email %}<p class="e-agent__coordonnees">{% if agent.telephone %}<b>{{ agent.telephone }}</b>{% endif %}{% if agent.email %}{{ agent.email }}{% endif %}</p>{% endif %}
+{% include "espace/_chemin.html" with rail=True %}
 </section>{% endif %}
 
 {% if a_fournir or recus %}<section aria-labelledby="t-pieces"><h2 id="t-pieces">Vos papiers</h2>

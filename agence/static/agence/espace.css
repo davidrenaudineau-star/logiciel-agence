@@ -146,3 +146,16 @@ body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-apercu ~ .e-agent{top:1
 body.espace:not(.e-seuil) > .e-page:has(> .e-agent){grid-template-columns:minmax(0,1fr) 344px;column-gap:72px}
 }
 @media print{.e-agent{position:static !important}}
+/* Sur ordinateur, les étapes passent à droite, sous l'agent, et suivent le défilement avec lui. */
+.e-chemin--rail{display:none}
+@media (min-width:1000px){
+body.espace:not(.e-seuil) > .e-page:has(> .e-agent) .e-chemin--page{display:none}
+body.espace:not(.e-seuil) > .e-page:has(> .e-agent) .e-chemin--rail{display:block;margin-top:20px}
+.e-chemin--rail li{grid-template-columns:24px minmax(0,1fr);padding:2px 0}
+.e-chemin--rail .e-chemin__quand{grid-column:2;margin-top:-6px;padding-bottom:6px;text-align:left}
+.e-chemin--rail li::before{top:-50% !important;height:100% !important}
+.e-chemin--rail summary{grid-template-columns:24px minmax(0,1fr) auto}
+body.espace:not(.e-seuil) > .e-page:has(> .e-agent) .e-ou__phrase{margin-bottom:0}
+body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-agent{max-height:calc(100vh - 56px);overflow-y:auto;scrollbar-width:thin}
+}
+@media print{.e-chemin--rail{display:none !important}.e-chemin--page{display:block !important}}
