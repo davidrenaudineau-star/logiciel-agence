@@ -689,6 +689,7 @@ class Vente(AvecResponsable):
         RETRACTATION = "retractation", "Rétractation de l'acheteur"
         PRET_REFUSE = "pret_refuse", "Prêt refusé"
         PREEMPTION = "preemption", "Préemption"
+        ANNULEE = "annulee", "Vente arrêtée avec le notaire"
 
     mandat = models.ForeignKey(Mandat, on_delete=models.PROTECT, related_name="ventes")
     offre = models.OneToOneField(Offre, on_delete=models.PROTECT, related_name="vente")
@@ -715,6 +716,12 @@ class Vente(AvecResponsable):
     # Ce que chacun a lu en dernier : « vendeur:compromis » → le moment dit, tel que le message l'a écrit.
     dits = models.JSONField(default=dict, blank=True)
     close_le = models.DateTimeField(null=True, blank=True)  # tout est dit aux deux : plus rien à faire ici
+    # L'étude se joint souvent : son téléphone et son courriel, pour l'agent et pour le message à l'acheteur.
+    notaire_vendeur_tel = models.CharField(max_length=30, blank=True)
+    notaire_vendeur_mel = models.CharField(max_length=120, blank=True)
+    notaire_acheteur_tel = models.CharField(max_length=30, blank=True)
+    notaire_acheteur_mel = models.CharField(max_length=120, blank=True)
+    condition_levee_le = models.DateField(null=True, blank=True)  # l'acheteur a vendu son bien, si l'offre en dépendait
 
 
 class Reclamation(AvecResponsable):

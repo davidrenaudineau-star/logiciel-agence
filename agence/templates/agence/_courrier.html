@@ -3,9 +3,9 @@
 {% if not tel and not mel %}<p class="note note--alerte">Ni téléphone ni courriel sur la fiche : dites-le de vive voix, puis notez-le ici.</p>{% else %}<p class="courrier__envoi">Envoyer ce message</p>
 <div class="ligne-deux ligne-deux--haut{% if not tel or not mel %} ligne-deux--seule{% endif %}">
 {% if mel and mel_d_abord %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}
-{% if tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={{ texte|urlencode:'' }}">Par SMS</a>{% endif %}
+{% if tel %}<a class="bouton bouton--doux bouton--lien" href="sms:{{ tel|urlencode:',+' }}?&amp;body={% if court %}{{ court|urlencode:'' }}{% else %}{{ texte|urlencode:'' }}{% endif %}">{% if court %}Rappel par SMS{% else %}Par SMS{% endif %}</a>{% endif %}
 {% if mel and not mel_d_abord %}<a class="bouton bouton--doux bouton--lien" href="mailto:{{ mel|urlencode:',@' }}?subject={{ sujet|urlencode:'' }}&amp;body={{ texte|urlencode:'' }}">Par courriel</a>{% endif %}
-</div>{% endif %}
+</div>{% if court and tel %}<p class="note note--serre">Le SMS ne porte que la date et le lieu : le message entier part par courriel.</p>{% endif %}{% endif %}
 {% if geste %}<form method="post">{% csrf_token %}{% if cache %}<input type="hidden" name="{{ cache }}" value="{{ cache_valeur }}">{% endif %}
 <button type="submit" name="action" value="{{ geste }}" class="bouton {% if plein %}bouton--plein{% else %}bouton--doux bouton--attente{% endif %} bouton--large">{{ libelle }}</button></form>{% endif %}
 </details>

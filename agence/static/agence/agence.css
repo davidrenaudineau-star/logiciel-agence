@@ -890,3 +890,17 @@ button.bouton--lien{width:100%}
 .case{padding:10px 14px}
 .etat--pile{text-wrap:balance}
 .courrier summary{padding-block:14px;box-sizing:border-box}
+/* Vente : étapes faites repliées, trois appels, replis de fin serrés */
+.replie--faits{border-bottom:1px solid var(--filet)}
+.replie--faits summary{min-height:48px;padding:0 2px}
+.contact--trois .geste{flex:1 1 0;min-width:0}
+.contact--trois .geste{padding:8px 10px;gap:6px}
+.contact--trois .geste b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.replie--suite{margin:0}
+.replie--suite + .replie--suite{margin-top:-4px}
+.replie--suite[open]{margin-bottom:20px}
+.coches--apres{margin-top:12px}
+.point__texte span{text-wrap:pretty}
+.actions--deux .bouton--grave{min-width:112px}
+.coches__titre{margin:18px 0 8px;font:500 13px/18px var(--texte);color:var(--second)}
+.replie--suite + section{margin-top:28px}
