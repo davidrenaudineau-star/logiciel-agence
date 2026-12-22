@@ -1,0 +1,64 @@
+{% extends "agence/base.html" %}{% load affichage %}
+{% block titre %}Chiffres{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>Aujourd’hui</a>
+<header class="tete">
+<p class="etiquette">{% if les_siens %}Vos dossiers{% else %}L’agence{% endif %} · du {% if periode.0.year != periode.1.year %}{{ periode.0|date:"j F Y"|lower }} au {{ periode.1|date:"j F Y"|lower }}{% else %}{{ periode.0|date:"j F"|lower }} au {{ periode.1|date:"j F"|lower }}{% endif %}</p>
+<h1>Chiffres</h1>
+</header>
+<nav class="segments" aria-label="Période">
+{% for c, libelle in periodes %}<a href="{% url 'chiffres' %}?periode={{ c }}" {% if c == cle %}aria-current="true"{% endif %}>{{ libelle }}</a>{% endfor %}
+</nav>
+
+{% if alertes %}<section aria-labelledby="t-alertes"><h2 id="t-alertes">À surveiller aujourd’hui</h2>
+<ul class="veille">{% for alerte in alertes %}<li>
+<p class="veille__nom"><b>{{ alerte.nombre }}</b> {{ alerte.nom }}</p>
+{% if alerte.cle == "demandes" %}<a class="veille__lien" href="{% url 'demandes' %}">Voir les demandes</a>
+{% else %}<p class="veille__liens">{% for maison in alerte.maisons %}<a href="{% url 'fiche_maison' maison.pk %}">{{ maison.adresse }}</a>{% endfor %}</p>{% endif %}
+</li>{% endfor %}</ul></section>{% endif %}
+
+<section aria-labelledby="t-honoraires"><h2 id="t-honoraires">Honoraires</h2>
+<div class="somme">
+<p class="somme__nom">Ventes signées chez le notaire</p>
+<p class="somme__montant">{{ argent.signes|milliers }}&nbsp;€</p>
+<p class="somme__detail">{% if argent.signes_nombre %}{{ argent.signes_nombre }} vente{{ argent.signes_nombre|pluralize }}{% else %}Aucune vente signée sur la période{% endif %}{% if argent.signes_avant %} · {{ argent.signes_avant|milliers }}&nbsp;€ sur {{ duree }}{% endif %}</p>
+</div>
+<dl class="chiffres chiffres--deux chiffres--suite">
+<div><dt>Sous compromis</dt><dd>{{ argent.compromis|milliers }}&nbsp;<small>€</small></dd><dd class="chiffres__detail">{{ argent.compromis_nombre }} vente{{ argent.compromis_nombre|pluralize }} en cours</dd></div>
+<div><dt>Offre acceptée</dt><dd>{{ argent.accords|milliers }}&nbsp;<small>€</small></dd><dd class="chiffres__detail">{{ argent.accords_nombre }} avant compromis</dd></div>
+</dl>
+<p class="note note--sous-chiffres">{% if argent.a_vendre_nombre %}<b>{{ argent.a_vendre_nombre }} maison{{ argent.a_vendre_nombre|pluralize }} en vente</b>&nbsp;: {{ argent.a_vendre|milliers }}&nbsp;€ d’honoraires si chacune se vend au prix de son mandat. {% endif %}Montants toutes taxes comprises, à la charge du vendeur. Rien n’est acquis avant l’acte.</p>
+</section>
+
+<section aria-labelledby="t-fil"><h2 id="t-fil">Du premier contact à l’acte</h2>
+{% if vide %}<p class="vide">Rien ne s’est passé sur cette période. Essayez une période plus longue.</p>{% else %}
+<ol class="fil">{% for etape in fil %}<li>
+<span class="fil__nom">{{ etape.nom }}</span>
+<b class="fil__nombre">{{ etape.nombre }}</b>
+<span class="fil__barre" aria-hidden="true">{% if etape.nombre %}<i style="width:{{ etape.part }}%"></i>{% endif %}</span>
+{% if etape.compare %}<span class="fil__avant">{{ etape.avant }} sur {{ duree }}</span>{% endif %}
+</li>{% endfor %}</ol>
+<p class="note note--sous-liste">Chaque ligne compte ce qui s’est passé pendant la période, pas la suite d’un même dossier.</p>{% endif %}
+</section>
+
+<section aria-labelledby="t-delais"><h2 id="t-delais">Délais</h2>
+<ul class="mesures">
+<li><span>Demandes rappelées en moins de deux heures ouvrées</span>{% if delais.rappelees %}<b>{{ delais.a_temps }} sur {{ delais.rappelees }}</b>{% else %}<i>aucune demande</i>{% endif %}</li>
+<li><span>Du mandat signé à l’offre acceptée</span>{% if delais.mandat_accord is not None %}<b>{{ delais.mandat_accord }}&nbsp;jour{{ delais.mandat_accord|pluralize }}</b>{% else %}<i>pas encore d’offre acceptée</i>{% endif %}</li>
+<li><span>De l’offre acceptée à l’acte</span>{% if delais.accord_acte is not None %}<b>{{ delais.accord_acte }}&nbsp;jour{{ delais.accord_acte|pluralize }}</b>{% else %}<i>pas encore d’acte</i>{% endif %}</li>
+<li><span>Du mandat signé à l’acte</span>{% if delais.mandat_acte is not None %}<b>{{ delais.mandat_acte }}&nbsp;jour{{ delais.mandat_acte|pluralize }}</b>{% else %}<i>pas encore d’acte</i>{% endif %}</li>
+<li><span>Prix vendu, par rapport au prix du mandat</span>{% if delais.ecart is not None %}<b>{% if delais.ecart > 0 %}+&nbsp;{% elif delais.ecart < 0 %}−&nbsp;{% endif %}{{ delais.ecart|ecart }}&nbsp;%</b>{% else %}<i>pas encore d’acte</i>{% endif %}</li>
+</ul>
+<p class="note note--sous-liste">Moyennes sur la période{% if delais.ventes %}, d’après {{ delais.ventes }} vente{{ delais.ventes|pluralize }} signée{{ delais.ventes|pluralize }}{% endif %}.</p>
+</section>
+
+{% if origines %}<section aria-labelledby="t-origines"><h2 id="t-origines">D’où viennent demandes et mandats</h2>
+<table class="tableau"><thead><tr><th scope="col">Origine</th><th scope="col">Demandes</th><th scope="col">Mandats</th></tr></thead>
+<tbody>{% for o in origines %}<tr><th scope="row">{{ o.nom }}</th><td>{{ o.demandes }}</td><td>{{ o.mandats }}</td></tr>{% endfor %}</tbody></table>
+</section>{% endif %}
+
+{% if equipe %}<section aria-labelledby="t-equipe"><h2 id="t-equipe">Par négociateur</h2>
+<table class="tableau"><thead><tr><th scope="col">Qui</th><th scope="col">Mandats</th><th scope="col">Ventes</th><th scope="col">Honoraires</th></tr></thead>
+<tbody>{% for l in equipe %}<tr><th scope="row">{{ l.nom }}</th><td>{{ l.mandats }}</td><td>{{ l.actes }}</td><td>{{ l.honoraires|milliers }}&nbsp;€</td></tr>{% endfor %}</tbody></table>
+</section>{% endif %}
+{% endblock %}

@@ -117,6 +117,8 @@
 </section>
 {% endif %}
 
+<ul class="liste liste--chiffres"><li><a href="{% url 'chiffres' %}"><span class="liste__texte"><b>Chiffres</b><span>Honoraires, délais, origine des mandats</span></span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li></ul>
+
 <form method="post" action="{% url 'deconnexion' %}" class="pied">{% csrf_token %}
 <span>{{ user.get_full_name|default:user.username }}</span><button type="submit">Se déconnecter</button></form>
 {% endblock %}

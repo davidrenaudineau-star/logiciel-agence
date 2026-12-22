@@ -133,3 +133,10 @@ def voie(nom):
             continue
         sortie += (mot if rang and mot in PETITS_MOTS else mot.capitalize()) + " "
     return sortie.strip()
+
+
+@register.filter
+def ecart(nombre):
+    """Un écart en pour cent, sans signe, à la française : 2,5 ; 3."""
+    valeur = abs(float(nombre))
+    return (f"{valeur:.1f}".rstrip("0").rstrip(".")).replace(".", ",")

@@ -1,0 +1,131 @@
+"""Les chiffres de l'agence : ils se relisent dans les dossiers, et chacun ne lit que ce qui est à lui."""
+from datetime import datetime, timedelta
+
+from django.urls import reverse
+from django.utils import timezone
+
+from agence import chiffres, horaires, offres, ventes
+from agence.models import Demande, Mandat, Offre, Vente, Visite
+
+from . import test_ventes
+
+
+class _Socle(test_ventes.Ventes):
+    pass
+
+
+for _nom in dir(test_ventes.Ventes):  # les essais hérités sont déjà lancés ailleurs
+    if _nom.startswith("test_"):
+        setattr(_Socle, _nom, None)
+
+
+class Chiffres(_Socle):
+    def setUp(self):
+        super().setUp()
+        self.page = reverse("chiffres")
+
+    def _vendue(self, il_y_a=0):
+        """La vente va jusqu'à l'acte ; « il_y_a » recule ensuite toutes ses dates d'autant de jours."""
+        vente = self._signe(jours=20)
+        vente = ventes.noter(vente, self.titulaire, "retractation")
+        vente = self._dire(vente)
+        vente = ventes.noter(vente, self.titulaire, "pret", obtenu_le=timezone.localdate() - timedelta(days=12),
+                             comment="par courriel")
+        vente = self._dire(vente)
+        quand = timezone.now() + timedelta(days=9)
+        jour = timezone.localdate(quand)
+        quand += timedelta(days=1 if jour.weekday() == 6 or horaires.est_ferie(jour) else 0)
+        vente = ventes.noter(vente, self.titulaire, "date_acte", quand=quand, lieu="Étude Roux, Aix")
+        vente = self._dire(vente)
+        hier = timezone.localdate() - timedelta(days=1)
+        hier -= timedelta(days=1 if hier.weekday() == 6 or horaires.est_ferie(hier) else 0)
+        vente = ventes.noter(vente, self.titulaire, "acter", acte_le=hier)
+        if il_y_a:
+            recul = timedelta(days=il_y_a)
+            Vente.objects.filter(pk=vente.pk).update(acte_le=vente.acte_le - recul, compromis_le=vente.compromis_le - recul)
+            offre = vente.offre
+            Offre.objects.filter(pk=offre.pk).update(reponse_le=offre.reponse_le - recul,
+                                                     suite_le=offre.suite_le - recul if offre.suite_le else None)
+        return Vente.objects.get(pk=vente.pk)
+
+    def test_la_vente_signee_se_lit_dans_les_chiffres(self):
+        vente = self._vendue()
+        attendu = offres.honoraires(ventes.prix(vente), vente.mandat)
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertEqual((tableau["argent"]["signes"], tableau["argent"]["signes_nombre"]), (attendu, 1))
+        self.assertEqual(attendu, round(ventes.prix(vente) * 5 / 100))
+        fil = {e["cle"]: e["nombre"] for e in tableau["fil"]}
+        self.assertEqual((fil["actes"], fil["compromis"]), (1, 1))
+        self.assertEqual(tableau["delais"]["ventes"], 1)
+        self.assertLess(tableau["delais"]["ecart"], 0)  # vendue sous le prix du mandat
+        self.assertEqual(tableau["argent"]["compromis"], 0)  # une vente signée n'est plus « à venir »
+        page = self.client.get(self.page + "?periode=30")
+        self.assertContains(page, f"{attendu:,}".replace(",", "\u202f").split("\u202f")[0])
+        self.assertContains(page, "Ventes signées chez le notaire")
+        self.assertNotContains(page, "Par négociateur")  # une seule personne porte des dossiers
+
+    def test_la_periode_trie_et_compare(self):
+        self._vendue(il_y_a=100)
+        court, long_ = chiffres.tableau(self.titulaire, "30"), chiffres.tableau(self.titulaire, "365")
+        self.assertEqual(court["argent"]["signes"], 0)
+        self.assertGreater(long_["argent"]["signes"], 0)
+        trois = chiffres.tableau(self.titulaire, "90")
+        self.assertEqual(trois["argent"]["signes"], 0)
+        self.assertGreater(trois["argent"]["signes_avant"], 0)  # elle compte dans les trois mois d'avant
+        self.assertEqual(chiffres.tableau(self.titulaire, "n’importe quoi")["cle"], chiffres.DEFAUT)
+        (debut, fin), (avant_debut, avant_fin) = chiffres.bornes("30", timezone.localdate())
+        self.assertEqual(((fin - debut).days, (avant_fin - avant_debut).days, (debut - avant_fin).days), (29, 29, 1))
+
+    def test_ce_qui_est_a_venir(self):
+        tableau = chiffres.tableau(self.titulaire, "30")  # l'offre est acceptée, rien n'est signé
+        prix = ventes.prix(self.vente)
+        self.assertEqual(tableau["argent"]["accords"], offres.honoraires(prix, self.vente.mandat))
+        self.assertEqual((tableau["argent"]["compromis"], tableau["argent"]["signes"]), (0, 0))
+        self.assertEqual(tableau["argent"]["a_vendre_nombre"], 0)  # la maison n'est plus « à vendre » : une vente court
+        self._signe(jours=2)
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertEqual((tableau["argent"]["accords"], tableau["argent"]["compromis_nombre"]), (0, 1))
+        self.assertIsNone(tableau["delais"]["mandat_acte"])
+        self.assertContains(self.client.get(self.page), "pas encore d’acte")
+
+    def test_un_negociateur_ne_lit_que_ses_chiffres(self):
+        self._vendue()
+        self.assertGreater(chiffres.tableau(self.titulaire, "30")["argent"]["signes"], 0)
+        tableau = chiffres.tableau(self.nego, "30")
+        self.assertEqual(tableau["argent"]["signes"], 0)
+        self.assertTrue(tableau["vide"])
+        self.assertEqual(tableau["equipe"], [])
+        self.client.force_login(self.nego)
+        page = self.client.get(self.page)
+        self.assertContains(page, "Vos dossiers")
+        self.assertNotContains(page, "Par négociateur")
+        # Une vente passée au négociateur : elle devient la sienne, et le titulaire lit l'équipe.
+        Vente.objects.update(responsable=self.nego)
+        self.assertGreater(chiffres.tableau(self.nego, "30")["argent"]["signes"], 0)
+        equipe = chiffres.tableau(self.titulaire, "30")["equipe"]
+        self.assertEqual(len(equipe), 2)
+        self.assertEqual(equipe[0]["actes"], 1)
+
+    def test_les_alertes(self):
+        maintenant = timezone.now()
+        Vente.objects.all().delete()  # la maison est simplement en vente
+        mandat = Mandat.objects.get(maison=self.maison)
+        Mandat.objects.filter(pk=mandat.pk).update(signe_le=maintenant - timedelta(days=75))
+        self.assertNotIn("visites", [a["cle"] for a in chiffres.tableau(self.titulaire, "30")["alertes"]])  # visitée il y a trois jours
+        Visite.objects.update(creneau=maintenant - timedelta(days=40))
+        cles = [a["cle"] for a in chiffres.tableau(self.titulaire, "30")["alertes"]]
+        self.assertIn("terme", cles)  # le mandat de trois mois finit dans moins de trente jours
+        self.assertIn("visites", cles)  # et la dernière visite date
+        Demande.objects.create(personne=self.acheteur, canal="site", objet="question", responsable=self.titulaire,
+                               recue_le=maintenant - timedelta(days=4))
+        tableau = chiffres.tableau(self.titulaire, "30")
+        self.assertIn("demandes", [a["cle"] for a in tableau["alertes"]])
+        self.assertContains(self.client.get(self.page), "Voir les demandes")
+        self.assertIn("Site", [o["nom"] for o in tableau["origines"]])
+
+    def test_l_ecran_et_son_entree(self):
+        self.assertContains(self.client.get(reverse("aujourd_hui")), self.page)
+        for periode in ("30", "90", "365", "x"):
+            self.assertEqual(self.client.get(self.page, {"periode": periode}).status_code, 200)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.page).status_code, 302)
