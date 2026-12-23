@@ -20,6 +20,8 @@
 {% if p.piece.rien %}<p>Le reste de la pièce : rien de visible à signaler.</p>{% endif %}
 {% elif p.piece.rien %}<p>Rien de visible à signaler.</p>
 {% elif p.vide %}<p>La maison n’en a pas.</p>{% endif %}
+{% if p.connus %}<p class="edl__petit">Déjà signalé, pas revu ce jour&#8209;là :</p>
+<table class="edl__table edl__table--etats"><tbody>{% for e in p.connus %}<tr class="edl__signale"><td>{{ e.nom }}</td><td><b>{{ e.libelle }}</b>{% if e.remarque %}<br><i>{{ e.remarque }}</i>{% endif %}<br><i>Relevé le {{ e.releve_le|date:"j F Y" }}</i></td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if p.piece.note %}<p>{{ p.piece.note }}</p>{% endif %}
 {% if p.vues and photos_ici %}<ul class="edl__photos">{% for vue in p.vues %}{% if vue.genre != "video" %}<li><img src="{% url 'constat_vue' maison.pk vue.pk %}" alt=""></li>{% endif %}{% endfor %}</ul>{% endif %}
 {% if p.vues %}<p class="edl__petit">{{ p.vues|length }} photo{{ p.vues|length|pluralize }} dans cette pièce : {{ lieu_des_photos }}.</p>{% endif %}</div>{% endfor %}

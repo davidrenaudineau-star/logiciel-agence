@@ -320,15 +320,44 @@ def derniere(piece):
     return None
 
 
+SANS_REPONSE = {"", "non_vu", "non_accessible", "non_verifie", "non_essaye"}
+
+
 def signales_avant(piece):
-    avant = derniere(piece) if piece.reprise_de_id else None
-    return {e.nom: e for e in avant.elements.all() if e.etat in A_SIGNALER} if avant is not None else {}
+    """Les défauts connus de la pièce : pour chaque élément, sa dernière vraie réponse, en remontant les constats
+    tant que la pièce était « inchangée » ou « pas vue », ou l'élément « non vu ». Un défaut ne s'efface donc pas
+    parce qu'un jour on n'a pas pu le regarder."""
+    connus, clos = {}, set()
+    for _ in range(200):
+        piece = piece.reprise_de
+        if piece is None:
+            break
+        if piece.inchangee or piece.non_vue:
+            continue
+        for element in piece.elements.all():
+            if element.nom in clos:
+                continue
+            if element.etat in SANS_REPONSE:
+                if piece.rien and not element.etat:  # « rien à signaler » ce jour-là : ce qui n'était pas dit était sain
+                    clos.add(element.nom)
+                continue
+            clos.add(element.nom)
+            if element.etat in A_SIGNALER:
+                connus[element.nom] = element
+    return connus
+
+
+def repares_sans_mot(piece, elements):
+    """Un défaut connu qui n'est plus signalé ce jour, sans un mot sur ce qui a été fait."""
+    connus = signales_avant(piece) if piece.reprise_de_id else {}
+    return [e.nom for e in elements
+            if e.nom in connus and e.etat not in SANS_REPONSE and e.etat not in A_SIGNALER and not e.remarque]
 
 
 def a_redire(piece, elements):
     """Dans un constat suivant, les éléments signalés la dernière fois et restés sans réponse ce jour : un défaut
     connu ne disparaît pas parce qu'on n'en dit rien."""
-    signales = signales_avant(piece)
+    signales = signales_avant(piece) if piece.reprise_de_id else {}
     return [e.nom for e in elements if e.nom in signales and not e.etat]
 
 
@@ -353,6 +382,9 @@ def situation(piece, elements=None, vues=None, du_jour=None, acte=None):
             return "photo", "Une photo du jour manque"
         return "inchangee", "Inchangé"
     dits = sum(1 for e in elements if e.etat or e.remarque)
+    sans_mot = repares_sans_mot(piece, elements)
+    if sans_mot:
+        return "remarque", "Dire ce qui a été fait : " + ", ".join(sans_mot).lower()
     if piece.rien or dits:
         sans_reponse = _techniques_muets(piece, elements)
         sans_reponse += [nom for nom in a_redire(piece, elements) if nom not in sans_reponse]

@@ -310,10 +310,9 @@ def _geste_de_piece(request, maison, fiche, piece):
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
                 else reverse("constat", args=[maison.pk]) + "#pieces")
     if action == "toujours":  # un défaut déjà signalé, toujours là : son état et sa remarque sont repris
-        avant = pieces_constat.decrite(piece)
         element = piece.elements.filter(pk=_entier(request.POST.get("toujours"))).first()
-        ancien = avant.elements.filter(nom=element.nom).first() if avant and element else None
-        if ancien is None or ancien.etat not in pieces_constat.A_SIGNALER:
+        ancien = pieces_constat.signales_avant(piece).get(element.nom) if element else None
+        if ancien is None:
             raise ValidationError("Cet élément n’était pas signalé au constat précédent.")
         etats[element.pk], remarques[element.pk] = ancien.etat, remarques.get(element.pk) or ancien.remarque
         pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)
@@ -378,16 +377,18 @@ def constat_piece(request, pk, piece):
     avant, apres, rang, total = pieces_constat.voisines(fiche, la_piece)
     decrite = pieces_constat.decrite(la_piece) if fiche.suite_de_id else None
     rappel = pieces_constat.derniere(la_piece) if fiche.suite_de_id else None
-    if rappel:  # au second passage, chaque élément rappelle ce qui en avait été dit au dernier vrai relevé
+    if rappel:  # au second passage, chaque élément rappelle ce qui en avait été dit : un défaut connu, ou une parole
+        connus = pieces_constat.signales_avant(la_piece)
         anciens = {e.nom: e for e in rappel.elements.all()}
         for element in ligne["elements"]:
-            ancien = anciens.get(element.nom)
-            # le rappel ne s'affiche que s'il dit quelque chose : un point signalé, ou une parole du vendeur
+            ancien = connus.get(element.nom) or anciens.get(element.nom)
             utile = ancien is not None and ancien.etat in pieces_constat.A_EXPLIQUER
-            element.a_redire = utile and ancien.etat in pieces_constat.A_SIGNALER and not element.etat
+            element.a_redire = element.nom in connus and not element.etat
+            element.repare = (element.nom in connus and element.etat not in pieces_constat.SANS_REPONSE
+                              and element.etat not in pieces_constat.A_SIGNALER)
             element.avant = pieces_constat.LIBELLES.get(ancien.etat, "") if utile else ""
             element.avant_remarque = ancien.remarque if utile else ""
-            element.avant_le = rappel.constat.scelle_le
+            element.avant_le = ancien.piece.constat.scelle_le if utile else None
     attend = any(getattr(e, "a_redire", False) for e in ligne["elements"])
     courant = constats.courant(maison)
     return render(request, "agence/constat_piece.html", {"attend": attend,

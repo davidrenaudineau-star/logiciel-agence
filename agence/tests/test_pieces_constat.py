@@ -567,3 +567,72 @@ class CorrectionsDuContradicteur(_Socle):
         suite.refresh_from_db()
         self.assertNotIn(("Dire à quel moment ce constat est fait", "moment"), constats.manques(suite))
 
+    def _clore(self, suite, sauf=()):
+        """Règle les autres pièces reprises et scelle : pour arriver au constat d'après."""
+        releves_constat.dire_le_moment(suite, "suivi")
+        for piece in suite.pieces.all():
+            if piece.pk not in sauf and piece.reprise_de_id and not pieces_constat.exigeante(piece):
+                pieces_constat.photographier(suite, self.titulaire, piece.pk, [self._photo(80 + piece.pk)])
+                releves_constat.inchangee(suite, piece.pk)
+        suite.refresh_from_db()
+        self.assertEqual(constats.manques(suite), [])
+        constats.sceller(suite, self.titulaire)
+        self.client.post(self.ecran, {"action": "nouveau"})
+        return constats.courant(self.maison)
+
+    def test_un_defaut_repare_sans_un_mot_ne_se_scelle_pas_meme_par_l_ecran(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        volets = sejour.elements.get(nom="Volets")
+        # L'enregistrement discret garde « bon » sans remarque : c'est le scellé qui l'arrête.
+        self.client.post(self._page(sejour), {"action": "brouillon", f"etat_{volets.pk}": "bon"}, headers={"X-Requested-With": "fetch"})
+        self.assertEqual(volets.__class__.objects.get(pk=volets.pk).etat, "bon")
+        page = self.client.post(self._page(sejour), {"action": "regler", f"etat_{volets.pk}": "bon"}, follow=True)
+        self.assertContains(page, "dites ce qui a été fait")
+        self.assertContains(self.client.get(self._page(sejour)), "Ce qui a été fait, et par qui")
+        self.assertEqual(pieces_constat.situation(suite.pieces.get(pk=sejour.pk)), ("remarque", "Dire ce qui a été fait : volets"))
+        releves_constat.dire_le_moment(suite, "suivi")
+        suite.refresh_from_db()
+        self.assertTrue(constats.manques(suite))
+        with self.assertRaises(ValidationError):
+            constats.sceller(suite, self.titulaire)
+        self.client.post(self._page(sejour), {"action": "brouillon", f"etat_{volets.pk}": "bon", f"remarque_{volets.pk}": "Lame remplacée par le vendeur"},
+                         headers={"X-Requested-With": "fetch"})
+        self.assertEqual(pieces_constat.situation(suite.pieces.get(pk=sejour.pk))[0], "dite")
+
+    def test_un_defaut_connu_survit_a_non_vu_sur_l_element_et_s_imprime_quand_on_ne_le_revoit_pas(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        volets = sejour.elements.get(nom="Volets")
+        pieces_constat.regler(suite, sejour.pk, {volets.pk: "non_vu"}, {volets.pk: "Volets fermés, pièce occupée"})
+        ligne = next(l for l in releves_constat.pieces(suite) if l["piece"].pk == sejour.pk)
+        self.assertEqual([(e.nom, e.remarque) for e in ligne["connus"]], [("Volets", "Lame cassée")])
+        self.assertIn("Volets", [s[1] for s in releves_constat.synthese(suite)["signales"]])
+        troisieme = self._clore(suite, sauf=(sejour.pk,))
+        sejour3 = troisieme.pieces.get(nom="Séjour")
+        with self.assertRaises(ValidationError):  # « rien à signaler » d'un geste : le volet attend toujours
+            pieces_constat.regler(troisieme, sejour3.pk, rien=True)
+        volets3 = sejour3.elements.get(nom="Volets")
+        self.client.post(self._page(sejour3), {"toujours": volets3.pk, "action": "brouillon"})
+        volets3.refresh_from_db()
+        self.assertEqual((volets3.etat, volets3.remarque), ("a_reprendre", "Lame cassée"))
+        # Inchangée au troisième : le rapport garde le volet, daté de son premier relevé.
+        volets3.etat = volets3.remarque = ""
+        volets3.save()
+        pieces_constat.photographier(troisieme, self.titulaire, sejour3.pk, [self._photo(99)])
+        releves_constat.inchangee(troisieme, sejour3.pk)
+        ligne = next(l for l in releves_constat.pieces(troisieme) if l["piece"].pk == sejour3.pk)
+        self.assertEqual([e.nom for e in ligne["connus"]], ["Volets"])
+        self.assertEqual(ligne["situation"], "inchangee_signale")
+
+    def test_une_piece_pas_vue_garde_ses_defauts_connus_dans_le_rapport(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        pieces_constat.regler(suite, sejour.pk, non_vue="Fermé à clé", strict=False)
+        en_bref = releves_constat.synthese(suite)
+        self.assertEqual([(s[0], s[1], s[3]) for s in en_bref["signales"]], [("Séjour", "Volets", "Lame cassée")])
+        self._clore(suite, sauf=(sejour.pk,))
+        page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, suite.pk]))
+        self.assertContains(page, "Déjà signalé, pas revu ce jour")
+        self.assertContains(page, "Lame cassée")
+
