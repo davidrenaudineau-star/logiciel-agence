@@ -1141,3 +1141,4 @@ button.bouton--lien{width:100%}
 .constat-reponses__remarque{color:var(--encre) !important;margin-top:4px}
 .constat-reponses__remarque i{display:block;font-style:normal;color:var(--second)}
 .rappel-constat{margin-bottom:14px}
+.constat-remise__mot{margin:12px 0 8px}

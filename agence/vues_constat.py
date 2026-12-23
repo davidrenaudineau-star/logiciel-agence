@@ -133,6 +133,9 @@ def constat(request, pk, numero=None):
         "saisie": request.POST if erreur else {},
         "qualites": Constat._meta.get_field("relue_qualite").choices,
         "reponses": _reponses(montre) if montre and montre.remis_le else [],
+        "en_attente": bool(montre and montre.remis_le and any(
+            not r["exact"] and not r["remarques"] for r in constats.reponses(montre))),
+        "message_remise": constats.message_de_remise(request.user) if montre and montre.remis_le else "",
         "a_lire": bool(montre and montre.remis_le and montre.avis.filter(exact=False, lu_le__isnull=True).exists())})
 
 

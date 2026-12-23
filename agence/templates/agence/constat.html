@@ -113,6 +113,8 @@
 {% if r.exact %}<span class="constat-reponses__oui">A dit le constat exact le {{ r.exact.quand|date:"j F Y" }} à <span class="insecable">{{ r.exact.quand|date:"H \h i" }}</span></span>
 {% elif not r.remarques %}<span>{% if r.ouvert %}N’a pas encore répondu{% else %}Son espace n’est pas ouvert : <a href="{% url 'espace_de' r.personne.pk %}">l’ouvrir</a>{% endif %}</span>{% endif %}
 {% for a in r.remarques %}<span class="constat-reponses__remarque"><i>Le {{ a.quand|date:"j F Y" }} à <span class="insecable">{{ a.quand|date:"H \h i" }}</span> :</i> {{ a.remarque|linebreaksbr }}</span>{% endfor %}</li>{% endfor %}</ul>
+{% if en_attente and not ancien %}<p class="note constat-remise__mot">Prévenez-le vous-même : le logiciel n’envoie rien.</p>
+<button type="button" class="bouton bouton--doux bouton--large js-copier" data-texte="{{ message_remise }}" data-fait="Message copié">Copier le message à lui envoyer</button>{% endif %}
 {% if a_lire %}<form method="post">{% csrf_token %}<p class="note">Ce constat ne change plus. Si le vendeur a raison, ouvrez le constat suivant et reprenez ce qui doit l’être ; sinon, appelez-le.</p>
 <button type="submit" name="action" value="lu" class="bouton bouton--plein bouton--large">J’ai lu sa remarque</button></form>{% endif %}
 {% endif %}</section>

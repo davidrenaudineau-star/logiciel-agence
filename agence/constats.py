@@ -739,6 +739,15 @@ def remettre(constat, auteur, maintenant=None):
     return constat
 
 
+def message_de_remise(agent):
+    """Le mot que l'agent envoie lui-même pour dire que le constat attend dans l'espace. Il ne porte pas le lien."""
+    prenom = agent.first_name or agent.username
+    return ("Bonjour,\n\nLe constat de votre maison est dans votre espace : les photos prises lors de ma visite et la "
+            "liste de ce qui reste ou part. Relisez-le quand vous avez deux minutes, puis dites-moi en bas de page "
+            "s’il est exact, ou ce qui ne l’est pas.\n\nVous y entrez avec le lien que je vous ai déjà envoyé. "
+            f"S’il vous manque, je vous le renvoie.\n\n{prenom}")
+
+
 def remis(maison):
     """Les constats que le vendeur peut lire, le plus récent d'abord."""
     return list(maison.constats.filter(remis_le__isnull=False, scelle_le__isnull=False))
