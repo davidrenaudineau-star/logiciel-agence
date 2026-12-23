@@ -20,6 +20,10 @@
 
 {% if a_repondre %}{% include "espace/_offres.html" %}{% endif %}
 
+{% if constat %}<section aria-labelledby="t-constat"><h2 id="t-constat" class="invisible">Le constat de votre maison</h2>
+<a class="e-constat-lien" href="{% if apercu %}{% url 'espace_apercu_constat' personne.pk maison.pk %}{% else %}{% url 'espace_constat' maison.pk %}{% endif %}"><span class="e-liste__texte"><b>Le constat de votre maison</b><span>{% if constat.exact %}Vous l’avez dit exact le {{ constat.exact.quand|date:"j F" }}{% elif constat.remarque %}Votre remarque est partie : {{ agent_prenom }} revient vers vous{% else %}À relire : dites-nous s’il est exact{% endif %}</span></span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>
+</section>{% endif %}
+
 {% if rendez_vous %}<section aria-labelledby="t-rdv"><h2 id="t-rdv">{% if rendez_vous|length == 1 %}Votre prochain rendez-vous{% else %}Vos prochains rendez-vous{% endif %}</h2>
 <ul class="e-liste">{% for r in rendez_vous %}<li>
 <span class="e-date" aria-hidden="true"><b>{{ r.quand|date:"j" }}</b>{{ r.quand|date:"N"|lower }}</span>

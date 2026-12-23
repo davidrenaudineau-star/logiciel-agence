@@ -499,6 +499,16 @@ def _sites(maison):
     return dit.replace("la même semaine", f"la semaine du {jour_ecrit(dernier.semaine_du).split(' ', 1)[1]}") if dit else ""
 
 
+def _constat(personne, maison):
+    """Le constat de la maison, s'il lui a été remis : à relire, ou déjà dit exact."""
+    from . import constats
+    fiche = constats.du_vendeur(personne, maison)
+    if fiche is None:
+        return None
+    reponse = constats.reponse_de(fiche, personne)
+    return {"fiche": fiche, "exact": reponse["exact"], "remarque": bool(reponse["remarques"])}
+
+
 def carnet(personne, maison, maintenant=None):
     """Tout l'écran du vendeur pour une maison."""
     maintenant = maintenant or timezone.now()
@@ -540,5 +550,5 @@ def carnet(personne, maison, maintenant=None):
         "agent": agent, "agent_nom": (agent.get_full_name() or agent.username) if agent else "",
         "agent_prenom": prenom or "votre agent",
         "agence": Reglage.valeur_de("agence_nom", "") or "Votre agence", "mentions": [m for m in mentions if m],
-        "mandat": mandat, "apres_compromis": apres_compromis,
+        "mandat": mandat, "apres_compromis": apres_compromis, "constat": _constat(personne, maison),
     }

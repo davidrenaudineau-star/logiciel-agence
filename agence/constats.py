@@ -3,8 +3,10 @@
 Une liste de prises de vue guide l'agent dans la maison ; chaque photo ou vidéo est gardée avec son empreinte et sa
 date de dépôt (et la date de l'appareil quand il en donne une). La liste de ce qui reste ou part évite la dispute du
 jour de l'acte. Une fois scellé, le constat ne change plus ; si la maison change, un constat suivant ne reprend que
-ce qui a changé. Ce n'est pas un état des lieux contradictoire : le vendeur ne le signe pas ; sa valeur en cas de
-désaccord est une question pour le juriste, et l'écran n'en dit rien.
+ce qui a changé. Ce n'est pas un état des lieux contradictoire, ni un constat de commissaire de justice : c'est
+une preuve parmi d'autres de l'état de la maison à une date. L'agent le remet au vendeur dans son espace ; le vendeur
+répond « c'est exact » ou écrit ce qui ne l'est pas, et sa réponse est gardée avec l'empreinte du constat qu'il a lu.
+Les vidéos sont gardées sans le son : la voix du vendeur n'a pas à y rester.
 """
 
 import hashlib
@@ -25,7 +27,7 @@ from django.utils import timezone
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 
 from . import annonces, pieces
-from .models import Constat, Journal, ObjetConstat, VueConstat
+from .models import AvisConstat, Constat, Journal, ObjetConstat, Tache, VueConstat
 
 VUES_MAXIMUM = 150
 VIDEOS_MAXIMUM = 8
@@ -227,6 +229,74 @@ def _taire(copie, debut, fin, profondeur=0, compte=None):
             _taire(copie, contenu, limite, profondeur + 1, compte)
 
 
+SANS_PISTE = (b"soun", b"meta")  # la voix de ceux qui sont là ; les notes de l'appareil, qui peuvent porter le lieu
+
+
+def _piste(copie, debut, fin):
+    """Le genre d'une piste (« vide », « soun »…) et les positions où commencent ses morceaux dans le fichier."""
+    genre, departs = b"", []
+    for nom, _, contenu, limite in _boites(copie, debut, fin):
+        if nom != b"mdia":
+            continue
+        for nom2, _, contenu2, limite2 in _boites(copie, contenu, limite):
+            if nom2 == b"hdlr":
+                copie.seek(contenu2 + 8)
+                genre = copie.read(4)
+            elif nom2 == b"minf":
+                for nom3, _, contenu3, limite3 in _boites(copie, contenu2, limite2):
+                    if nom3 != b"stbl":
+                        continue
+                    for nom4, _, contenu4, limite4 in _boites(copie, contenu3, limite3):
+                        if nom4 in (b"stco", b"co64"):
+                            large = 8 if nom4 == b"co64" else 4
+                            copie.seek(contenu4 + 4)
+                            nombre = struct.unpack(">I", copie.read(4))[0]
+                            if nombre > 2_000_000 or contenu4 + 8 + nombre * large > limite4:
+                                raise ValueError("table des morceaux incohérente")
+                            lus = copie.read(nombre * large)
+                            departs += list(struct.unpack(f">{nombre}{'Q' if large == 8 else 'I'}", lus))
+    return genre, departs
+
+
+def _zeros(copie, debut, fin):
+    copie.seek(debut)
+    reste = fin - debut
+    while reste > 0:
+        copie.write(b"\x00" * min(reste, 1024 * 1024))
+        reste -= 1024 * 1024
+
+
+def _sans_le_son(copie, taille):
+    """Retire le son du film : la piste disparaît de la table, et ses données deviennent des zéros. Un morceau de son
+    va de son départ jusqu'au départ du morceau suivant, de n'importe quelle piste, ou jusqu'au bout des données."""
+    hautes = list(_boites(copie, 0, taille))
+    donnees = [(contenu, limite) for nom, _, contenu, limite in hautes if nom == b"mdat"]
+    pistes = []
+    for nom, _, contenu, limite in hautes:
+        if nom == b"moov":
+            for nom2, position2, contenu2, limite2 in _boites(copie, contenu, limite):
+                if nom2 == b"trak":
+                    pistes.append((position2, contenu2, limite2) + _piste(copie, contenu2, limite2))
+    a_retirer = [piste for piste in pistes if piste[3] in SANS_PISTE]
+    if not a_retirer:
+        return 0
+    if any(nom == b"moof" for nom, _, _, _ in hautes):  # un film en morceaux : ses données ne se retrouvent pas ainsi
+        raise ValidationError("Le son de cette vidéo ne peut pas être retiré : filmez-la avec l’appareil photo du "
+                              "téléphone.")
+    tous = sorted({depart for piste in pistes for depart in piste[4]})
+    for position, contenu, limite, _, departs in a_retirer:
+        for depart in departs:
+            bloc = next(((a, b) for a, b in donnees if a <= depart < b), None)
+            if bloc is None:
+                raise ValueError("son hors des données")
+            suivant = next((autre for autre in tous if autre > depart), bloc[1])
+            _zeros(copie, depart, min(suivant, bloc[1]))
+        copie.seek(position + 4)
+        copie.write(b"free")
+        _zeros(copie, contenu, limite)
+    return len(a_retirer)
+
+
 def _video(fichier):
     """Une vraie vidéo de téléphone, recopiée sans le lieu de prise de vue que l'appareil y écrit."""
     if fichier.size > VIDEO_TAILLE:
@@ -249,7 +319,11 @@ def _video(fichier):
                 raise ValueError("trop de boîtes")
         if not film:
             raise ValueError("pas de film")
+        _sans_le_son(copie, fichier.size)
         _taire(copie, 0, fichier.size)
+    except ValidationError:
+        copie.close()
+        raise
     except (ValueError, struct.error):
         copie.close()
         raise ValidationError("Cette vidéo est abîmée ou incomplète : filmez-la de nouveau.")
@@ -423,13 +497,16 @@ def legender(constat, vue_pk, legende):
 
 
 @transaction.atomic
-def noter(constat, compteurs, remarques, cles="", relue_avec=""):
+def noter(constat, compteurs, remarques, cles="", relue_avec="", relue_qualite=""):
     constat = _prendre(constat)
+    constat.relue_qualite = relue_qualite if relue_qualite in dict(Constat._meta.get_field("relue_qualite").choices) else ""
     constat.compteurs = _propre(compteurs)[:200]
     constat.cles = _propre(cles)[:120]
     constat.relue_avec = _propre(relue_avec)[:120]
     constat.remarques = (remarques or "").strip()[:2000]
-    constat.save(update_fields=["compteurs", "cles", "relue_avec", "remarques"])
+    if not constat.relue_avec:
+        constat.relue_qualite = ""
+    constat.save(update_fields=["compteurs", "cles", "relue_avec", "relue_qualite", "remarques"])
 
 
 @transaction.atomic
@@ -569,6 +646,8 @@ def _empreinte(constat):
     morceaux += ["|".join((str(v.pk), v.zone, v.genre, v.empreinte, v.rangee, v.fichier, _instant(v.deposee_le),
                            _instant(v.prise_le), v.legende, v.nom, v.alertes)) for v in constat.vues.order_by("pk")]
     morceaux += [f"{o.nom}|{o.sort}" for o in constat.objets.order_by("pk")]
+    if constat.relue_qualite:  # ajouté après les premiers constats : leur empreinte ne doit pas bouger
+        morceaux.append(f"relue en qualité de {constat.relue_qualite}")
     for morceau in morceaux:
         total.update(morceau.encode() + b"\x00")
     return total.hexdigest()
@@ -640,6 +719,101 @@ def vers_l_annonce(constat, auteur, vue_pk):
         raise ValidationError("Cette photo est déjà dans l’annonce.")
 
 
+def proprietaires(maison):
+    """Ceux qui peuvent répondre au constat : les propriétaires inscrits sur la maison."""
+    return [p.personne for p in maison.proprietaires.select_related("personne").order_by("pk")]
+
+
+@transaction.atomic
+def remettre(constat, auteur, maintenant=None):
+    """L'agent met le constat scellé dans l'espace du vendeur : c'est lui qui décide du moment."""
+    constat = Constat.objects.select_for_update().get(pk=constat.pk)
+    if not constat.scelle_le:
+        raise ValidationError("Scellez d’abord le constat : le vendeur ne lit qu’un constat qui ne change plus.")
+    if constat.remis_le:
+        return constat
+    constat.remis_le, constat.remis_par = maintenant or timezone.now(), auteur
+    constat.save(update_fields=["remis_le", "remis_par"])
+    Journal.objects.create(auteur=auteur, par_ia=False, action="constat de la maison remis au vendeur",
+                           objet=f"Maison {constat.maison_id}", detail=constat.empreinte[:16])
+    return constat
+
+
+def remis(maison):
+    """Les constats que le vendeur peut lire, le plus récent d'abord."""
+    return list(maison.constats.filter(remis_le__isnull=False, scelle_le__isnull=False))
+
+
+def du_vendeur(personne, maison, numero=None):
+    """Le constat qu'un propriétaire peut lire : le dernier remis, ou celui qu'il demande parmi ceux remis."""
+    if not maison.proprietaires.filter(personne=personne).exists():
+        return None
+    return next((c for c in remis(maison) if numero is None or c.pk == numero), None)
+
+
+def reponse_de(constat, personne):
+    """Où en est ce propriétaire : son « c'est exact » s'il l'a donné, et ses remarques, dans l'ordre."""
+    avis = list(constat.avis.filter(personne=personne))
+    return {"exact": next((a for a in avis if a.exact), None), "remarques": [a for a in avis if not a.exact]}
+
+
+TITRE_REMARQUE = "Constat de la maison : lire la remarque du vendeur"
+
+
+@transaction.atomic
+def repondre(constat, personne, exact, remarque="", maintenant=None):
+    """Le vendeur dit le constat exact, ou écrit ce qui ne l'est pas. Le constat, lui, ne change pas."""
+    constat = Constat.objects.select_for_update().get(pk=constat.pk)
+    maison = constat.maison
+    if not constat.remis_le or not maison.proprietaires.filter(personne=personne).exists():
+        raise ValidationError("Ce constat ne vous a pas été remis.")
+    if constat.avis.filter(personne=personne, exact=True).exists():
+        raise ValidationError("Vous avez déjà dit ce constat exact.")
+    remarque = (remarque or "").replace("\r\n", "\n").strip()
+    if not exact and len([lettre for lettre in remarque if lettre.isalpha()]) < 5:
+        raise ValidationError("Écrivez en quelques mots ce qui n’est pas exact.")
+    if len(remarque) > 2000:
+        raise ValidationError(f"Ce texte est trop long ({len(remarque)} caractères, 2 000 au plus).")
+    quand = maintenant or timezone.now()
+    avis = AvisConstat.objects.create(constat=constat, personne=personne, quand=quand, exact=bool(exact),
+                                      remarque="" if exact else remarque, empreinte=constat.empreinte)
+    Journal.objects.create(auteur=None, par_ia=False, objet=f"Maison {maison.pk}", detail=constat.empreinte[:16],
+                           action=("constat dit exact par le vendeur" if exact else "remarque du vendeur sur le constat"))
+    if not exact and not maison.taches.filter(faite_le__isnull=True, titre=TITRE_REMARQUE).exists():
+        Tache.objects.create(titre=TITRE_REMARQUE, maison=maison, pour_le=quand,
+                             responsable=maison.responsable or constat.scelle_par)
+    return avis
+
+
+@transaction.atomic
+def lire_les_remarques(constat, auteur, maintenant=None):
+    """L'agent a lu ce que le vendeur a écrit : la tâche se ferme. La suite est un constat suivant, ou un appel."""
+    quand = maintenant or timezone.now()
+    constat.avis.filter(exact=False, lu_le__isnull=True).update(lu_le=quand)
+    if not AvisConstat.objects.filter(constat__maison=constat.maison_id, exact=False, lu_le__isnull=True).exists():
+        constat.maison.taches.filter(faite_le__isnull=True, titre=TITRE_REMARQUE).update(faite_le=quand)
+
+
+def reponses(constat):
+    """Pour l'agent : chaque propriétaire, et ce qu'il a répondu au constat remis."""
+    lignes = []
+    for personne in proprietaires(constat.maison):
+        ligne = reponse_de(constat, personne)
+        ligne.update({"personne": personne, "a_lire": [a for a in ligne["remarques"] if not a.lu_le]})
+        lignes.append(ligne)
+    return lignes
+
+
+def a_rappeler_avant_l_annonce(maison):
+    """Avant la mise en ligne : ce que l'agent gagne à faire pour le constat. Un rappel, jamais un blocage."""
+    constat = courant(maison)
+    if constat is None:
+        return "Le constat de la maison n’est pas fait."
+    if not constat.scelle_le and not constat.suite_de_id:
+        return "Le constat de la maison n’est pas scellé."
+    return ""
+
+
 def resume(maison):
     from .templatetags.affichage import jour_mois
     constat = courant(maison)
@@ -647,7 +821,12 @@ def resume(maison):
         return "À faire le jour du mandat : photos datées, zone par zone"
     nombre = constat.vues.count()
     if constat.scelle_le:
-        return f"Scellé le {jour_mois(timezone.localdate(constat.scelle_le))} · {nombre} vue{'s' if nombre > 1 else ''}"
+        lignes = reponses(constat) if constat.remis_le else []
+        suite = ("" if not constat.remis_le else " · remarque du vendeur à lire" if any(l["a_lire"] for l in lignes)
+                 else " · dit exact par le vendeur" if lignes and all(l["exact"] for l in lignes)
+                 else " · remis au vendeur, réponse attendue")
+        return (f"Scellé le {jour_mois(timezone.localdate(constat.scelle_le))} · {nombre} vue{'s' if nombre > 1 else ''}"
+                + (suite or " · à remettre au vendeur"))
     zones_a_faire = len([z for z in zones(constat) if z["manque"]])
     points = len(manques(constat))
     suite = (f" · {zones_a_faire} zone{'s' if zones_a_faire > 1 else ''} à faire" if zones_a_faire else

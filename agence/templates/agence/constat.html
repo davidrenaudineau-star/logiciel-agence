@@ -77,7 +77,7 @@
 {% for valeur, nom in sorts %}<button type="submit" name="sort" value="{{ valeur }}"{% if valeur == objet.sort %} aria-pressed="true"{% endif %}>{% if valeur == "reste" %}Reste{% elif valeur == "part" %}Part{% else %}Plus tard{% endif %}</button>{% endfor %}
 <details class="objets__retrait"><summary aria-label="Retirer {{ objet.nom }} de la liste"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></summary><button type="submit" name="action" value="objet_retirer">Retirer la ligne</button></details></form>{% endif %}</li>{% endfor %}</ul>
 {% elif constat.scelle_le %}<p class="zone__quoi">Rien n’a été noté.</p>{% endif %}
-{% if constat.scelle_le %}<p class="zone__etat zone__etat--relue">{% if constat.relue_avec %}Liste relue à voix haute avec {{ constat.relue_avec }}{% else %}Liste non relue avec le vendeur{% endif %}</p>{% endif %}
+{% if constat.scelle_le %}<p class="zone__etat zone__etat--relue">{% if constat.relue_avec %}Liste relue à voix haute avec {{ constat.relue_avec }}{% if constat.relue_qualite %} ({{ constat.get_relue_qualite_display|lower }}){% endif %}{% else %}Liste non relue avec le vendeur{% endif %}</p>{% endif %}
 {% if propositions %}<p class="objets__inter">À ajouter d’un toucher</p><ul class="objets objets--proposes" aria-label="Lignes courantes à ajouter">{% for nom in propositions %}<li><span class="objets__nom">{{ nom }}</span>
 <form method="post" class="objets__choix">{% csrf_token %}<input type="hidden" name="nom" value="{{ nom }}"><input type="hidden" name="action" value="objet">
 <button type="submit" name="sort" value="reste" aria-label="{{ nom }} : reste">Reste</button><button type="submit" name="sort" value="part" aria-label="{{ nom }} : part">Part</button></form></li>{% endfor %}</ul>{% endif %}
@@ -94,6 +94,7 @@
 <form method="post" class="saisie saisie--empile constat-notes" id="f-notes">{% csrf_token %}
 <div class="groupe">
 <p class="champ"><label for="id_relue"><span>Liste relue à voix haute avec</span><i>le nom du vendeur, si vous avez relu avec lui ce qui reste et ce qui part</i></label><input id="id_relue" name="relue_avec" maxlength="120" value="{{ constat.relue_avec }}"></p>
+<p class="champ"><label for="id_qualite"><span>Cette personne est</span><i>si ce n’est pas le propriétaire, il confirmera la liste dans son espace</i></label><select id="id_qualite" name="relue_qualite"><option value="">Non précisé</option>{% for cle, nom in qualites %}<option value="{{ cle }}"{% if constat.relue_qualite == cle %} selected{% endif %}>{{ nom }}</option>{% endfor %}</select></p>
 <p class="champ"><label for="id_cles"><span>Clés et télécommandes confiées</span><i>{% if constat.suite_de %}reprises du constat précédent : vérifiez{% else %}combien, et lesquelles{% endif %}</i></label><textarea id="id_cles" name="cles" rows="2" maxlength="120" class="js-grandit">{{ constat.cles }}</textarea></p>
 <p class="champ"><label for="id_remarques"><span>Ce que vous avez remarqué</span><i>{% if constat.suite_de %}depuis le constat précédent : ce qui a changé, ce que le vendeur vous a dit{% else %}ce que le vendeur vous a dit, ce qui ne se photographie pas{% endif %}</i></label><textarea id="id_remarques" name="remarques" rows="3" maxlength="2000" class="js-grandit">{{ constat.remarques }}</textarea></p>
 <p class="champ"><label for="id_compteurs"><span>Relevés des compteurs</span><i>facultatif : ils comptent surtout le jour de l’acte</i></label><textarea id="id_compteurs" name="compteurs" rows="2" maxlength="200" class="js-grandit" placeholder="Eau 1 204 m³, électricité…">{{ constat.compteurs }}</textarea></p>
@@ -103,6 +104,18 @@
 
 {% if constat.scelle_le %}
 <p class="constat-scelle">{% if intact %}Vérifié : ce qui est écrit correspond à l’empreinte prise au scellé, et chaque fichier a été relu il y a moins de cinq minutes.{% else %}Attention : ce constat ne correspond plus à son scellé. Prévenez le titulaire de la carte.{% endif %} Empreinte : <span class="constat-empreinte">{{ constat.empreinte|slice:":16" }}</span></p>
+<section class="constat-remise" id="remise" aria-labelledby="t-remise"><h2 id="t-remise">Le vendeur</h2>
+{% if not constat.remis_le %}{% if ancien %}<p class="zone__quoi">Ce constat n’a pas été remis au vendeur.</p>{% else %}
+<p class="zone__quoi">Mettez ce constat dans son espace : il le relit, photos et liste, puis répond «&nbsp;c’est exact&nbsp;» ou écrit ce qui ne l’est pas. Sa réponse est gardée avec la date.</p>
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="remettre" class="bouton bouton--plein bouton--large">Remettre au vendeur dans son espace</button></form>{% endif %}
+{% else %}<p class="zone__quoi">Remis dans son espace le {{ constat.remis_le|date:"j F Y" }} à <span class="insecable">{{ constat.remis_le|date:"H \h i" }}</span>.</p>
+<ul class="constat-reponses">{% for r in reponses %}<li><b>{{ r.personne }}</b>
+{% if r.exact %}<span class="constat-reponses__oui">A dit le constat exact le {{ r.exact.quand|date:"j F Y" }} à <span class="insecable">{{ r.exact.quand|date:"H \h i" }}</span></span>
+{% elif not r.remarques %}<span>{% if r.ouvert %}N’a pas encore répondu{% else %}Son espace n’est pas ouvert : <a href="{% url 'espace_de' r.personne.pk %}">l’ouvrir</a>{% endif %}</span>{% endif %}
+{% for a in r.remarques %}<span class="constat-reponses__remarque"><i>Le {{ a.quand|date:"j F Y" }} à <span class="insecable">{{ a.quand|date:"H \h i" }}</span> :</i> {{ a.remarque|linebreaksbr }}</span>{% endfor %}</li>{% endfor %}</ul>
+{% if a_lire %}<form method="post">{% csrf_token %}<p class="note">Ce constat ne change plus. Si le vendeur a raison, ouvrez le constat suivant et reprenez ce qui doit l’être ; sinon, appelez-le.</p>
+<button type="submit" name="action" value="lu" class="bouton bouton--plein bouton--large">J’ai lu sa remarque</button></form>{% endif %}
+{% endif %}</section>
 {% if not ancien %}<details class="constat-suite"><summary class="bouton bouton--doux bouton--large">Compléter ou corriger</summary>
 <form method="post">{% csrf_token %}<p class="note">Travaux, dégât, mobilier parti, oubli : le constat suivant ne reprend que ce que vous y mettez. Celui-ci est gardé tel quel et reste consultable.</p>
 <button type="submit" name="action" value="nouveau" class="bouton bouton--doux bouton--large">Ouvrir le constat suivant</button></form></details>{% endif %}

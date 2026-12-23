@@ -6,14 +6,15 @@ from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth import login, logout
-from django.http import Http404
+from django.core.exceptions import ValidationError
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import droits, espace, espace_acheteur
+from . import constats, droits, espace, espace_acheteur
 from .models import Maison, Personne, Reglage
 from .parcours import a_lui
 from .views import reserve_a_l_agence
@@ -108,6 +109,71 @@ def vos_droits(request):
     return render(request, "espace/droits.html", contexte)
 
 
+def _page_du_constat(personne, maison, fiche, apercu=False):
+    """Le constat tel que le vendeur le lit : ce qui a été vu, ce qui reste ou part, et sa réponse."""
+    agent = maison.responsable or fiche.scelle_par
+    lignes = [z for z in constats.zones(fiche) if z["vues"] or z["absente"] or z["pas_vue"] or z["pas_reprise"]]
+    for ligne in lignes:  # un constat d'avant ne se lit que s'il lui a été remis, lui aussi
+        ligne["renvoi"] = ligne["pas_reprise"] if ligne["pas_reprise"] and ligne["pas_reprise"].remis_le else None
+    reponse = constats.reponse_de(fiche, personne)
+    return {"personne": personne, "maison": maison, "constat": fiche, "zones": lignes, "apercu": apercu,
+            "photos": sum(1 for z in lignes for v in z["vues"] if v.genre != "video"),
+            "videos": sum(1 for z in lignes for v in z["vues"] if v.genre == "video"),
+            "objets": list(fiche.objets.all()),
+            "reponse": reponse, "a_repondre": not reponse["exact"],
+            "plus_tard": any(o.sort == "a_voir" for o in fiche.objets.all()),
+            "autres": [c for c in constats.remis(maison) if c.pk != fiche.pk],
+            "dernier": constats.remis(maison)[0].pk == fiche.pk,
+            "agent": agent, "agent_prenom": (agent.first_name or agent.get_full_name() or "votre agent") if agent else "votre agent",
+            "agence": Reglage.valeur_de("agence_nom", "") or "Votre agence"}
+
+
+def _son_constat(personne, pk, numero):
+    maison = next((m for m in espace.maisons_ouvertes(personne) if m.pk == pk), None)
+    fiche = constats.du_vendeur(personne, maison, numero) if maison else None
+    if fiche is None:
+        raise Http404
+    return maison, fiche
+
+
+@reserve_au_client
+def constat(request, pk, numero=None):
+    """Le constat de sa maison, que l'agent lui a remis : il le relit et répond."""
+    personne = request.user.personne
+    maison, fiche = _son_constat(personne, pk, numero)
+    erreur = ""
+    if request.method == "POST":
+        try:
+            constats.repondre(fiche, personne, request.POST.get("action") == "exact", request.POST.get("remarque", ""))
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            return redirect(request.path + "#reponse")
+    contexte = _page_du_constat(personne, maison, fiche)
+    contexte.update({"erreur": erreur, "saisie": request.POST.get("remarque", "") if erreur else "",
+                     "retour": reverse("espace_maison", args=[maison.pk])})
+    return render(request, "espace/constat.html", contexte, status=400 if erreur else 200)
+
+
+@reserve_au_client
+def constat_vue(request, pk, vue):
+    """Une photo ou une vidéo d'un constat remis : servie au seul propriétaire de la maison."""
+    personne = request.user.personne
+    maison, _ = _son_constat(personne, pk, None)
+    try:
+        contenu, la_vue = constats.ouvrir(maison, vue)
+    except FileNotFoundError:
+        raise Http404
+    if not la_vue.constat.remis_le:
+        contenu.close()
+        raise Http404
+    reponse = FileResponse(contenu, content_type=constats.type_de(la_vue))
+    reponse["Content-Disposition"] = f'inline; filename="constat-{la_vue.pk}.{la_vue.fichier.rsplit(".", 1)[-1]}"'
+    reponse["X-Content-Type-Options"] = "nosniff"
+    reponse["Cache-Control"] = "private, no-store"
+    return reponse
+
+
 @require_POST
 def quitter(request):
     if request.user.is_authenticated and not request.user.est_de_l_agence:
@@ -186,3 +252,17 @@ def apercu(request, pk, maison=None):
                      "achete_aussi": espace_acheteur.suivi(personne),
                      "ferme": compte is None or not espace.ouvert(compte)})
     return render(request, "espace/vendeur.html", contexte)
+
+
+@reserve_a_l_agence
+@never_cache
+def apercu_constat(request, pk, maison, numero=None):
+    """« Voir ce qu'il verra » pour le constat remis : la page du vendeur, sans rien y changer."""
+    personne = _son_vendeur(request, pk)
+    la_maison = next((m for m in espace.maisons_ouvertes(personne) if m.pk == maison), None)
+    fiche = constats.du_vendeur(personne, la_maison, numero) if la_maison else None
+    if fiche is None:
+        raise Http404
+    contexte = _page_du_constat(personne, la_maison, fiche, apercu=True)
+    contexte.update({"retour": reverse("espace_apercu_maison", args=[personne.pk, la_maison.pk])})
+    return render(request, "espace/constat.html", contexte)

@@ -851,11 +851,19 @@ class Constat(models.Model):
     compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là, si on les a lus
     cles = models.CharField(max_length=120, blank=True)  # les clés et télécommandes confiées à l'agence
     relue_avec = models.CharField(max_length=120, blank=True)  # avec qui la liste de ce qui reste ou part a été relue
+    # À quel titre cette personne décide de ce qui reste : si ce n'est pas le propriétaire, il confirme lui-même.
+    relue_qualite = models.CharField(max_length=20, blank=True, choices=[
+        ("proprietaire", "Propriétaire"), ("conjoint", "Conjoint du propriétaire"),
+        ("representant", "Représentant du propriétaire")])
     remarques = models.TextField(blank=True)  # les défauts visibles, dits par écrit
     scelle_le = models.DateTimeField(null=True, blank=True)
     scelle_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="+")
     empreinte = models.CharField(max_length=64, blank=True)  # de tout le constat, au moment du scellé
+    # Le vendeur ne le lit dans son espace qu'une fois que l'agent le lui a remis.
+    remis_le = models.DateTimeField(null=True, blank=True)
+    remis_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
 
     class Meta:
         ordering = ["-pk"]
@@ -866,6 +874,24 @@ class Constat(models.Model):
         if self.scelle_le:
             raise models.ProtectedError("Un constat scellé ne se supprime pas.", {self})
         return super().delete(*args, **kwargs)
+
+
+class AvisConstat(models.Model):
+    """Ce qu'un propriétaire a répondu au constat remis : « c'est exact », ou ce qui ne l'est pas. Rien ne s'efface."""
+
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="avis")
+    personne = models.ForeignKey(Personne, on_delete=models.PROTECT, related_name="avis_de_constat")
+    quand = models.DateTimeField(default=timezone.now)
+    exact = models.BooleanField()
+    remarque = models.TextField(blank=True)
+    empreinte = models.CharField(max_length=64)  # celle du constat qu'il avait sous les yeux
+    lu_le = models.DateTimeField(null=True, blank=True)  # une remarque attend que l'agent l'ait lue
+
+    class Meta:
+        ordering = ["pk"]
+
+    def delete(self, *args, **kwargs):
+        raise models.ProtectedError("La réponse d'un vendeur à un constat ne se supprime pas.", {self})
 
 
 class VueConstat(models.Model):

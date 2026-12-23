@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from . import constats
-from .models import Maison, ObjetConstat
+from .models import Constat, Maison, ObjetConstat
 from .parcours import a_lui
 from .views import _propre, reserve_a_l_agence
 
@@ -45,7 +45,8 @@ def _geste(request, maison, fiche):
         constats.passer(fiche, zone, request.POST.get("motif", ""))
     elif action == "noter":
         constats.noter(fiche, request.POST.get("compteurs", ""), request.POST.get("remarques", ""),
-                       request.POST.get("cles", ""), request.POST.get("relue_avec", ""))
+                       request.POST.get("cles", ""), request.POST.get("relue_avec", ""),
+                       request.POST.get("relue_qualite", ""))
         return "#notes"
     elif action == "objet":
         constats.ajouter_un_objet(fiche, request.POST.get("nom", ""), request.POST.get("sort", ""))
@@ -57,16 +58,33 @@ def _geste(request, maison, fiche):
     elif action == "sceller":
         if "remarques" in request.POST:  # les notes encore à l'écran partent avec le scellé : rien de tapé n'est perdu
             constats.noter(fiche, request.POST.get("compteurs", ""), request.POST.get("remarques", ""),
-                           request.POST.get("cles", ""), request.POST.get("relue_avec", ""))
+                           request.POST.get("cles", ""), request.POST.get("relue_avec", ""),
+                           request.POST.get("relue_qualite", ""))
         constats.sceller(fiche, request.user)
         messages.success(request, "Constat scellé : il ne changera plus.")
         return ""
+    elif action == "remettre":
+        constats.remettre(fiche, request.user)
+        messages.success(request, "Constat remis : le vendeur le lit dans son espace.")
+        return "#remise"
+    elif action == "lu":
+        constats.lire_les_remarques(fiche, request.user)
+        return "#remise"
     elif action == "annonce":
         constats.vers_l_annonce(fiche, request.user, _entier(request.POST.get("vue")))
         messages.success(request, "Photo ajoutée à l’annonce.")
     else:
         raise ValidationError("Ce geste n’existe pas.")
     return ancre
+
+
+def _reponses(fiche):
+    from . import espace
+    lignes = constats.reponses(fiche)
+    for ligne in lignes:
+        compte = getattr(ligne["personne"], "compte", None)
+        ligne["ouvert"] = bool(compte and espace.ouvert(compte))
+    return lignes
 
 
 @reserve_a_l_agence
@@ -112,7 +130,10 @@ def constat(request, pk, numero=None):
         "pas_vues": sum(1 for z in lignes if z["pas_vue"]), "plus_tard": sum(1 for o in (montre.objets.all() if montre else []) if o.sort == "a_voir"),
         "anciens": [{"constat": c, "adresse": reverse("constat", args=[maison.pk]) if c == fiche else
                      reverse("constat_ancien", args=[maison.pk, c.pk])} for c in maison.constats.all() if c != montre],
-        "saisie": request.POST if erreur else {}})
+        "saisie": request.POST if erreur else {},
+        "qualites": Constat._meta.get_field("relue_qualite").choices,
+        "reponses": _reponses(montre) if montre and montre.remis_le else [],
+        "a_lire": bool(montre and montre.remis_le and montre.avis.filter(exact=False, lu_le__isnull=True).exists())})
 
 
 @reserve_a_l_agence

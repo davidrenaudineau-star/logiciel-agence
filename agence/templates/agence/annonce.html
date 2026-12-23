@@ -47,6 +47,7 @@
 <a class="bouton {% if seul_l_accord_manque %}bouton--texte{% else %}bouton--doux{% endif %} bouton--large bouton--lien apres-liste" href="{% url 'annonce_apercu' maison.pk %}">Voir l’annonce comme un acheteur</a>
 </section>
 
+{% if preparation and rappel_constat %}<p class="note rappel-constat">{{ rappel_constat }} Il garde la trace de l’état de la maison avant les premières visites. <a href="{% url 'constat' maison.pk %}">Le faire maintenant</a>, ou plus tard : l’annonce peut partir sans.</p>{% endif %}
 {% if preparation and not reste and not refus %}<form method="post" class="depart">{% csrf_token %}
 {% if avec_avant_premiere %}<p class="note note--centre">Trois jours ouvrés pour les acheteurs déjà inscrits, puis la mise en ligne : c’est ce que le vendeur a lu.</p>
 <button type="submit" name="action" value="avant_premiere" class="bouton bouton--plein bouton--large">Lancer l’avant-première</button>

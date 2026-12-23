@@ -1129,3 +1129,15 @@ button.bouton--lien{width:100%}
 .constat-suite .note{margin:0 0 12px}
 .constat-anciens{margin-top:28px}
 .constat-anciens h2{font:500 18px/24px var(--titre);color:var(--encre);margin:0 0 6px}
+.constat-remise{margin:24px 0 16px;padding-top:20px;border-top:1px solid var(--filet)}
+.constat-remise h2{margin-bottom:6px}
+.constat-remise form{margin-top:14px}.constat-remise form .note{margin-bottom:12px}
+.constat-reponses{list-style:none;margin:10px 0 0;padding:0 14px;background:var(--carte);border:1px solid var(--filet);border-radius:16px}
+.constat-reponses li{display:grid;gap:2px;padding:12px 0;border-top:1px solid var(--filet);font:400 15px/21px var(--texte)}
+.constat-reponses li:first-child{border-top:0}
+.constat-reponses b{font:600 16px/22px var(--texte)}
+.constat-reponses span{color:var(--second)}
+.constat-reponses__oui{color:var(--encre) !important}
+.constat-reponses__remarque{color:var(--encre) !important;margin-top:4px}
+.constat-reponses__remarque i{display:block;font-style:normal;color:var(--second)}
+.rappel-constat{margin-bottom:14px}

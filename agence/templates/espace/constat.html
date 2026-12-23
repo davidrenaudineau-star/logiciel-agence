@@ -1,0 +1,62 @@
+{% extends "espace/base.html" %}{% load static affichage %}
+{% block titre %}Le constat de votre maison{% endblock %}
+{% block classe %}e-constat-page{% endblock %}
+{% block contenu %}
+{% if apercu %}<p class="e-apercu"><a href="{{ retour }}">Retour</a><span>Aperçu : le constat tel que {{ personne }} le lit. Rien ne s’enregistre d’ici.</span></p>{% endif %}
+<a class="retour" href="{{ retour }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Votre espace</a>
+<header class="e-tete e-tete--nue">
+<div class="e-tete__texte">
+<p class="etiquette">{{ maison.adresse }}</p>
+<h1>Le constat de votre maison</h1>
+<p class="e-tete__adresse">{{ photos }} photo{{ photos|pluralize }}{% if videos %} et {{ videos }} vidéo{{ videos|pluralize }}{% endif %} de {{ agent_prenom }}, et la liste de ce qui reste ou part. Arrêté le {{ constat.scelle_le|date:"l j F Y" }} à <span class="insecable">{{ constat.scelle_le|date:"H \h i" }}</span>.</p>
+</div>
+</header>
+{% if erreur %}<p class="e-constat__erreur" role="alert">{{ erreur }} <a href="#reponse">Y retourner</a></p>{% endif %}
+{% if reponse.exact %}<p class="e-constat__fait">Vous avez dit ce constat exact le {{ reponse.exact.quand|date:"j F Y" }} à <span class="insecable">{{ reponse.exact.quand|date:"H \h i" }}</span>.</p>
+{% else %}<div class="e-constat__attendu"><p><b>Relisez-le, puis dites-nous s’il est exact.</b> Il garde la trace de l’état de votre maison ce jour-là, avant les visites. Deux minutes suffisent.</p>
+<a class="bouton bouton--doux" href="#reponse">Aller à ma réponse</a></div>{% endif %}
+{% if not dernier %}<p class="note">{{ agent_prenom|capfirst }} a fait un constat plus récent : <a href="{% if apercu %}{% url 'espace_apercu_constat' personne.pk maison.pk %}{% else %}{% url 'espace_constat' maison.pk %}{% endif %}">le lire</a>.</p>{% endif %}
+{% if constat.suite_de and constat.suite_de.remis_le %}<p class="note">Il complète <a href="{% if apercu %}{% url 'espace_apercu_constat_ancien' personne.pk maison.pk constat.suite_de.pk %}{% else %}{% url 'espace_constat_ancien' maison.pk constat.suite_de.pk %}{% endif %}">le constat du {{ constat.suite_de.scelle_le|date:"j F Y" }}</a> : il ne montre que ce qui a été repris ce jour-là.</p>{% endif %}
+
+{% for z in zones %}<section class="e-zone" aria-labelledby="z-{{ z.cle }}"><h2 id="z-{{ z.cle }}">{{ z.nom }}</h2>
+{% if z.absente %}<p class="e-zone__etat">La maison n’en a pas.</p>
+{% elif z.pas_reprise %}<p class="e-zone__etat">Pas reprise ce jour-là{% if z.renvoi %} : voir <a href="{% if apercu %}{% url 'espace_apercu_constat_ancien' personne.pk maison.pk z.renvoi.pk %}{% else %}{% url 'espace_constat_ancien' maison.pk z.renvoi.pk %}{% endif %}#z-{{ z.cle }}">le constat du {{ z.renvoi.scelle_le|date:"j F" }}</a>{% endif %}.</p>{% endif %}
+{% if z.pas_vue %}<p class="e-zone__etat">{% if z.vues %}Une partie n’a pas été vue{% else %}Pas vue ce jour-là{% endif %} : {{ z.pas_vue }}.</p>{% endif %}
+{% if z.vues %}<ul class="e-vues">{% for vue in z.vues %}<li><a href="{% if apercu %}{% url 'constat_vue' maison.pk vue.pk %}{% else %}{% url 'espace_constat_vue' maison.pk vue.pk %}{% endif %}" aria-label="Ouvrir la {{ vue.get_genre_display|lower }} {{ forloop.counter }}, {{ z.nom }}">{% if vue.genre == "video" %}<span class="e-vues__video"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.500v9l7.500-4.500Z"/></svg>Vidéo</span>{% else %}<img src="{% if apercu %}{% url 'constat_vue' maison.pk vue.pk %}{% else %}{% url 'espace_constat_vue' maison.pk vue.pk %}{% endif %}" alt="" loading="lazy">{% endif %}</a>
+{% if vue.legende %}<p>{{ vue.legende }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>{% endfor %}
+
+<section class="e-zone" aria-labelledby="z-objets"><h2 id="z-objets">Ce qui reste, ce qui part</h2>
+{% if objets %}<ul class="e-objets">{% for objet in objets %}<li><span>{{ objet.nom }}</span><b{% if objet.sort == "a_voir" %} class="e-objets__plus-tard"{% endif %}>{{ objet.get_sort_display }}</b></li>{% endfor %}</ul>
+<p class="note">{% if plus_tard %}Ce qui est noté «&nbsp;à décider plus tard&nbsp;» se tranche au moment de l’offre. {% endif %}Cette liste devra être reprise dans le compromis : c’est lui qui engage l’acheteur.</p>
+{% else %}<p class="e-zone__etat">Rien n’a été noté.</p>{% endif %}
+{% if constat.relue_avec %}<p class="e-zone__etat">Liste relue à voix haute avec {{ constat.relue_avec }}{% if constat.relue_qualite %} ({{ constat.get_relue_qualite_display|lower }}){% endif %}.</p>{% endif %}
+</section>
+
+{% if constat.cles or constat.compteurs or constat.remarques %}<section class="e-zone" aria-labelledby="z-notes"><h2 id="z-notes">Ce que {{ agent_prenom }} a noté</h2>
+<dl class="e-notes">{% if constat.cles %}<div><dt>Clés et télécommandes confiées</dt><dd>{{ constat.cles }}</dd></div>{% endif %}
+{% if constat.compteurs %}<div><dt>Compteurs</dt><dd>{{ constat.compteurs }}</dd></div>{% endif %}
+{% if constat.remarques %}<div><dt>Remarques</dt><dd>{{ constat.remarques|linebreaksbr }}</dd></div>{% endif %}</dl>
+</section>{% endif %}
+
+<section class="e-reponse" id="reponse" aria-labelledby="t-reponse"><h2 id="t-reponse">Votre réponse</h2>
+{% for a in reponse.remarques %}<div class="e-reponse__remarque"><p class="e-retours__quand">Votre remarque du {{ a.quand|date:"j F Y" }} à <span class="insecable">{{ a.quand|date:"H \h i" }}</span></p><p>{{ a.remarque|linebreaksbr }}</p>
+<p class="note">{% if a.lu_le %}{{ agent_prenom|capfirst }} l’a lue le {{ a.lu_le|date:"j F" }}.{% else %}{{ agent_prenom|capfirst }} la lit et revient vers vous.{% endif %}</p></div>{% endfor %}
+{% if reponse.exact %}<p class="e-constat__fait">Vous avez dit ce constat exact le {{ reponse.exact.quand|date:"j F Y" }} à <span class="insecable">{{ reponse.exact.quand|date:"H \h i" }}</span>. C’est gardé avec la date.</p>
+{% else %}
+<p>En répondant «&nbsp;Tout est exact&nbsp;», vous dites avoir vu ce constat et la liste de ce qui reste ou part, et qu’ils sont exacts. Votre réponse est gardée avec la date et l’heure.</p>
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="exact" class="bouton bouton--plein bouton--large"{% if apercu %} disabled{% endif %}>Tout est exact</button></form>
+<details class="e-pli e-pli--seul"{% if erreur %} open{% endif %}><summary><b>{% if reponse.remarques %}Ajouter une remarque{% else %}Quelque chose n’est pas exact{% endif %}</b><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary>
+<form method="post" class="e-reponse__ecrire">{% csrf_token %}<label for="id_remarque">Dites-le en quelques mots : une photo qui n’est pas la bonne, un objet mal noté, un oubli.</label>
+<textarea id="id_remarque" name="remarque" rows="4" maxlength="2000"{% if apercu %} disabled{% endif %}>{{ saisie }}</textarea>
+<button type="submit" name="action" value="remarque" class="bouton bouton--doux bouton--large"{% if apercu %} disabled{% endif %}>Envoyer à {{ agent_prenom }}</button></form></details>
+{% endif %}
+</section>
+
+<footer class="e-pied">
+<p>Ce constat ne change plus. Si la maison change, ou si une correction est à faire, {{ agent_prenom }} en fait un nouveau et vous le remet ici.</p>
+<p>Les vidéos sont gardées sans le son. Ce constat n’est pas l’annonce : les photos de l’annonce sont choisies à part, et l’annonce vous est montrée avant sa mise en ligne.</p>
+<p>Référence du constat : <span class="e-constat__reference">{{ constat.empreinte|slice:":16" }}</span></p>
+{% if autres %}<p>Autres constats de la maison : {% for c in autres %}<a href="{% if apercu %}{% url 'espace_apercu_constat_ancien' personne.pk maison.pk c.pk %}{% else %}{% url 'espace_constat_ancien' maison.pk c.pk %}{% endif %}">{{ c.scelle_le|date:"j F Y" }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</footer>
+{% endblock %}

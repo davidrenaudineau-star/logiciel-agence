@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from . import annonces, courriers, pieces
+from . import constats
 from .models import Annonce, Journal, Maison, Reglage
 from .parcours import a_lui
 from .views import _propre, reserve_a_l_agence
@@ -73,6 +74,7 @@ def annonce(request, pk):
     fin = annonces.fin_de_l_avant_premiere(fiche)
     return render(request, "agence/annonce.html", dict(_envoi(maison), **{
         "onglet": "dossiers", "maison": maison, "annonce": fiche, "erreur": erreur, "points": liste,
+        "rappel_constat": constats.a_rappeler_avant_l_annonce(maison),
         "reste": pieces._liste(reste) if reste else "", "refus": refus, "preparation": fiche.etat == A.PREPARATION,
         "seul_l_accord_manque": reste == ["accord du vendeur"] and not annonces.avant_l_accord(fiche),
         "avant_premiere": fiche.etat == A.AVANT_PREMIERE, "en_ligne": fiche.etat == A.EN_LIGNE,
