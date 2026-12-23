@@ -849,6 +849,7 @@ class AppelIA(models.Model):
     jetons_ecrits = models.PositiveIntegerField(default=0)
     cout = models.DecimalField(max_digits=9, decimal_places=4, default=0)  # euros, estimation
     masques = models.PositiveIntegerField(default=0)  # combien de coordonnées ont été masquées
+    ecarts = models.CharField(max_length=200, blank=True)  # les mots qui ont fait écarter la réponse, jamais le texte
     duree_ms = models.PositiveIntegerField(default=0)
 
     class Meta:

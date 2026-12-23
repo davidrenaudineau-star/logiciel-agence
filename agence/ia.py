@@ -13,6 +13,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
@@ -49,17 +50,21 @@ TARIF_ENTREE = Decimal("2.2")  # euros par million de jetons, traitement en Euro
 TARIF_SORTIE = Decimal("11")
 TEXTE_MAXIMUM = 60_000  # caractères envoyés au plus par demande
 CONSIGNE_MAXIMUM = 4_000
+REPONSE_MAXIMUM = 40_000  # caractères de réponse lus au plus
 SORTIE_MAXIMUM = 4_000  # jetons que le service a le droit d'écrire par demande
 JETONS_MAXIMUM = 10_000_000  # au-delà, le compte rendu du service est tenu pour faux
 DEMANDE_PLEINE = ((Decimal(TEXTE_MAXIMUM + CONSIGNE_MAXIMUM) / 3) * TARIF_ENTREE + SORTIE_MAXIMUM * TARIF_SORTIE) / 1_000_000
 
+REPERE = Decimal("0.10")  # ce que l'écran annonce : « un texte coûte au plus 10 centimes environ »
+assert DEMANDE_PLEINE <= REPERE
+
 ETEINTE, USAGE_ETEINT, PLAFOND, SANS_SERVICE, INTERDIT, PANNE, REFUSEE, FAIT, EN_COURS = (
     "eteinte", "usage_eteint", "plafond", "sans_service", "interdit", "panne", "refusee", "fait", "en_cours")
 ISSUES = {
-    FAIT: "Réponse de l’IA", ETEINTE: "IA éteinte", USAGE_ETEINT: "Usage éteint", PLAFOND: "Plafond du mois atteint",
-    SANS_SERVICE: "Aucun service d’IA relié", INTERDIT: "Pièce qui ne part jamais vers l’IA",
+    FAIT: "Réponse de l’IA", ETEINTE: "IA arrêtée", USAGE_ETEINT: "Usage éteint", PLAFOND: "Plafond du mois atteint",
+    SANS_SERVICE: "Aucun service d’IA relié", INTERDIT: "Pièce jamais envoyée",
     PANNE: "Le service d’IA n’a pas répondu", EN_COURS: "Demande interrompue",
-    REFUSEE: "Réponse écartée : un chiffre, une date ou une règle absents du dossier",
+    REFUSEE: "Réponse écartée",
 }
 PARTIES = (FAIT, REFUSEE, PANNE, EN_COURS)  # les demandes qui ont quitté le logiciel
 
@@ -163,12 +168,12 @@ def _enregistrer(auteur, avant, voulu):
     apres = etat()
     changements = []
     if avant["allumee"] != apres["allumee"]:
-        changements.append("IA allumée" if apres["allumee"] else "IA éteinte")
+        changements.append("IA autorisée" if apres["allumee"] else "IA arrêtée")
     if avant["plafond"] != apres["plafond"]:
         changements.append(f"plafond passé de {euros(avant['plafond'])} à {euros(apres['plafond'])}")
     for a, b in zip(avant["usages"], apres["usages"]):
         if a["allume"] != b["allume"]:
-            changements.append(f"« {b['usage'].nom} » {'allumé' if b['allume'] else 'éteint'}")
+            changements.append(f"« {b['usage'].nom} » {'autorisé' if b['allume'] else 'arrêté'}")
     if changements:
         Journal.objects.create(auteur=auteur, par_ia=False, action=ACTION_REGLAGE, objet="Agence",
                                detail=" ; ".join(changements))
@@ -191,11 +196,12 @@ def etat(maintenant=None):
     return {
         "allumee": reglages.get("ia_allumee") == "oui", "branchee": branchee(), "plafond": limite, "depense": depense,
         "reste": max(limite - depense, Decimal("0")), "atteint": depense + DEMANDE_PLEINE > limite,
+        "au_plus": REPERE,
         "usages": [{"usage": u, "allume": reglages.get(f"ia_usage_{u.cle}") == "oui", "mois": par_usage.get(u.cle)}
                    for u in USAGES.values()],
         "appels": parties, "ecartees": sum(l["ecartees"] for l in par_usage.values()),
-        "par_texte": moyenne or DEMANDE_PLEINE, "mesure": bool(moyenne),
-        "textes": _arrondi(int(limite / (moyenne or DEMANDE_PLEINE))) if limite else 0,
+        "par_texte": moyenne or REPERE, "mesure": bool(moyenne),
+        "textes": _arrondi(int(limite / (moyenne or REPERE))) if limite else 0,
     }
 
 
@@ -208,13 +214,13 @@ def resume():
     """La ligne de l'écran du jour, pour le titulaire."""
     reglages = _reglages()
     if reglages.get("ia_allumee") != "oui":
-        return "Éteinte"
+        return "Arrêtée"
     if not branchee():
-        return "Allumée, en attente : aucun service relié"
+        return "Autorisée, en attente : aucun service relié"
     depense, limite = depense_du_mois(), _plafond(reglages)
     if depense + DEMANDE_PLEINE > limite:
-        return "Plafond du mois atteint : elle s’est arrêtée"
-    return f"Allumée · {euros(depense)} sur {euros(limite)} ce mois"
+        return "Plafond du mois atteint, ou presque"
+    return f"Autorisée · {euros(depense)} sur {euros(limite)} ce mois"
 
 
 # --- Masquage -------------------------------------------------------------------------------------------------------
@@ -236,16 +242,28 @@ def _sans_accents(texte):
     return "".join(unicodedata.normalize("NFD", c)[0] if unicodedata.normalize("NFD", c)[0].isalpha() else c for c in texte)
 
 
+def _apostrophes(texte):
+    """Même longueur : toutes les apostrophes et tous les traits d'union deviennent les plus simples."""
+    return texte.translate({0x2019: "'", 0x2018: "'", 0x02BC: "'", 0x2010: "-", 0x2011: "-"})
+
+
 def _formes(noms):
     """Les façons dont un nom donné peut s'écrire dans un texte : entier, puis chaque mot seul."""
     entiers, seuls = set(), set()
     for nom in noms:
-        mots = [m for m in re.split(r"[\s.,]+", unicodedata.normalize("NFC", str(nom))) if m]
-        utiles = [m for m in mots if m.lower().strip("’'") not in _CIVILITES and len(m) >= 2]
+        mots = [m for m in re.split(r"[\s.,]+", _apostrophes(unicodedata.normalize("NFC", str(nom)))) if m]
+        utiles = [m for m in mots if m.lower().strip("'") not in _CIVILITES and len(m) >= 2]
         if len(utiles) >= 2:
             entiers.add(tuple(utiles))
         seuls.update(utiles)
+        # « Vidal-Roux » s'écrit aussi « Mme Vidal » ; « Jean-Pierre », « Jean Pierre » ; « N'Diaye », « Diaye ».
+        seuls.update(p for m in utiles for p in re.split(r"[-']", m) if len(p) >= 3)
     return entiers, seuls
+
+
+def _souple(mot):
+    """Le motif d'un mot de nom : sans accents, et un trait d'union peut s'écrire espace ou rien."""
+    return r"[\s\-]?".join(re.escape(p) for p in _sans_accents(mot).split("-"))
 
 
 def masquer(texte, connus=(), table=None):
@@ -254,6 +272,7 @@ def masquer(texte, connus=(), table=None):
     if isinstance(connus, (str, bytes)):
         raise TypeError("connus est une liste de noms, pas un texte")
     table = {} if table is None else table
+    connus = connus or ()
     texte = unicodedata.normalize("NFC", texte).replace(_OUVRE, "[").replace(_FERME, "]")
 
     def jeton(sorte, valeur):
@@ -264,14 +283,19 @@ def masquer(texte, connus=(), table=None):
         table[cle] = valeur
         return cle
 
+    def remplace(trouve, sorte):
+        if sorte == "IBAN" and sum(c.isdigit() for c in trouve.group(0)) < 10:  # « Parcelle BK45 avec bois » n'en est pas un
+            return trouve.group(0)
+        return jeton(sorte, trouve.group(0))
+
     for sorte, motif in _MASQUES:
-        texte = motif.sub(lambda m, s=sorte: jeton(s, m.group(0)), texte)
+        texte = motif.sub(lambda m, s=sorte: remplace(m, s), texte)
     entiers, seuls = _formes(connus)
-    motifs = [(r"(?<!\w)" + r"[\s.\-]+".join(re.escape(_sans_accents(m)) for m in mots) + r"(?!\w)", False)
+    motifs = [(r"(?<!\w)" + r"[\s.\-]+".join(_souple(m) for m in mots) + r"(?!\w)", False)
               for mots in sorted(entiers, key=lambda t: -sum(map(len, t)))]
-    motifs += [(r"(?<!\w)" + re.escape(_sans_accents(m)) + r"(?!\w)", True) for m in sorted(seuls, key=len, reverse=True)]
+    motifs += [(r"(?<!\w)" + _souple(m) + r"(?!\w)", True) for m in sorted(seuls, key=len, reverse=True)]
     for motif, majuscule in motifs:
-        nu, morceaux, fin = _sans_accents(texte), [], 0
+        nu, morceaux, fin = _apostrophes(_sans_accents(texte)), [], 0
         for trouve in re.finditer(motif, nu, flags=re.I):
             debut = trouve.start()
             if debut < fin or (majuscule and not texte[debut].isupper()):  # « mur blanc » n'est pas M. Blanc
@@ -297,12 +321,19 @@ _DATE = re.compile(r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})(?!\d)")
 _LISTE = re.compile(r"(?m)^\s*\d{1,2}[.)]\s")
 _EN_LETTRES = {"deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze",
                "quinze", "seize", "vingt", "vingts", "trente", "quarante", "cinquante", "soixante", "cent", "cents", "mille",
-               "million", "millions", "milliard", "milliards"}
+               "million", "millions", "milliard", "milliards", "dizaine", "dizaines", "vingtaine", "trentaine", "centaine",
+               "centaines", "moitié", "tiers", "quart", "double", "triple", "huitaine", "quinzaine"}
+_CHIFFRE_DE = {"deux": "2", "trois": "3", "quatre": "4", "cinq": "5", "six": "6", "sept": "7", "huit": "8", "neuf": "9",
+               "dix": "10", "onze": "11", "douze": "12", "treize": "13", "quatorze": "14", "quinze": "15", "seize": "16",
+               "vingt": "20", "trente": "30", "quarante": "40", "cinquante": "50", "soixante": "60", "cent": "100", "mille": "1000"}
+_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 _CALENDRIER = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "janvier", "février", "mars", "avril",
                "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre", "demain", "après-demain",
-               "hier", "avant-hier"}
-_DROIT = re.compile(r"\b(?:loi|lois|légal\w*|illégal\w*|décret|jurisprudence|code civil|code de la consommation|"
-                    r"rétractation|article [LRD]?\.? ?\d|obligatoire\w*|réglementaire\w*|juridique\w*)", re.I)
+               "hier", "avant-hier", "week-end", "prochain", "prochaine", "prochains", "prochaines"}
+_DROIT = re.compile(r"\b(?:lois?|légal\w*|illégal\w*|décrets?|jurisprudence|code civil|code de la consommation|"
+                    r"rétractation|obligatoires?|obligation légale|réglementaires?|réglementation|juridiques?|"
+                    r"délai de réflexion)\b|\barticle [LRD]?\.? ?\d", re.I)
 
 
 def _unite(brute):
@@ -329,8 +360,11 @@ def _mots(texte):
 
 def inventions(reponse, source):
     """Ce que la réponse contient et que le dossier ne contient pas : un nombre (avec son unité), une date, un nombre
-    en lettres, un jour ou un mois, une règle de droit. L'IA n'en écrit pas de son cru : la réponse est écartée."""
-    reponse = _LISTE.sub("", re.sub(r"\b1er\b|\b1re\b", "", reponse))
+    en lettres, un jour ou un mois, une règle de droit. L'IA n'en écrit pas de son cru : la réponse est écartée.
+    « Trois visites » passe quand le dossier dit « 3 visites » ; « mardi » et « décembre », quand il porte la date."""
+    reponse = _apostrophes(reponse[:REPONSE_MAXIMUM])
+    reponse = re.sub(r"\b\d{1,3}(?:er|re|e|ème|eme|nde?|d)\b|\bà neuf\b|\bmille mercis\b", " ", reponse, flags=re.I)
+    reponse = _LISTE.sub("", reponse)
     nombres, dates = _mesures(reponse)
     connus, dates_connues = _mesures(source)
     nus = {valeur for valeur, _ in connus}
@@ -338,8 +372,14 @@ def inventions(reponse, source):
     trouve += [f"{j}/{m}/{a}" for j, m, a in sorted(dates - dates_connues)]
     mots, mots_connus = _mots(reponse), _mots(source)
     morceaux = {p for mot in mots for p in mot.split("-")} | mots
-    connus_morceaux = {p for mot in mots_connus for p in mot.split("-")} | mots_connus
-    trouve += sorted((morceaux & (_EN_LETTRES | _CALENDRIER)) - connus_morceaux)
+    permis = {p for mot in mots_connus for p in mot.split("-")} | mots_connus
+    permis |= {mot for mot, chiffre in _CHIFFRE_DE.items() if chiffre in nus}
+    for jour, mois, annee in dates_connues:  # la date du dossier donne droit à son jour et à son mois
+        try:
+            permis |= {_JOURS[date(2000 + annee, mois, jour).weekday()], _MOIS[mois - 1]}
+        except ValueError:
+            pass
+    trouve += sorted((morceaux & (_EN_LETTRES | _CALENDRIER)) - permis)
     droit = {m.group(0).lower() for m in _DROIT.finditer(reponse)} - {m.group(0).lower() for m in _DROIT.finditer(source)}
     return trouve + sorted(droit)
 
@@ -351,10 +391,11 @@ def _cout(lus, ecrits):
 
 
 def _borne(jetons):
+    """Le compte de jetons rendu par le service, ou rien s'il est illisible : l'estimation restera comptée."""
     try:
         return min(max(int(jetons), 0), JETONS_MAXIMUM)
     except (TypeError, ValueError, OverflowError):
-        return 0
+        return None
 
 
 def _reserver(usage, auteur, objet, estimation):
@@ -373,8 +414,9 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
     est permis, sinon `repli`, avec la raison. `connus` : la liste des noms à masquer. `piece=True` : le texte vient
     d'une pièce d'identité ou d'un justificatif de fonds, il ne part jamais. `objet` : « Mandat 12 », jamais un nom.
 
-    Ce qui est gardé au journal : l'usage, l'issue, les tailles et le coût estimé. Jamais le texte. Une demande qui
-    n'est pas partie parce que l'IA est éteinte n'y laisse rien."""
+    Ce qui est gardé au journal : l'usage, l'issue, les tailles, le coût estimé et, pour une réponse écartée, les
+    seuls mots qui l'ont fait écarter. Jamais le texte. Une demande qui n'est pas partie parce que l'IA est arrêtée
+    n'y laisse rien. À ne jamais appeler dans une transaction : si elle était annulée, la dépense disparaîtrait."""
     if usage not in USAGES:
         raise ValueError(f"Usage d'IA inconnu : {usage}")
     if isinstance(connus, (str, bytes)):
@@ -400,34 +442,46 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
     if not branchee():
         return non(SANS_SERVICE)
     table = {}
-    consigne_masquee, _ = masquer(str(consigne), connus, table)
-    masque, _ = masquer(str(texte), connus, table)
+    consigne_masquee, _ = masquer(str(consigne)[:2 * CONSIGNE_MAXIMUM], connus, table)
+    masque, _ = masquer(str(texte)[:2 * TEXTE_MAXIMUM], connus, table)
     consigne_masquee, masque = consigne_masquee[:CONSIGNE_MAXIMUM], masque[:TEXTE_MAXIMUM]
     estimation = _cout((len(consigne_masquee) + len(masque)) // 3 + 1, SORTIE_MAXIMUM)
-    appel = _reserver(usage, auteur, objet, estimation)
+    try:
+        appel = _reserver(usage, auteur, objet, estimation)
+    except Exception:  # la base occupée ne doit pas arrêter l'agent : rien n'est parti
+        return non(PANNE)
     if appel is None:
-        return non(PLAFOND, noter=True)
+        # Une seule ligne par jour au journal : un plafond atteint ne le remplit pas.
+        deja = AppelIA.objects.filter(issue=PLAFOND, quand__date=timezone.localdate()).exists()
+        return non(PLAFOND, noter=not deja)
 
-    def clore(issue, lus=0, ecrits=0):
+    def clore(issue, lus=None, ecrits=None, ecarts=""):
+        """Sans compte lisible du service, la réservation reste comptée : jamais moins que le vrai."""
         try:
-            appel.issue, appel.jetons_lus, appel.jetons_ecrits, appel.cout = issue, lus, ecrits, _cout(lus, ecrits)
-            appel.masques, appel.duree_ms = len(table), int((time.monotonic() - debut) * 1000)
+            appel.issue, appel.masques, appel.ecarts = issue, len(table), ecarts[:200]
+            appel.duree_ms = int((time.monotonic() - debut) * 1000)
+            if lus is not None and ecrits is not None:
+                appel.jetons_lus, appel.jetons_ecrits, appel.cout = lus, ecrits, _cout(lus, ecrits)
             appel.save()
-        except Exception:  # la réservation reste comptée au prix estimé : jamais moins que le vrai
+        except Exception:
             pass
 
-    lus = ecrits = 0
     try:
         reponse, lus, ecrits = _service(consigne_masquee, masque, SORTIE_MAXIMUM)
-        lus, ecrits = _borne(lus), _borne(ecrits)
-        if not isinstance(reponse, str) or not reponse.strip():
-            raise ValueError("réponse vide")
-    except Exception:  # une panne du service ne doit jamais arrêter le travail de l'agent
-        clore(PANNE, _borne(lus), _borne(ecrits))
+    except Exception:  # une panne du service ne doit jamais arrêter le travail de l'agent ; elle a pu être facturée
+        clore(PANNE)
         return Reponse(repli, False, PANNE)
-    claire = demasquer(reponse.strip(), table)
-    if inventions(reponse, masque) or _JETON_RESTANT.search(claire) or _OUVRE in claire or _FERME in claire:
-        clore(REFUSEE, lus, ecrits)
+    lus, ecrits = _borne(lus), _borne(ecrits)
+    if not isinstance(reponse, str) or not reponse.strip():
+        clore(PANNE, lus, ecrits)
+        return Reponse(repli, False, PANNE)
+    reponse = reponse.strip()[:REPONSE_MAXIMUM]
+    claire = demasquer(reponse, table)
+    ecarts = inventions(reponse, masque)
+    if not ecarts and (_JETON_RESTANT.search(claire) or _OUVRE in claire or _FERME in claire):
+        ecarts = ["un nom ou une coordonnée mal remis"]
+    if ecarts:
+        clore(REFUSEE, lus, ecrits, ", ".join(ecarts))
         return Reponse(repli, False, REFUSEE)
     clore(FAIT, lus, ecrits)
     return Reponse(claire, True, FAIT)

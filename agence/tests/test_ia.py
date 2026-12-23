@@ -66,7 +66,8 @@ class PilotageDeLIA(TestCase):
         self.assertEqual((troisieme.par_ia, troisieme.issue), (False, ia.PLAFOND))
         self.assertEqual(len(self.vus), 2)
         self.assertTrue(ia.etat()["atteint"])
-        self.assertEqual(AppelIA.objects.filter(issue=ia.PLAFOND).count(), 1)
+        self._demander()
+        self.assertEqual(AppelIA.objects.filter(issue=ia.PLAFOND).count(), 1)  # une seule ligne par jour au journal
         # Le mois suivant, le compteur repart de zéro.
         AppelIA.objects.update(quand=ia._debut_du_mois() - ia.timezone.timedelta(days=1))
         self.assertEqual(ia.depense_du_mois(), 0)
@@ -105,6 +106,14 @@ class PilotageDeLIA(TestCase):
             self.assertNotIn("ourdan", parti.lower(), ecrit)
             self.assertNotIn("marc", parti.lower(), ecrit)
             self.assertEqual(ia.demasquer(parti, table), f"Rappeler {ecrit} lundi.")
+        for connu, ecrit in (("Awa N'Diaye", "Mme N’Diaye"), ("Awa N’Diaye", "Mme N'Diaye"), ("Anne Vidal-Roux", "Mme Vidal"),
+                             ("Anne Vidal-Roux", "Mme Roux"), ("Anne Vidal-Roux", "Anne Vidal Roux"),
+                             ("Jean-Pierre Dupont", "Jean Pierre Dupont"), ("Jean-Pierre Dupont", "Jean-Pierre")):
+            parti, table = ia.masquer(f"Rappeler {ecrit} lundi.", connus=[connu])
+            for morceau in ("Diaye", "Vidal", "Roux", "Jean", "Pierre", "Dupont", "Anne"):
+                self.assertNotIn(morceau, parti, (connu, ecrit))
+            self.assertEqual(ia.demasquer(parti, table), f"Rappeler {ecrit} lundi.")
+        self.assertEqual(ia.masquer("Parcelle BK45 avec bois, lot 12.", connus=None), ("Parcelle BK45 avec bois, lot 12.", {}))
         parti, _ = ia.masquer("Helene Vidal et Hélène VIDAL, puis Mme Ly.", connus=["Hélène Vidal", "Ly"])
         self.assertNotIn("idal", parti.lower())
         self.assertNotIn("Ly", parti)
@@ -137,12 +146,23 @@ class PilotageDeLIA(TestCase):
         self.assertGreater(AppelIA.objects.get().cout, 0)  # la demande est partie : elle compte dans le mois
         source = "Lundi 3 mars 2026 : 4 visites, 12 demandes, prix 920 000 €, honoraires 3,5 %, 185 m²."
         for juste in ("4 visites et 12 demandes.", "Prix : 920000 €.", "920.000 euros, 3,50 %.", "1. Visites\n2. Retours",
-                      "Le 1er point : 185 m2.", "Lundi, 4 visites en mars 2026."):
+                      "Le 1er point : 185 m2.", "Lundi, 4 visites en mars 2026.", "Quatre visites, douze demandes.",
+                      "La 2e visite, puis la 3ème.", "Un peu loin du centre, des loisirs à proximité.",
+                      "Cuisine refaite à neuf. Mille mercis."):
             self.assertEqual(ia.inventions(juste, source), [], juste)
         for invente in ("Baissez à 890 000 €.", "Honoraires de 35 %.", "Baisse de 4 % dès le 12/3/2026.", "Prix : 12 €.",
                         "Baissez à huit cent quatre-vingt-dix mille euros.", "Signature mardi.", "Réponse avant fin avril.",
-                        "On se voit demain.", "Le délai légal de rétractation court.", "C’est obligatoire.", "920 m²."):
+                        "On se voit demain.", "Le délai légal de rétractation court.", "C’est obligatoire.", "920 m².",
+                        "Cinq visites.", "Une dizaine d’acheteurs.", "La moitié hésite.", "Une offre ce week-end.",
+                        "La semaine prochaine.", "C’est imposé par la réglementation.", "Après le délai de réflexion."):
             self.assertTrue(ia.inventions(invente, source), invente)
+        # Une date du dossier donne droit à son jour et à son mois, pas aux autres.
+        self.assertEqual(ia.inventions("Visite mardi, en décembre.", "Visite le 22/12/2026."), [])
+        self.assertTrue(ia.inventions("Visite jeudi.", "Visite le 22/12/2026."))
+        # Le journal garde les mots qui ont fait écarter, pas le texte.
+        self.assertEqual(AppelIA.objects.get().ecarts, "890000 €")
+        self.client.force_login(self.titulaire)
+        self.assertContains(self.client.get(self.ecran), "Réponse écartée pour : 890000 €")
         # La consigne ne sert pas de source : ses nombres n'autorisent rien.
         ia.brancher(lambda consigne, texte, sortie: ("Baisse de 100 % en 3 jours.", 10, 10))
         self.assertEqual(ia.demander("point_du_lundi", "Rédige en 3 paragraphes de 100 mots.", "Des visites.", "Repli.").issue,
@@ -152,6 +172,10 @@ class PilotageDeLIA(TestCase):
         self._allumer()
         ia.brancher(lambda consigne, texte, sortie: 1 / 0)
         self.assertEqual(self._demander().issue, ia.PANNE)
+        self.assertGreater(ia.depense_du_mois(), 0)  # une panne a pu être facturée : la réservation reste comptée
+        ia.brancher(lambda consigne, texte, sortie: ("Oui.", None, "beaucoup"))
+        self.assertTrue(self._demander().par_ia)
+        self.assertGreater(AppelIA.objects.first().cout, 0)  # compte illisible : l'estimation reste
         ia.brancher(lambda consigne, texte, sortie: ("", 500_000, 500_000))
         self.assertEqual(self._demander().issue, ia.PANNE)
         self.assertEqual(AppelIA.objects.first().cout, Decimal("6.6"))  # une réponse vide est payée : elle compte
@@ -184,12 +208,12 @@ class PilotageDeLIA(TestCase):
         self.assertContains(self.client.get(reverse("aujourd_hui")), "Pilotage de l’IA")
         page = self.client.get(self.ecran)
         self.assertContains(page, "rien ne part, rien ne coûte")
-        self.assertContains(self.client.get(reverse("aujourd_hui")), "Éteinte")
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "Arrêtée")
         self.assertNotContains(page, "checked")
         self.client.post(self.ecran, {"allumee": "oui", "usage_annonce": "oui", "plafond": "45,50 €"})
         self.assertTrue(ia.allumee() and ia.usage_allume("annonce") and not ia.usage_allume("message"))
         self.assertEqual(ia.plafond(), Decimal("45.50"))
-        self.assertIn("IA allumée", Journal.objects.get(action="pilotage de l'IA réglé").detail)
+        self.assertIn("IA autorisée", Journal.objects.get(action="pilotage de l'IA réglé").detail)
         self.assertContains(self.client.get(reverse("aujourd_hui")), "en attente : aucun service relié")
         self.assertContains(self.client.get(self.ecran), "Derniers réglages")
         self.client.post(self.ecran, {"plafond": "45,50"})  # tout décoché : tout s'éteint
@@ -232,11 +256,11 @@ class PilotageDeLIA(TestCase):
         self.assertEqual(self.client.post(self.ecran, {"action": "eteindre"}).status_code, 403)
         self.assertTrue(ia.allumee())
         self.client.force_login(self.titulaire)
-        self.assertContains(self.client.get(self.ecran), "Tout éteindre maintenant")
-        self.client.post(self.ecran, {"action": "eteindre"})
+        self.assertContains(self.client.get(self.ecran), "Tout arrêter maintenant")
+        self.assertContains(self.client.post(self.ecran, {"action": "eteindre"}, follow=True), "Tout est arrêté depuis")
         self.assertFalse(ia.allumee())
         self.assertTrue(ia.usage_allume("point_du_lundi"))  # les autres réglages restent
-        self.assertNotContains(self.client.get(self.ecran), "Tout éteindre maintenant")
+        self.assertNotContains(self.client.get(self.ecran), "Tout arrêter maintenant")
 
     def test_un_compte_rendu_n_est_pas_dit_ecrit_par_l_ia_par_defaut(self):
         self.assertFalse(CompteRendu._meta.get_field("ecrit_par_ia").default)

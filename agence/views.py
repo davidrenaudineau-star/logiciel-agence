@@ -1304,7 +1304,9 @@ def pilotage_ia(request):
     if request.method == "POST":
         try:
             if request.POST.get("action") == "eteindre":
-                changements = ia.eteindre(request.user)
+                ia.eteindre(request.user)
+                messages.success(request, f"Tout est arrêté depuis {timezone.localtime():%-H h %M}. Plus rien ne part vers l’IA.")
+                return redirect("pilotage_ia")
             else:
                 changements = ia.regler(request.user, request.POST)
         except ValidationError as refus:
