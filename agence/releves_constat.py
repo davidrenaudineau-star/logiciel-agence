@@ -96,6 +96,11 @@ def dire_le_moment(constat, moment):
         raise ValidationError("Dites à quel moment de la vente ce constat est fait.")
     constat.moment = moment
     constat.save(update_fields=["moment"])
+    if moment == "acte":  # avant l'acte, toiture, chaufferie, piscine se décrivent de nouveau
+        for piece in constat.pieces.filter(inchangee=True):
+            if pieces_constat.exigeante(piece):
+                piece.inchangee = False
+                piece.save(update_fields=["inchangee"])
 
 
 def releves(constat):
@@ -122,7 +127,8 @@ def manques(constat):
         return []
     if not constat.releves.exists():
         return [("Relever les compteurs : c’est le jour où ils comptent", "compteurs")]
-    sans = [l["nom"].lower() for l in releves(constat) if not any(c.isdigit() for c in l["releve"].index)]
+    sans = [l["nom"].lower() for l in releves(constat)
+            if not l["releve"].index or (l["unite"] and not any(c.isdigit() for c in l["releve"].index))]
     return [("Index à lire : " + ", ".join(sans), "compteurs")] if sans else []
 
 
@@ -178,13 +184,7 @@ def inchangee(constat, piece_pk):
     return piece
 
 
-def _decrite(piece):
-    """La même pièce telle qu'elle a été décrite pour la dernière fois, en remontant les constats « inchangée »."""
-    for _ in range(20):
-        piece = piece.reprise_de
-        if piece is None or not piece.inchangee:
-            return piece
-    return None
+_decrite = pieces_constat.decrite
 
 
 def _signale(etat):
@@ -219,9 +219,10 @@ def ecarts(constat):
         for element in piece.elements.all():
             ancien = anciens.get(element.nom)
             etat_avant = ancien.etat if ancien else ""
-            if element.etat != etat_avant and (_signale(element.etat) or _signale(etat_avant)) and decrite:
+            # « plus signalé » ne s'écrit jamais sans une réponse du jour sur l'élément
+            if element.etat and element.etat != etat_avant and (_signale(element.etat) or _signale(etat_avant)):
                 lignes.append((piece.nom, element.nom, pieces_constat.LIBELLES.get(etat_avant) or "Rien de signalé",
-                               pieces_constat.LIBELLES.get(element.etat) or "Plus signalé ce jour", element.remarque))
+                               pieces_constat.LIBELLES.get(element.etat, element.etat), element.remarque))
     lignes += [(p.nom, "", "Dans la liste", "Retirée de la liste ce jour", "")
                for p in constat.suite_de.pieces.all() if p.pk not in reprises]
     return lignes
@@ -243,6 +244,12 @@ def pieces(constat):
                 ligne["repris"] = [e for e in anciens
                                    if (e.etat and e.etat != pieces_constat.ABSENT) or e.remarque]
                 ligne["repris_le"], ligne["repris_rien"] = avant.constat.scelle_le, avant.rien
+                deja = sum(1 for e in ligne["repris"] if e.a_signaler)
+                if deja and ligne["situation"] == "inchangee":
+                    ligne["situation"] = "inchangee_signale"
+                    ligne["phrase"] += f" · {deja} point{'s' if deja > 1 else ''} déjà signalé{'s' if deja > 1 else ''}"
+        avant = ligne["piece"].reprise_de if ligne["piece"].non_vue and ligne["piece"].reprise_de_id else None
+        ligne["jamais_vue"] = bool(avant is not None and avant.non_vue)
     return lignes
 
 
@@ -253,7 +260,7 @@ def synthese(constat):
             "signales": [(l["piece"].nom, e.nom, e.libelle, e.remarque, None) for l in lignes for e in l["signales"]]
             + [(l["piece"].nom, e.nom, e.libelle, e.remarque, l["repris_le"]) for l in lignes for e in l["repris"]
                if e.a_signaler],
-            "non_vues": [(l["piece"].nom, l["piece"].non_vue) for l in lignes if l["piece"].non_vue]}
+            "non_vues": [(l["piece"].nom, l["piece"].non_vue, l["jamais_vue"]) for l in lignes if l["piece"].non_vue]}
 
 
 def consommations(constat):

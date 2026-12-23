@@ -5,6 +5,10 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def suivis(apps, schema_editor):
+    apps.get_model("agence", "Constat").objects.filter(suite_de__isnull=False, moment="mandat").update(moment="suivi")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -152,4 +156,5 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
+        migrations.RunPython(suivis, migrations.RunPython.noop),
     ]

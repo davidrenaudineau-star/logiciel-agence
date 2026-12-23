@@ -31,6 +31,8 @@
 <div class="actions actions--collees"><button type="submit" name="action" value="commencer" class="bouton bouton--plein">Commencer le constat</button></div></form>
 
 {% else %}
+{% if not constat.scelle_le %}{% if constat.suite_de %}<section class="zone" id="moment" aria-label="Le moment du constat"><form method="post" class="moment">{% csrf_token %}<input type="hidden" name="action" value="moment">
+<fieldset class="choix"><legend>Ce constat est fait</legend><div class="choix__options">{% for cle, nom in moments %}<label><input type="radio" name="moment" value="{{ cle }}"{% if constat.moment == cle %} checked{% endif %} onchange="this.form.submit()"><span>{{ nom|capfirst }}</span></label>{% endfor %}</div></fieldset><noscript><button type="submit" class="bouton bouton--doux">Enregistrer</button></noscript></form><p class="note">Avant l’acte, toiture, chaufferie et piscine se décrivent de nouveau, et chaque index se lit.</p></section>{% endif %}{% endif %}
 {% if pieces or not constat.scelle_le %}
 <section class="zone zone--pieces" id="pieces" aria-labelledby="t-pieces">
 <div class="zone__tete"><h2 id="t-pieces">Pièce par pièce</h2>{% if pieces %}<span class="zone__compte">{{ pieces|length }}</span>{% endif %}</div>
@@ -105,8 +107,7 @@
 <div class="zone__tete"><h2 id="t-compteurs">Compteurs</h2>{% if releves %}<span class="zone__compte">{{ releves|length }}</span>{% endif %}</div>
 {% if constat.scelle_le %}{% if releves %}<ul class="releve">{% for l in releves %}<li><span>{{ l.nom }}{% if l.releve.emplacement %} · {{ l.releve.emplacement }}{% endif %}</span><b>{% if l.releve.index %}{{ l.releve.index }}{% if l.unite %} {{ l.unite }}{% endif %}{% else %}Non relevé{% endif %}</b>{% if l.releve.numero or l.releve.index2 %}<i>{% if l.releve.numero %}N° {{ l.releve.numero }}{% endif %}{% if l.releve.index2 %}{% if l.releve.numero %} · {% endif %}Heures creuses : {{ l.releve.index2 }} {{ l.unite }}{% endif %}</i>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="zone__etat">{{ constat.compteurs|default:"Aucun compteur relevé." }}</p>{% endif %}
 {% else %}
-{% if constat.suite_de %}<form method="post" class="moment">{% csrf_token %}<input type="hidden" name="action" value="moment">
-<fieldset class="choix"><legend>Ce constat est fait</legend><div class="choix__options">{% for cle, nom in moments %}<label><input type="radio" name="moment" value="{{ cle }}"{% if constat.moment == cle %} checked{% endif %} onchange="this.form.submit()"><span>{{ nom|capfirst }}</span></label>{% endfor %}</div></fieldset><noscript><button type="submit" class="bouton bouton--doux">Enregistrer</button></noscript></form>{% endif %}
+
 <p class="zone__quoi">{% if constat.avant_l_acte %}Lisez chaque index aujourd’hui : c’est lui qui sert au changement d’abonnement.{% else %}Aujourd’hui, où ils sont et leur numéro suffisent. Les index se lisent juste avant l’acte.{% endif %}</p>
 {% for l in releves %}<details class="compteur"{% if constat.avant_l_acte and l.sans_index %} open{% endif %}><summary><span>{{ l.nom }}</span><b{% if constat.avant_l_acte and l.sans_index %} class="compteur__attendu"{% endif %}>{% if l.releve.index %}{{ l.releve.index }}{% if l.unite %} {{ l.unite }}{% endif %}{% elif constat.avant_l_acte %}Index à lire{% else %}{{ l.releve.emplacement|default:"Noté" }}{% endif %}</b></summary>
 <form method="post" class="saisie saisie--empile compteur__saisie">{% csrf_token %}<input type="hidden" name="genre" value="{{ l.releve.genre }}">
@@ -130,7 +131,7 @@
 <button type="submit" name="action" value="cles" class="bouton bouton--doux">Ajouter</button></form>{% endif %}
 </section>
 
-<section class="zone" id="notes" aria-labelledby="t-notes">
+{% if not constat.scelle_le or constat.remarques or constat.relue_avec or constat.cles and trousseau or constat.compteurs and releves %}<section class="zone" id="notes" aria-labelledby="t-notes">
 <div class="zone__tete"><h2 id="t-notes">Remarques</h2></div>
 {% if constat.scelle_le %}{% if constat.cles and trousseau %}<p class="zone__quoi"><b>Clés et télécommandes confiées :</b> {{ constat.cles }}</p>{% endif %}{% if constat.compteurs and releves %}<p class="zone__quoi"><b>Compteurs :</b> {{ constat.compteurs }}</p>{% endif %}{% if constat.relue_avec %}<p class="zone__quoi">Liste relue à voix haute avec {{ constat.relue_avec }}.</p>{% endif %}{% if constat.remarques %}<p class="zone__quoi">{{ constat.remarques|linebreaksbr }}</p>{% endif %}
 {% else %}
@@ -143,7 +144,7 @@
 {% if constat.compteurs %}<p class="champ"><label for="id_compteurs"><span>Relevés des compteurs</span><i>facultatif : ils comptent surtout le jour de l’acte</i></label><textarea id="id_compteurs" name="compteurs" rows="2" maxlength="200" class="js-grandit" placeholder="Eau 1 204 m³, électricité…">{{ constat.compteurs }}</textarea></p>{% endif %}
 </div>
 <button type="submit" name="action" value="noter" class="bouton bouton--doux bouton--large">Enregistrer ces notes</button></form>{% endif %}
-</section>
+</section>{% endif %}
 
 {% if constat.scelle_le %}
 <p class="constat-scelle">{% if intact %}Vérifié : ce qui est écrit correspond à l’empreinte prise au scellé, et chaque fichier a été relu il y a moins de cinq minutes.{% else %}Attention : ce constat ne correspond plus à son scellé. Prévenez le titulaire de la carte.{% endif %} Empreinte : <span class="constat-empreinte">{{ constat.empreinte|slice:":16" }}</span></p>
@@ -169,7 +170,7 @@
 {% if complete_par %}<p class="zone__quoi"><b>Complété par <a href="{% if complete_par.pk == courant_pk %}{% url 'constat' maison.pk %}{% else %}{% url 'constat_ancien' maison.pk complete_par.pk %}{% endif %}">le constat du {{ complete_par.scelle_le|date:"j F Y" }}</a></b> : c’est lui qui vaut pour ce qu’il reprend, liste comprise.</p>{% endif %}
 {% if not constat.remis_le %}
 <p class="zone__quoi">Mettez ce constat dans son espace. Il y lit tout : les photos, la liste, les clés confiées et vos remarques. Puis il répond «&nbsp;tout est exact&nbsp;» ou écrit ce qui ne l’est pas, et sa réponse est gardée avec la date.</p>
-{% if vendeur_apercu %}<p class="zone__quoi"><a href="{{ vendeur_apercu }}">Voir ce qu’il verra</a></p>{% endif %}
+{% if vendeur_apercu %}<p class="zone__quoi"><a class="lien-haut" href="{{ vendeur_apercu }}">Voir ce qu’il verra</a></p>{% endif %}
 <form method="post">{% csrf_token %}<button type="submit" name="action" value="remettre" class="bouton bouton--plein bouton--large">Remettre au vendeur</button></form>
 {% else %}<p class="zone__quoi">Remis dans son espace le <span class="insecable">{{ constat.remis_le|date:"j F Y" }}</span> <span class="insecable">à {{ constat.remis_le|date:"H \h i" }}</span>.{% if vendeur_apercu %} <a class="insecable" href="{{ vendeur_apercu }}">Voir ce qu’il voit</a>{% endif %}</p>
 <ul class="constat-reponses">{% for r in reponses %}<li><b>{{ r.personne }}{% if r.a_lire %} <span class="pastille pastille--retard">À lire</span>{% endif %}</b>{% if r.titre %}<span>{{ r.titre }}</span>{% endif %}

@@ -22,8 +22,7 @@ ECHELLES = {
     EQUIPEMENT: (("fonctionne", "Mis en marche ce jour"), ("hs", "Ne fonctionne pas"), ("non_essaye", "Non essayé"),
                  ("declare", "Selon le vendeur"), (ABSENT, "Il n’y en a pas")),
     # Ce qui ne se voit ni ne s'essaie (raccordement à l'égout, débroussaillement) : on écrit d'où vient l'information.
-    DECLARATION: (("declare", "Selon le vendeur"), ("justifie", "Justificatif vu"), ("non_verifie", "Non vérifié"),
-                  (ABSENT, "Il n’y en a pas")),
+    DECLARATION: (("declare", "Selon le vendeur"), ("justifie", "Justificatif vu"), ("non_verifie", "Non vérifié")),
 }
 COURTS = {"tres_bon": "Très bon", "bon": "Bon", "usage": "D’usage", "a_reprendre": "Abîmé", "fonctionne": "Marche",
           "hs": "Panne", "non_essaye": "Pas essayé", "declare": "Déclaré", ABSENT: "Il n’y en a pas"}
@@ -109,7 +108,7 @@ TYPES = (
 PAR_CLE = {t[0]: t for t in TYPES}
 # Une maison familiale, dans l'ordre d'une visite : proposée d'un geste, puis l'agent ajoute ou retire.
 MAISON_TYPE = ("acces", "facades", "entree", "sejour", "cuisine", "wc", "chambre", "chambre", "chambre",
-               "salle_de_bains", "local_technique", "garage", "terrasse", "jardin")
+               "salle_de_bains", "local_technique", "garage", "terrasse", "jardin", "assainissement")
 
 
 def _ouvert(constat):
@@ -231,6 +230,9 @@ def ajouter_un_element(constat, piece_pk, nom, echelle=VISIBLE):
     if piece.elements.filter(nom__iexact=nom).exists():
         raise ValidationError("Cet élément est déjà dans la pièce.")
     rang = (piece.elements.order_by("-rang").values_list("rang", flat=True).first() or 0) + 1
+    if piece.inchangee:  # un élément de plus : la pièce n'est plus « comme la dernière fois »
+        piece.inchangee = False
+        piece.save(update_fields=["inchangee"])
     return ElementConstat.objects.create(piece=piece, nom=nom, echelle=echelle, rang=rang)
 
 
@@ -252,24 +254,26 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
             raise ValidationError(f"« {element.nom} » : cet état n’existe pas.")
         remarque = _propre(remarques.get(element.pk, element.remarque), 200)
         if strict and etat in A_EXPLIQUER and not remarque:
-            raise ValidationError(f"« {element.nom} » : dites en quelques mots ce que vous voyez, et où.")
+            quoi = {"declare": "écrivez ce que dit le vendeur", "justifie": "écrivez quel justificatif, et sa date"}.get(
+                etat, "dites en quelques mots ce que vous voyez, et où")
+            raise ValidationError(f"« {element.nom} » : {quoi}.")
         element.etat, element.remarque = etat, remarque
     if rien and any(e.etat in A_SIGNALER for e in elements):
         if strict and not piece.rien:
             raise ValidationError("Un élément est à signaler : la pièce ne peut pas être « rien de visible à signaler ».")
         rien = False
-    if non_vue and any(e.etat for e in elements):
+    if non_vue and any(e.etat or e.remarque for e in elements):
         if non_vue != piece.non_vue:
             raise ValidationError("Des éléments sont décrits : la pièce a donc été vue. Effacez-les, ou enregistrez-la.")
         non_vue = ""  # un état dit dans une pièce notée « pas vue » : elle a été vue, le motif tombe
     if rien and not piece.rien and strict:
-        muets = _techniques_muets(piece, elements)
+        muets = _techniques_muets(piece, elements) + a_redire(piece, elements)
         if muets:
             raise ValidationError("Ici, un geste ne suffit pas. Répondez pour : " + ", ".join(muets).lower() + ".")
     for element in elements:
         element.save(update_fields=["etat", "remarque"])
     piece.rien, piece.non_vue, piece.note = rien and not non_vue, non_vue, note
-    if non_vue or rien or any(e.etat for e in elements):
+    if non_vue or rien or any(e.etat or e.remarque for e in elements):
         piece.inchangee = False  # la pièce est décrite ce jour : elle n'est plus « comme la dernière fois »
     piece.save(update_fields=["rien", "non_vue", "note", "inchangee"])
     return piece
@@ -285,14 +289,36 @@ def exigeante(piece):
 def _techniques_muets(piece, elements):
     """Dans une pièce exigeante (toiture, chaufferie, piscine…), ce qui ne se juge pas d'un coup d'œil et reste sans
     réponse : points techniques, équipements, déclarations. « Il n'y en a pas » ou « non essayé » sont des réponses."""
-    return [e.nom for e in elements if e.echelle != VISIBLE and not e.etat] if exigeante(piece) else []
+    if exigeante(piece):
+        return [e.nom for e in elements if e.echelle != VISIBLE and not e.etat]
+    return [e.nom for e in elements if e.echelle == DECLARATION and not e.etat]  # partout, une déclaration se dit
 
 
-def situation(piece, elements=None, vues=None, du_jour=None):
+def decrite(piece):
+    """La même pièce telle qu'elle a été décrite pour la dernière fois, en remontant les constats « inchangée »."""
+    for _ in range(20):
+        piece = piece.reprise_de
+        if piece is None or not piece.inchangee:
+            return piece
+    return None
+
+
+def a_redire(piece, elements):
+    """Dans un constat suivant, les éléments signalés la dernière fois et restés sans réponse ce jour : un défaut
+    connu ne disparaît pas parce qu'on n'en dit rien."""
+    avant = decrite(piece) if piece.reprise_de_id else None
+    if avant is None or avant.non_vue:
+        return []
+    signales = {e.nom for e in avant.elements.all() if e.etat in A_SIGNALER}
+    return [e.nom for e in elements if e.nom in signales and not e.etat]
+
+
+def situation(piece, elements=None, vues=None, du_jour=None, acte=None):
     """Où en est une pièce : (clé, phrase). Les situations de BLOQUE empêchent de sceller.
     `du_jour` : le nombre de photos de la pièce qui ne figuraient dans aucun constat précédent."""
     elements = list(piece.elements.all()) if elements is None else elements
     vues = piece.vues.count() if vues is None else vues
+    acte = piece.constat.moment == "acte" if acte is None else acte
     signales = [e for e in elements if e.etat in A_SIGNALER]
     if piece.non_vue:
         return "non_vue", "Pas pu la voir : " + piece.non_vue
@@ -302,12 +328,15 @@ def situation(piece, elements=None, vues=None, du_jour=None):
     if signales and not vues:
         return "photo", "Une photo du point à signaler manque"
     if piece.inchangee:
+        if acte and exigeante(piece):
+            return "technique", "À décrire de nouveau avant l’acte"
         if not (photos_du_jour(piece) if du_jour is None else du_jour):
             return "photo", "Une photo du jour manque"
         return "inchangee", "Inchangé"
-    dits = sum(1 for e in elements if e.etat)
+    dits = sum(1 for e in elements if e.etat or e.remarque)
     if piece.rien or dits:
         sans_reponse = _techniques_muets(piece, elements)
+        sans_reponse += [nom for nom in a_redire(piece, elements) if nom not in sans_reponse]
         if sans_reponse:
             return "technique", "Reste à dire : " + ", ".join(sans_reponse).lower()
     if signales:
@@ -339,10 +368,12 @@ def pieces(constat):
             element.libelle = LIBELLES.get(element.etat, "")
             element.a_signaler = element.etat in A_SIGNALER
             element.a_expliquer = element.etat in A_EXPLIQUER
-        cle, phrase = situation(piece, elements, len(vues))
+        cle, phrase = situation(piece, elements, len(vues), acte=constat.moment == "acte")
         lignes.append({"piece": piece, "elements": elements, "vues": vues, "situation": cle, "phrase": phrase,
                        "zone": PAR_CLE[piece.genre][4] if piece.genre in PAR_CLE else "sejour",
                        "exigeante": exigeante(piece),
+                       # la maison n'a rien de ce que la pièce propose : cela s'écrit, plutôt qu'un titre nu
+                       "vide": bool(elements) and all(e.etat == ABSENT and not e.remarque for e in elements),
                        "signales": [e for e in elements if e.a_signaler],
                        # ce qui s'imprime : un état dit (sauf « il n'y en a pas »), ou une remarque écrite seule
                        "decrits": [e for e in elements if (e.etat and e.etat != ABSENT) or e.remarque]})

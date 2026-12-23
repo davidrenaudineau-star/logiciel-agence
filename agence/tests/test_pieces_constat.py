@@ -320,9 +320,15 @@ class CorrectionsDuContradicteur(_Socle):
         pieces_constat.renommer(suite, sejour.pk, "Salon")
         volets = sejour.elements.get(nom="Volets")
         sol = sejour.elements.get(nom="Sol")
-        # Le volet n'est plus signalé, le sol passe de rien à « bon » : seul le volet est un écart.
+        # Sans réponse du jour sur le volet, rien ne s'écrit « plus signalé » : la pièce attend sa réponse.
         pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon"})
-        self.assertEqual(releves_constat.ecarts(suite)[0], ("Salon", "Volets", "Abîmé, à signaler", "Plus signalé ce jour", ""))
+        self.assertEqual([e for e in releves_constat.ecarts(suite) if e[1] == "Volets"], [])
+        self.assertEqual(pieces_constat.situation(suite.pieces.get(pk=sejour.pk)), ("technique", "Reste à dire : volets"))
+        with self.assertRaises(ValidationError):
+            pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon"}, rien=True)
+        # Réparé : l'agent le dit, et l'écart s'écrit avec l'état du jour.
+        pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon", volets.pk: "bon"})
+        self.assertEqual(releves_constat.ecarts(suite)[0], ("Salon", "Volets", "Abîmé, à signaler", "Bon état", ""))
         self.assertEqual(len([e for e in releves_constat.ecarts(suite) if e[1] == "Sol"]), 0)
         pieces_constat.retirer(suite, cuisine.pk)
         self.assertIn(("Cuisine", "", "Dans la liste", "Retirée de la liste ce jour", ""), releves_constat.ecarts(suite))
@@ -436,3 +442,83 @@ class CorrectionsDuContradicteur(_Socle):
         # Avant l'acte, un index sans chiffre ne vaut pas relevé.
         releves_constat.relever(suite, "eau", index="?")
         self.assertIn("Index à lire : eau", [t for t, _ in constats.manques(suite)])
+
+    def test_un_defaut_deja_signale_se_reprend_d_un_geste(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        volets = sejour.elements.get(nom="Volets")
+        page = self.client.get(self._page(sejour))
+        self.assertContains(page, f'name="toujours" value="{volets.pk}"')
+        self.client.post(self._page(sejour), {"toujours": volets.pk, "action": "brouillon"})
+        volets.refresh_from_db()
+        self.assertEqual((volets.etat, volets.remarque), ("a_reprendre", "Lame cassée"))
+        self.assertNotContains(self.client.get(self._page(sejour)), 'name="toujours"')
+        self.assertEqual([e for e in releves_constat.ecarts(suite) if e[1] == "Volets"], [])
+        # Sur un élément qui n'était pas signalé, le geste est refusé.
+        sol = sejour.elements.get(nom="Sol")
+        self.client.post(self._page(sejour), {"toujours": sol.pk, "action": "brouillon"})
+        self.assertEqual(sol.__class__.objects.get(pk=sol.pk).etat, "")
+
+    def test_une_remarque_seule_compte_comme_une_description(self):
+        suite = self._suite()
+        cuisine = suite.pieces.get(nom="Cuisine")
+        sol = cuisine.elements.get(nom="Sol")
+        pieces_constat.photographier(suite, self.titulaire, cuisine.pk, [self._photo(63)])
+        releves_constat.inchangee(suite, cuisine.pk)
+        pieces_constat.regler(suite, cuisine.pk, {}, {sol.pk: "Carreau fendu sous la fenêtre"}, strict=False)
+        cuisine.refresh_from_db()
+        self.assertFalse(cuisine.inchangee)  # la remarque tapée ne peut pas disparaître derrière « inchangée »
+        with self.assertRaises(ValidationError):
+            pieces_constat.regler(suite, cuisine.pk, {}, {sol.pk: "Carreau fendu sous la fenêtre"}, non_vue="Fermée")
+        ligne = next(l for l in releves_constat.pieces(suite) if l["piece"].pk == cuisine.pk)
+        self.assertEqual(ligne["situation"], "dite")
+
+    def test_un_element_ajoute_leve_inchangee(self):
+        suite = self._suite()
+        cuisine = suite.pieces.get(nom="Cuisine")
+        pieces_constat.photographier(suite, self.titulaire, cuisine.pk, [self._photo(64)])
+        releves_constat.inchangee(suite, cuisine.pk)
+        pieces_constat.ajouter_un_element(suite, cuisine.pk, "Verrière")
+        cuisine.refresh_from_db()
+        self.assertFalse(cuisine.inchangee)
+
+    def test_avant_l_acte_les_pieces_exigeantes_se_redecrivent(self):
+        constat = self._complet()
+        chaufferie = pieces_constat.ajouter(constat, "local_technique")
+        etats = {e.pk: pieces_constat.ECHELLES[e.echelle][0][0] for e in chaufferie.elements.all()}
+        pieces_constat.regler(constat, chaufferie.pk, etats)
+        pieces_constat.photographier(constat, self.titulaire, chaufferie.pk, [self._photo(65)])
+        constats.sceller(constat, self.titulaire)
+        self.client.post(self.ecran, {"action": "nouveau"})
+        suite = constats.courant(self.maison)
+        piece = suite.pieces.get(reprise_de=chaufferie)
+        self.assertTrue(pieces_constat.exigeante(piece))
+        # Un constat suivant fait de vieilles données : « inchangée » posée avant de dire « avant l'acte ».
+        piece.inchangee = True
+        piece.save(update_fields=["inchangee"])
+        suite.moment = "acte"
+        self.assertEqual(pieces_constat.situation(piece, acte=True)[1], "À décrire de nouveau avant l’acte")
+        releves_constat.dire_le_moment(suite, "acte")
+        piece.refresh_from_db()
+        self.assertFalse(piece.inchangee)
+
+    def test_les_declarations_se_disent_partout_et_sans_il_n_y_en_a_pas(self):
+        constat = self._commencer()
+        jardin = pieces_constat.ajouter(constat, "jardin")
+        declaration = jardin.elements.filter(echelle=pieces_constat.DECLARATION).first()
+        self.assertIsNotNone(declaration)
+        self.assertNotIn("absent", [c for c, _ in pieces_constat.ECHELLES[pieces_constat.DECLARATION]])
+        autres = {e.pk: pieces_constat.ECHELLES[e.echelle][0][0] for e in jardin.elements.exclude(pk=declaration.pk)}
+        pieces_constat.regler(constat, jardin.pk, autres)
+        self.assertEqual(pieces_constat.situation(constat.pieces.get(pk=jardin.pk))[0], "technique")
+        with self.assertRaisesMessage(ValidationError, "écrivez ce que dit le vendeur"):
+            pieces_constat.regler(constat, jardin.pk, {**autres, declaration.pk: "declare"})
+        self.assertIn("assainissement", pieces_constat.MAISON_TYPE)
+
+    def test_avant_l_acte_une_cuve_se_lit_en_mots_et_un_compteur_en_chiffres(self):
+        suite = self._suite()
+        releves_constat.dire_le_moment(suite, "acte")
+        releves_constat.relever(suite, "cuve", index="Aux trois quarts")
+        releves_constat.relever(suite, "eau", index="illisible")
+        suite.refresh_from_db()
+        self.assertEqual(releves_constat.manques(suite), [("Index à lire : eau", "compteurs")])

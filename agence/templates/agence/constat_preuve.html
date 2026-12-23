@@ -21,25 +21,27 @@
 
 {% if pieces %}<h2 class="preuve__annexe">Photos et vidéos, zone par zone</h2>{% endif %}
 {% for z in zones %}<section class="preuve__zone"><h2>{{ z.nom }}</h2>
-{% if z.absente %}<p>La maison n’en a pas.</p>{% elif z.pas_reprise %}<p>Pas reprise ce jour&#8209;là : voir le constat scellé le <span class="insecable">{{ z.pas_reprise.scelle_le|date:"j F Y" }}</span>.</p>{% endif %}
+{% if z.absente %}<p>{% if z.cle == "assainissement" %}Rien à photographier ce jour&#8209;là.{% else %}La maison n’en a pas.{% endif %}</p>{% elif z.pas_reprise %}<p>Pas reprise ce jour&#8209;là : voir le constat scellé le <span class="insecable">{{ z.pas_reprise.scelle_le|date:"j F Y" }}</span>.</p>{% endif %}
 {% if z.pas_vue %}<p>{% if z.vues %}Une partie n’a pas été vue{% else %}Pas vue ce jour&#8209;là{% endif %} : {{ z.pas_vue }}.</p>{% endif %}
 {% if z.vues %}<ul class="preuve__vues">{% for vue in z.vues %}<li>{% if vue.genre == "video" %}<span class="preuve__video">Vidéo</span>{% else %}<img src="{% url 'constat_vue' maison.pk vue.pk %}" alt="">{% endif %}
 <p>{% if vue.legende %}<b>{{ vue.legende }}</b><br>{% endif %}Déposée le <span class="insecable">{{ vue.deposee_le|date:"j N Y" }} à {{ vue.deposee_le|date:"H \h i" }}</span>{% if vue.prise_le %}<br>Date de l’appareil : <span class="insecable">{{ vue.prise_le|date:"j N Y, H \h i" }}</span>{% endif %}<br><span class="preuve__empreinte">{{ vue.rangee|slice:":16" }}</span></p></li>{% endfor %}</ul>{% endif %}
 </section>{% endfor %}
 
-<section class="preuve__zone"><h2>Ce qui reste, ce qui part</h2>
+{% if constat.moment == "acte" %}<section class="preuve__zone"><h2>Ce qui reste, ce qui part</h2>
+<p>À ce stade, c’est le compromis qui fait foi pour ce qui reste et ce qui part : s’y reporter.</p>
+</section>{% else %}<section class="preuve__zone"><h2>Ce qui reste, ce qui part</h2>
 {% if objets %}<table class="preuve__table">{% for objet in objets %}<tr><td>{{ objet.nom }}</td><td>{{ objet.get_sort_display }}</td></tr>{% endfor %}</table>{% else %}<p>Rien n’a été noté.</p>{% endif %}
 <p>{% if constat.relue_avec %}Liste relue à voix haute avec {{ constat.relue_avec }}{% if constat.relue_qualite %} ({{ constat.get_relue_qualite_display|lower }}){% endif %}.{% else %}Liste non relue avec le vendeur.{% endif %}</p>
-</section>
+</section>{% endif %}
 
-<section class="preuve__zone"><h2>{% if trousseau or releves %}Remarques de l’agent{% else %}Clés, compteurs, remarques de l’agent{% endif %}</h2>
+{% if constat.remarques or constat.cles or constat.compteurs or not trousseau or not releves %}<section class="preuve__zone"><h2>{% if trousseau or releves %}Remarques de l’agent{% else %}Clés, compteurs, remarques de l’agent{% endif %}</h2>
 {% if constat.cles or not trousseau %}<p><b>Clés et télécommandes confiées à l’agence :</b> {{ constat.cles|default:"aucune notée" }}</p>{% endif %}
 {% if constat.compteurs or not releves %}<p><b>Compteurs :</b> {{ constat.compteurs|default:"non relevés" }}</p>{% endif %}
 {% if constat.remarques %}<p>{{ constat.remarques|linebreaksbr }}</p>{% endif %}
-</section>
+</section>{% endif %}
 
 <section class="preuve__zone"><h2>Ce que le vendeur a répondu</h2>
-{% if not constat.remis_le %}<p>Ce constat n’a pas été remis au vendeur.</p>
+{% if not constat.remis_le %}<p>Ce constat n’a pas encore été remis au vendeur.</p>
 {% else %}<p>Remis dans son espace en ligne le <span class="insecable">{{ constat.remis_le|date:"j F Y" }}</span> <span class="insecable">à {{ constat.remis_le|date:"H \h i" }}</span> par {{ constat.remis_par.get_full_name|default:constat.remis_par.username }}.</p>
 {% for r in reponses %}<div class="preuve__reponse"><p><b>{{ r.personne }}</b>{% if r.titre %} ({{ r.titre|lower }}){% endif %}</p>
 {% for a in r.remarques %}<p>Remarque du <span class="insecable">{{ a.quand|date:"j F Y" }}</span> <span class="insecable">à {{ a.quand|date:"H \h i" }}</span>, écrite dans son espace : «&nbsp;{{ a.remarque }}&nbsp;»{% if a.lu_le %}</p><p class="preuve__suite">Suite notée par {{ a.lu_par.get_full_name|default:a.lu_par.username }} le <span class="insecable">{{ a.lu_le|date:"j F Y" }}</span> : {{ a.suite }}{% else %}<br>Sans suite notée à ce jour.{% endif %}</p>{% endfor %}

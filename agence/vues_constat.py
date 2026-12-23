@@ -214,7 +214,7 @@ def constat(request, pk, numero=None):
         "reste": sum(1 for z in lignes if z["manque"]), "a_refaire": a_refaire,
         "zone_a_refaire": next((z["cle"] for z in lignes if z["a_refaire"]), ""),
         "zone_a_faire": next((z["cle"] for z in lignes if z["manque"]), ""),
-        "pieces": pieces_constat.pieces(montre) if montre else [], "types_de_pieces": pieces_constat.groupes(),
+        "pieces": releves_constat.pieces(montre) if montre else [], "types_de_pieces": pieces_constat.groupes(),
         **(_releves(montre) if montre else {}),
         "objets": list(montre.objets.all()) if montre else [], "sorts": ObjetConstat.Sort.choices,
         "propositions": constats.propositions(montre) if montre and not montre.scelle_le else [],
@@ -285,6 +285,8 @@ def _geste_de_piece(request, maison, fiche, piece):
     ici = reverse("constat_piece", args=[maison.pk, piece.pk])
     etats, remarques = _saisie(request, piece)
     note = request.POST.get("note") if "note" in request.POST else None
+    if request.POST.get("toujours"):
+        action = "toujours"
     if action == "inchangee" and any(etats.values()):
         action = "regler"  # des états sont cochés : la pièce se décrit, elle n'est pas « inchangée »
     if action == "photo":
@@ -307,6 +309,15 @@ def _geste_de_piece(request, maison, fiche, piece):
         suivante = pieces_constat.voisines(fiche, piece)[1]
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
                 else reverse("constat", args=[maison.pk]) + "#pieces")
+    if action == "toujours":  # un défaut déjà signalé, toujours là : son état et sa remarque sont repris
+        avant = pieces_constat.decrite(piece)
+        element = piece.elements.filter(pk=_entier(request.POST.get("toujours"))).first()
+        ancien = avant.elements.filter(nom=element.nom).first() if avant and element else None
+        if ancien is None or ancien.etat not in pieces_constat.A_SIGNALER:
+            raise ValidationError("Cet élément n’était pas signalé au constat précédent.")
+        etats[element.pk], remarques[element.pk] = ancien.etat, remarques.get(element.pk) or ancien.remarque
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)
+        return ici + "#elements"
     if action == "non_vue":
         motif = " ".join(request.POST.get("motif", "").split())
         if not motif:
@@ -363,7 +374,7 @@ def constat_piece(request, pk, piece):
                 return JsonResponse({"fait": True})
             return redirect(suite)
     fiche.refresh_from_db()
-    ligne = next(p for p in pieces_constat.pieces(fiche) if p["piece"].pk == la_piece.pk)
+    ligne = next(p for p in releves_constat.pieces(fiche) if p["piece"].pk == la_piece.pk)
     avant, apres, rang, total = pieces_constat.voisines(fiche, la_piece)
     decrite = releves_constat._decrite(la_piece) if fiche.suite_de_id else None
     if decrite:  # au second passage, chaque élément rappelle ce qui en avait été dit
@@ -372,6 +383,7 @@ def constat_piece(request, pk, piece):
             ancien = anciens.get(element.nom)
             # le rappel ne s'affiche que s'il dit quelque chose : un point signalé, ou une parole du vendeur
             utile = ancien is not None and ancien.etat in pieces_constat.A_EXPLIQUER
+            element.a_redire = utile and ancien.etat in pieces_constat.A_SIGNALER and not element.etat
             element.avant = pieces_constat.LIBELLES.get(ancien.etat, "") if utile else ""
             element.avant_remarque = ancien.remarque if utile else ""
     courant = constats.courant(maison)

@@ -22,14 +22,14 @@
 {% if constat.suite_de and constat.suite_de.remis_le %}<p class="note">Il complète <a href="{% if apercu %}{% url 'espace_apercu_constat_ancien' personne.pk maison.pk constat.suite_de.pk %}{% else %}{% url 'espace_constat_ancien' maison.pk constat.suite_de.pk %}{% endif %}">le constat du {{ constat.suite_de.scelle_le|date:"j F Y" }}</a> : il ne montre que ce qui a été repris ce jour&#8209;là.</p>{% endif %}
 
 {% for z in zones %}<section class="e-zone" aria-labelledby="z-{{ z.cle }}"><h2 id="z-{{ z.cle }}">{{ z.nom }}</h2>
-{% if z.absente %}<p class="e-zone__etat">La maison n’en a pas.</p>
+{% if z.absente %}<p class="e-zone__etat">{% if z.cle == "assainissement" %}Rien à photographier ce jour&#8209;là.{% else %}La maison n’en a pas.{% endif %}</p>
 {% elif z.pas_reprise %}<p class="e-zone__etat">Pas reprise ce jour&#8209;là{% if z.renvoi %} : voir <a href="{% if apercu %}{% url 'espace_apercu_constat_ancien' personne.pk maison.pk z.renvoi.pk %}{% else %}{% url 'espace_constat_ancien' maison.pk z.renvoi.pk %}{% endif %}#z-{{ z.cle }}">le constat du {{ z.renvoi.scelle_le|date:"j F" }}</a>{% endif %}.</p>{% endif %}
 {% if z.pas_vue %}<p class="e-zone__etat">{% if z.vues %}Une partie n’a pas été vue{% else %}Pas vue ce jour&#8209;là{% endif %} : {{ z.pas_vue }}.</p>{% endif %}
 {% if z.vues %}<ul class="e-vues">{% for vue in z.vues %}<li><a href="{% if apercu %}{% url 'constat_vue' maison.pk vue.pk %}{% else %}{% url 'espace_constat_vue' maison.pk vue.pk %}{% endif %}" aria-label="Ouvrir la {{ vue.get_genre_display|lower }} {{ forloop.counter }}, {{ z.nom }}">{% if vue.genre == "video" %}<span class="e-vues__video"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.500v9l7.500-4.500Z"/></svg>Vidéo</span>{% else %}<img src="{% if apercu %}{% url 'constat_vue' maison.pk vue.pk %}{% else %}{% url 'espace_constat_vue' maison.pk vue.pk %}{% endif %}" alt="" loading="lazy">{% endif %}</a>
 {% if vue.legende %}<p>{{ vue.legende }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}
 </section>{% endfor %}
 
-{% include "agence/_etat_des_lieux.html" with boite="e-zone" lieu_des_photos="vous les voyez plus haut" %}
+{% include "agence/_etat_des_lieux.html" with boite="e-zone" vue_du_vendeur=True lieu_des_photos="vous les voyez plus haut" %}
 
 <section class="e-zone" aria-labelledby="z-objets"><h2 id="z-objets">Ce qui reste, ce qui part</h2>
 {% if objets %}<ul class="e-objets">{% for objet in objets %}<li><span>{{ objet.nom }}</span><b{% if objet.sort == "a_voir" %} class="e-objets__plus-tard"{% endif %}>{{ objet.get_sort_display }}</b></li>{% endfor %}</ul>
@@ -45,7 +45,7 @@
 </section>{% endif %}
 
 <section class="e-reponse" id="reponse" aria-labelledby="t-reponse"><h2 id="t-reponse">Votre réponse</h2>
-{% if signatures and repondable and not reponse.exact %}<p>Ce constat a été signé sur place, sur le téléphone de {{ agent_prenom }}. Ici, vous le relisez au calme : dites si tout est exact, ou ce qui ne l’est pas.</p>{% endif %}
+{% if signatures and repondable and not reponse.exact %}<p>Ce constat a été signé sur place, sur le téléphone de {{ agent_prenom }}. Ici, vous le relisez au calme&nbsp;: dites si tout est exact, ou ce qui ne l’est pas.</p>{% endif %}
 {% for a in reponse.remarques %}<div class="e-reponse__remarque"><p class="e-retours__quand">Votre remarque du <span class="insecable">{{ a.quand|date:"j F Y" }}</span> <span class="insecable">à {{ a.quand|date:"H \h i" }}</span></p><p>{{ a.remarque|linebreaksbr }}</p>
 {% if a.lu_le %}<p class="e-retours__quand e-reponse__suite">Réponse de {{ a.lu_par.first_name|default:agent_prenom }}, le <span class="insecable">{{ a.lu_le|date:"j F" }}</span></p><p>{{ a.suite|linebreaksbr }}</p>
 <p class="note">Rien ne presse. Si un nouveau constat est fait, il vous est remis ici, et c’est à lui que vous répondez.</p>{% else %}<p class="note">{{ agent_prenom|capfirst }} la lit et revient vers vous.</p>{% endif %}</div>{% endfor %}
