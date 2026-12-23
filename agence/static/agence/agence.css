@@ -1243,22 +1243,29 @@ button.bouton--lien{width:100%}
   .barre--ordinateur .barre__onglet[aria-current]{background:var(--carte);box-shadow:0 0 0 1px var(--filet)}
   .barre--ordinateur .compte{position:static;margin-left:auto}
   /* Un seul bouton plein par écran : ici, « Demande » est une ligne du menu, au trait. */
-  .barre--ordinateur .plus{order:5;justify-content:flex-start;gap:12px;height:48px;margin:16px 0 0;padding:0 14px;border-radius:12px;background:none;color:var(--action);box-shadow:0 0 0 1px var(--filet);font:600 16px/1 var(--texte)}
+  .barre--ordinateur .plus{order:5;justify-content:flex-start;gap:12px;height:48px;margin:17px 0 0;padding:0 14px;border-radius:12px;background:none;color:var(--action);box-shadow:none;position:relative;font:600 16px/1 var(--texte)}
+  .barre--ordinateur .plus::before{content:"";position:absolute;left:14px;right:14px;top:-9px;border-top:1px solid var(--filet)}
   .barre--ordinateur .plus:hover{background:var(--action-fond)}
-  .barre--ordinateur .plus[aria-current]{background:var(--carte);color:var(--encre)}
+  .barre--ordinateur .plus[aria-current]{background:var(--carte);color:var(--encre);box-shadow:0 0 0 1px var(--filet)}
   .barre--ordinateur .plus span{display:inline}
   body:has(> .barre--ordinateur) .annonce--bas{left:calc(50% + 124px - 220px);right:auto;width:440px;bottom:24px}
   /* Le bouton d'action n'est plus un bouton de pouce : à droite, à sa largeur. */
   body:has(> .barre--ordinateur) .actions--collees{display:flex;justify-content:flex-end;gap:12px;margin-left:-40px;margin-right:-40px;padding:20px 40px 20px;background:linear-gradient(rgba(250,248,244,0),var(--papier) 20px)}
   body:has(> .barre--ordinateur) .actions--collees > .bouton,body:has(> .barre--ordinateur) .actions--collees > form > .bouton{width:auto;min-width:240px;min-height:48px;height:48px;flex:none}
   body:has(> .barre--ordinateur) .chiffres--ligne{grid-template-columns:repeat(3,1fr)}
+  /* Photos : la principale sur deux tiers, les autres par trois, pour choisir et ordonner d'un regard. */
+  body:has(> .barre--ordinateur) .photos{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  body:has(> .barre--ordinateur) .photos__une--premiere{grid-column:span 2;grid-row:span 2}
+  body:has(> .barre--ordinateur) .photos__une--premiere > a{flex:1;aspect-ratio:auto;min-height:0}
+  body:has(> .barre--ordinateur) .photos__une--premiere img{flex:1;height:100%;min-height:0;aspect-ratio:auto}
+  body:has(> .barre--ordinateur) .semaines{max-width:320px}
   body:has(> .barre--ordinateur) .liste a:hover{background:linear-gradient(var(--champ),var(--champ)) center/calc(100% + 16px) 100% no-repeat;border-radius:10px}
 }
 /* Grand écran : rubriques et contenu forment un seul ensemble, centré. */
 @media screen and (min-width:1280px) and (min-height:400px){
-  body:has(> .barre--ordinateur){padding-left:calc(max(0px,50vw - 548px) + 248px)}
-  .barre--ordinateur{left:max(0px,calc(50vw - 548px));border-right:0}
+  body:has(> .barre--ordinateur){padding-left:calc(max(0px,50vw - 500px) + 248px)}
+  .barre--ordinateur{left:max(0px,calc(50vw - 500px));border-right:0}
   body:has(> .barre--ordinateur) > .page{max-width:720px;margin-left:56px;margin-right:auto}
-  body:has(> .barre--ordinateur) .annonce--bas{left:calc(max(0px,50vw - 548px) + 248px + 56px + 140px)}
+  body:has(> .barre--ordinateur) .annonce--bas{left:calc(max(0px,50vw - 500px) + 248px + 56px + 140px)}
 }
 }
