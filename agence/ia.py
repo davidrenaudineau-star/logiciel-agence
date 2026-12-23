@@ -201,7 +201,7 @@ def etat(maintenant=None):
                    for u in USAGES.values()],
         "appels": parties, "ecartees": sum(l["ecartees"] for l in par_usage.values()),
         "par_texte": moyenne or REPERE, "mesure": bool(moyenne),
-        "textes": _arrondi(int(limite / (moyenne or REPERE))) if limite else 0,
+        "textes": f"{_arrondi(int(limite / (moyenne or REPERE))):,}".replace(",", "\u00a0") if limite else "0",
     }
 
 
@@ -234,7 +234,8 @@ _MASQUES = (
 )
 _OUVRE, _FERME = "\u27e6", "\u27e7"  # des crochets que personne ne tape : un jeton ne se confond pas avec le texte
 _JETON_RESTANT = re.compile(r"[\[\u27e6]\s*(?:PERSONNE|COURRIEL|IBAN|NUMERO)\s*\d+\s*[\]\u27e7]", re.I)
-_CIVILITES = {"m", "mme", "mlle", "monsieur", "madame", "mademoiselle", "me", "dr", "et", "de", "du", "la", "le", "des", "d"}
+_CIVILITES = {"m", "mme", "mlle", "monsieur", "madame", "mademoiselle", "me", "dr", "et", "de", "du", "la", "le", "des", "d",
+              "les", "un", "une", "au", "aux", "en", "sci", "sarl", "sas", "indivision", "consorts", "époux", "epoux"}
 
 
 def _sans_accents(texte):
@@ -252,18 +253,19 @@ def _formes(noms):
     entiers, seuls = set(), set()
     for nom in noms:
         mots = [m for m in re.split(r"[\s.,]+", _apostrophes(unicodedata.normalize("NFC", str(nom)))) if m]
-        utiles = [m for m in mots if m.lower().strip("'") not in _CIVILITES and len(m) >= 2]
+        utiles = [m.strip("-'") for m in mots if m.lower().strip("'") not in _CIVILITES]
+        utiles = [m for m in utiles if len(m) >= 2 and any(c.isalnum() for c in m)]
         if len(utiles) >= 2:
             entiers.add(tuple(utiles))
         seuls.update(utiles)
         # « Vidal-Roux » s'écrit aussi « Mme Vidal » ; « Jean-Pierre », « Jean Pierre » ; « N'Diaye », « Diaye ».
-        seuls.update(p for m in utiles for p in re.split(r"[-']", m) if len(p) >= 3)
+        seuls.update(p for m in utiles for p in re.split(r"[-']", m) if len(p) >= 3 and p.lower() not in _CIVILITES)
     return entiers, seuls
 
 
 def _souple(mot):
-    """Le motif d'un mot de nom : sans accents, et un trait d'union peut s'écrire espace ou rien."""
-    return r"[\s\-]?".join(re.escape(p) for p in _sans_accents(mot).split("-"))
+    """Le motif d'un mot de nom : sans accents ; un trait d'union ou une apostrophe peuvent s'écrire espace ou rien."""
+    return r"[\s\-']?".join(re.escape(p) for p in re.split(r"[-']", _sans_accents(mot)) if p)
 
 
 def masquer(texte, connus=(), table=None):
@@ -298,7 +300,7 @@ def masquer(texte, connus=(), table=None):
         nu, morceaux, fin = _apostrophes(_sans_accents(texte)), [], 0
         for trouve in re.finditer(motif, nu, flags=re.I):
             debut = trouve.start()
-            if debut < fin or (majuscule and not texte[debut].isupper()):  # « mur blanc » n'est pas M. Blanc
+            if trouve.end() == debut or debut < fin or (majuscule and not texte[debut].isupper()):  # « mur blanc » n'est pas M. Blanc
                 continue
             if _OUVRE in texte[max(0, debut - 14):debut] and _FERME not in texte[max(0, debut - 14):debut]:
                 continue  # déjà dans un jeton
@@ -322,10 +324,10 @@ _LISTE = re.compile(r"(?m)^\s*\d{1,2}[.)]\s")
 _EN_LETTRES = {"deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze",
                "quinze", "seize", "vingt", "vingts", "trente", "quarante", "cinquante", "soixante", "cent", "cents", "mille",
                "million", "millions", "milliard", "milliards", "dizaine", "dizaines", "vingtaine", "trentaine", "centaine",
-               "centaines", "moitié", "tiers", "quart", "double", "triple", "huitaine", "quinzaine"}
+               "centaines", "moitié", "tiers", "quart", "triple", "huitaine", "quinzaine"}
 _CHIFFRE_DE = {"deux": "2", "trois": "3", "quatre": "4", "cinq": "5", "six": "6", "sept": "7", "huit": "8", "neuf": "9",
-               "dix": "10", "onze": "11", "douze": "12", "treize": "13", "quatorze": "14", "quinze": "15", "seize": "16",
-               "vingt": "20", "trente": "30", "quarante": "40", "cinquante": "50", "soixante": "60", "cent": "100", "mille": "1000"}
+               "dix": "10", "onze": "11", "douze": "12", "treize": "13", "quatorze": "14", "quinze": "15", "seize": "16"}
+_RANG = re.compile(r"\b(" + "|".join(_CHIFFRE_DE) + r")(\s+(?:premi|derni)[eè]res?s?\b)", re.I)
 _JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 _CALENDRIER = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "janvier", "février", "mars", "avril",
@@ -358,6 +360,11 @@ def _mots(texte):
     return set(re.findall(r"[a-zàâäçéèêëîïôöùûüœ]+(?:-[a-zàâäçéèêëîïôöùûüœ]+)*", texte.lower()))
 
 
+def _lisible(valeur):
+    entier, _, decimales = valeur.partition(",")
+    return f"{int(entier):,}".replace(",", "\u00a0") + ("," + decimales if decimales else "")
+
+
 def inventions(reponse, source):
     """Ce que la réponse contient et que le dossier ne contient pas : un nombre (avec son unité), une date, un nombre
     en lettres, un jour ou un mois, une règle de droit. L'IA n'en écrit pas de son cru : la réponse est écartée.
@@ -368,7 +375,12 @@ def inventions(reponse, source):
     nombres, dates = _mesures(reponse)
     connus, dates_connues = _mesures(source)
     nus = {valeur for valeur, _ in connus}
-    trouve = [f"{v} {u}".strip() for v, u in sorted(nombres) if ((v, u) not in connus if u else v not in nus)]
+    # « Les deux premières visites » quand le dossier en compte trois : un rang, pas un chiffre nouveau.
+    plus_grand = max((int(v) for v in nus if v.isdigit() and len(v) <= 2 and int(v) <= 16), default=0)
+    reponse = _RANG.sub(lambda m: m.group(2) if int(_CHIFFRE_DE[m.group(1).lower()]) <= plus_grand else m.group(0), reponse)
+    for jour, mois, annee in dates_connues:  # une date du dossier donne droit à ses chiffres, écrits comme on les écrit
+        nus |= {str(jour), str(mois), str(annee), str(2000 + annee)}
+    trouve = [f"{_lisible(v)} {u}".strip() for v, u in sorted(nombres) if ((v, u) not in connus if u else v not in nus)]
     trouve += [f"{j}/{m}/{a}" for j, m, a in sorted(dates - dates_connues)]
     mots, mots_connus = _mots(reponse), _mots(source)
     morceaux = {p for mot in mots for p in mot.split("-")} | mots
@@ -442,8 +454,11 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
     if not branchee():
         return non(SANS_SERVICE)
     table = {}
-    consigne_masquee, _ = masquer(str(consigne)[:2 * CONSIGNE_MAXIMUM], connus, table)
-    masque, _ = masquer(str(texte)[:2 * TEXTE_MAXIMUM], connus, table)
+    try:
+        consigne_masquee, _ = masquer(str(consigne)[:2 * CONSIGNE_MAXIMUM], connus, table)
+        masque, _ = masquer(str(texte)[:2 * TEXTE_MAXIMUM], connus, table)
+    except Exception:  # un texte qui ne se masque pas ne part pas
+        return non(PANNE)
     consigne_masquee, masque = consigne_masquee[:CONSIGNE_MAXIMUM], masque[:TEXTE_MAXIMUM]
     estimation = _cout((len(consigne_masquee) + len(masque)) // 3 + 1, SORTIE_MAXIMUM)
     try:
@@ -472,6 +487,8 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
         clore(PANNE)
         return Reponse(repli, False, PANNE)
     lus, ecrits = _borne(lus), _borne(ecrits)
+    if isinstance(reponse, str) and reponse.strip() and not ecrits:  # une réponse sans jeton écrit : compte faux
+        lus = ecrits = None
     if not isinstance(reponse, str) or not reponse.strip():
         clore(PANNE, lus, ecrits)
         return Reponse(repli, False, PANNE)
@@ -481,7 +498,7 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
     if not ecarts and (_JETON_RESTANT.search(claire) or _OUVRE in claire or _FERME in claire):
         ecarts = ["un nom ou une coordonnée mal remis"]
     if ecarts:
-        clore(REFUSEE, lus, ecrits, ", ".join(ecarts))
+        clore(REFUSEE, lus, ecrits, ", ".join(ecarts[:5]) + (", …" if len(ecarts) > 5 else ""))
         return Reponse(repli, False, REFUSEE)
     clore(FAIT, lus, ecrits)
     return Reponse(claire, True, FAIT)

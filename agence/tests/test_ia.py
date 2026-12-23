@@ -113,6 +113,11 @@ class PilotageDeLIA(TestCase):
             for morceau in ("Diaye", "Vidal", "Roux", "Jean", "Pierre", "Dupont", "Anne"):
                 self.assertNotIn(morceau, parti, (connu, ecrit))
             self.assertEqual(ia.demasquer(parti, table), f"Rappeler {ecrit} lundi.")
+        for tordu in (["Dupont --"], ["---"], ["Martin -- indivision"], ["\u2011\u2011"], [""], ["'"]):
+            self.assertEqual(ia.demasquer(*ia.masquer("M. Dupont est venu.", connus=tordu)), "M. Dupont est venu.")
+        for connu, ecrit in (("Awa N'Diaye", "Mme Ndiaye"), ("Paul D'Artagnan", "Dartagnan"), ("SCI Les Oliviers", "Oliviers")):
+            self.assertNotIn(ecrit.split()[-1], ia.masquer(f"Voir {ecrit}.", connus=[connu])[0], connu)
+        self.assertEqual(ia.masquer("Les visiteurs aiment.", connus=["SCI Les Oliviers"]), ("Les visiteurs aiment.", {}))
         self.assertEqual(ia.masquer("Parcelle BK45 avec bois, lot 12.", connus=None), ("Parcelle BK45 avec bois, lot 12.", {}))
         parti, _ = ia.masquer("Helene Vidal et Hélène VIDAL, puis Mme Ly.", connus=["Hélène Vidal", "Ly"])
         self.assertNotIn("idal", parti.lower())
@@ -156,13 +161,19 @@ class PilotageDeLIA(TestCase):
                         "Cinq visites.", "Une dizaine d’acheteurs.", "La moitié hésite.", "Une offre ce week-end.",
                         "La semaine prochaine.", "C’est imposé par la réglementation.", "Après le délai de réflexion."):
             self.assertTrue(ia.inventions(invente, source), invente)
+        dossier = "Visites les 15/12/2026, 17/12/2026 et 19/12/2026 : 3 visites, 1 offre."
+        for juste in ("Une offre reçue le samedi 19 décembre.", "Visites mardi 15, jeudi 17 et samedi 19 décembre.",
+                      "Trois visites en décembre 2026.", "Offre reçue le 19/12.", "Les deux premières visites."):
+            self.assertEqual(ia.inventions(juste, dossier), [], juste)
+        for invente in ("Offre reçue le 21 décembre.", "Cent mille euros.", "Vingt pour cent.", "Les cinq premières visites."):
+            self.assertTrue(ia.inventions(invente, dossier + " 100 m², 20 vues, 1000 clics."), invente)
         # Une date du dossier donne droit à son jour et à son mois, pas aux autres.
         self.assertEqual(ia.inventions("Visite mardi, en décembre.", "Visite le 22/12/2026."), [])
         self.assertTrue(ia.inventions("Visite jeudi.", "Visite le 22/12/2026."))
         # Le journal garde les mots qui ont fait écarter, pas le texte.
-        self.assertEqual(AppelIA.objects.get().ecarts, "890000 €")
+        self.assertEqual(AppelIA.objects.get().ecarts, "890\u00a0000 €")
         self.client.force_login(self.titulaire)
-        self.assertContains(self.client.get(self.ecran), "Réponse écartée pour : 890000 €")
+        self.assertContains(self.client.get(self.ecran), "Réponse écartée pour : 890\u00a0000 €")
         # La consigne ne sert pas de source : ses nombres n'autorisent rien.
         ia.brancher(lambda consigne, texte, sortie: ("Baisse de 100 % en 3 jours.", 10, 10))
         self.assertEqual(ia.demander("point_du_lundi", "Rédige en 3 paragraphes de 100 mots.", "Des visites.", "Repli.").issue,
