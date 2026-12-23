@@ -135,7 +135,8 @@ def constat_preuve(request, pk, numero):
         "maison": maison, "constat": fiche, "zones": lignes, "objets": list(fiche.objets.all()),
         "reponses": constats.reponses(fiche) if fiche.remis_le else [], "intact": constats.intact(fiche),
         "maintenant": timezone.now(), "nombre": sum(len(z["vues"]) for z in lignes),
-        "complete_par": constats.complete_par(fiche)})
+        "complete_par": constats.complete_par(fiche), "relances": constats.relances_faites(maison),
+        "meme_jour": timezone.localdate(fiche.commence_le) == timezone.localdate(fiche.scelle_le)})
 
 
 @reserve_a_l_agence

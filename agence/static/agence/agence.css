@@ -1186,3 +1186,4 @@ button.bouton--lien{width:100%}
 @media print{.preuve__gestes{display:none}.preuve__page{padding:0;max-width:none}.preuve__vues{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .constat-ailleurs{margin:0 0 12px}
 .liste__texte .constat-resume__suite{display:block;white-space:normal}
+.preuve__suite{margin:2px 0 6px 12px !important;padding-left:10px;border-left:2px solid var(--filet)}

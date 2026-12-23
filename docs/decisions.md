@@ -336,3 +336,11 @@ Choix faits sans le fondateur, réversibles, à lui dire : la copie au vendeur e
 Restes : effacement automatique des photos et des vidéos (proposé par l'équipe juridique : accès normal jusqu'à l'acte, archive réservée cinq ans après l'acte, douze mois après la fin d'un mandat sans vente ; durées à confirmer) ; mention du constat dans la page « Vos droits » ; liste du mobilier reprise automatiquement dans le compromis ; accord distinct du vendeur avant de reprendre une photo du constat dans l'annonce ; signature par code ; photo du papier signé ou du courriel quand l'agent note une réponse donnée autrement ; ouverture directe du SMS avec le numéro du vendeur ; lecture d'une vidéo par morceaux sur iPhone, côté vendeur aussi ; le titre « conjoint non propriétaire » répond comme les autres inscrits (affiché, à trancher) ; les réponses du vendeur ne sont pas couvertes par l'empreinte du constat (la page de preuve le dit) ; une remarque dite au téléphone ne se note que par la suite donnée ou un constat suivant ; imprimer d'un coup un constat et ceux qu'il complète ; compter les vidéos sur la vraie base avant la mise en ligne ; vraies vidéos d'iPhone et d'Android à essayer.
 
 Notes : voir le journal du tableau de bord.
+
+Ajouts du troisième passage des relecteurs (décision n° 35) :
+
+- La relance s'arrête : plus aucune dès que le compromis est signé ou que tous les mandats de la maison sont finis (terminé, rétracté, vendu) ; trois relances cochées au plus, ensuite la fiche et le rappel avant le compromis continuent de dire « sans réponse ». La page de preuve écrit les jours où l'agent a relancé. Une relance décochée efface celle qui était revenue.
+- Une personne retirée de la maison ne compte plus dans l'état ni dans le rappel avant le compromis ; sa réponse reste lisible.
+- La liste pour le notaire dit aussi qui a dit le constat exact, quand et par quel moyen.
+- Vidéo : seize pistes au plus, une seule table des morceaux par piste, chaque plage de son effacée une seule fois.
+- Restes ajoutés : dernière visite de l'espace affichée sous « n'a pas répondu » ; tâche pour obtenir le « exact » après une suite notée.

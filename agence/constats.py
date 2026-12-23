@@ -233,6 +233,7 @@ def _taire(copie, debut, fin, profondeur=0, compte=None):
 SANS_PISTE = (b"soun", b"meta")  # la voix de ceux qui sont là ; les notes de l'appareil, qui peuvent porter le lieu
 
 
+PISTES_MAXIMUM = 16  # un téléphone en écrit de deux à six
 MORCEAUX_MAXIMUM = 200_000  # toutes pistes confondues : une heure de film n'en a pas autant
 
 
@@ -261,6 +262,8 @@ def _piste(copie, debut, fin, compte):
                         continue
                     for nom4, _, contenu4, limite4 in boites(contenu3, limite3):
                         if nom4 in (b"stco", b"co64"):
+                            if departs is not None:
+                                raise ValueError("deux tables des morceaux")
                             large = 8 if nom4 == b"co64" else 4
                             copie.seek(contenu4 + 4)
                             nombre = struct.unpack(">I", copie.read(4))[0]
@@ -268,7 +271,7 @@ def _piste(copie, debut, fin, compte):
                             if compte[1] > MORCEAUX_MAXIMUM or contenu4 + 8 + nombre * large > limite4:
                                 raise ValueError("table des morceaux incohérente")
                             lus = copie.read(nombre * large)
-                            departs = (departs or []) + list(struct.unpack(f">{nombre}{'Q' if large == 8 else 'I'}", lus))
+                            departs = list(struct.unpack(f">{nombre}{'Q' if large == 8 else 'I'}", lus))
     return genre or b"", departs
 
 
@@ -296,6 +299,8 @@ def _sans_le_son(copie, taille):
                     raise ValueError("trop de boîtes")
                 if nom2 == b"trak":
                     pistes.append((position2, contenu2, limite2) + _piste(copie, contenu2, limite2, compte))
+    if len(pistes) > PISTES_MAXIMUM:
+        raise ValueError("trop de pistes")
     a_retirer = [piste for piste in pistes if piste[3] in SANS_PISTE]
     if not a_retirer:
         return 0
@@ -303,18 +308,19 @@ def _sans_le_son(copie, taille):
         raise ValidationError("Le son de cette vidéo ne peut pas être retiré : refilmez la pièce avec l’appareil "
                               "photo du téléphone, trente secondes suffisent.")
     gardes = {depart for piste in pistes if piste[3] not in SANS_PISTE for depart in piste[4] or []}
-    tous = sorted(gardes | {depart for piste in a_retirer for depart in piste[4] or []})
-    for position, contenu, limite, _, departs in a_retirer:
-        if departs is None:  # une piste dont on ne sait pas où sont les données : elles resteraient dans le fichier
-            raise ValueError("piste sans table")
-        for depart in sorted(set(departs)):
-            if depart in gardes:  # l'image et le son au même endroit : effacer l'un effacerait l'autre
-                raise ValueError("morceau partagé")
-            bloc = next(((a, b) for a, b in donnees if a <= depart < b), None)
-            if bloc is None:
-                raise ValueError("son hors des données")
-            rang = bisect_right(tous, depart)
-            _zeros(copie, depart, min(tous[rang] if rang < len(tous) else bloc[1], bloc[1]))
+    if any(piste[4] is None for piste in a_retirer):  # on ne saurait pas où sont ses données : elles resteraient
+        raise ValueError("piste sans table")
+    partis = sorted({depart for piste in a_retirer for depart in piste[4]})
+    tous = sorted(gardes | set(partis))
+    for depart in partis:  # chaque plage n'est effacée qu'une fois, quel que soit le nombre de pistes qui la visent
+        if depart in gardes:  # l'image et le son au même endroit : effacer l'un effacerait l'autre
+            raise ValueError("morceau partagé")
+        bloc = next(((a, b) for a, b in donnees if a <= depart < b), None)
+        if bloc is None:
+            raise ValueError("son hors des données")
+        rang = bisect_right(tous, depart)
+        _zeros(copie, depart, min(tous[rang] if rang < len(tous) else bloc[1], bloc[1]))
+    for position, contenu, limite, _, _ in a_retirer:
         copie.seek(position + 4)
         copie.write(b"free")
         _zeros(copie, contenu, limite)
@@ -744,7 +750,9 @@ def vers_l_annonce(constat, auteur, vue_pk):
 
 
 REMARQUES_MAXIMUM = 10  # par personne et par constat : au-delà, c'est un appel qu'il faut
+A_LIRE = "Remarque du vendeur à\u00a0lire"
 RELANCE_JOURS = 7
+RELANCES_MAXIMUM = 3  # au-delà, ce n'est plus un rappel qu'il faut : la fiche continue de dire « sans réponse »
 TITRE_REMARQUE = "Constat de la maison : lire la remarque du vendeur"
 TITRE_RELANCE = "Constat de la maison : relancer "
 MOYENS = dict(AvisConstat._meta.get_field("moyen").choices)
@@ -792,16 +800,43 @@ def _relancer(maison, quand, auteur=None):
     """Une seule relance ouverte par maison : elle nomme ceux qui n'ont pas répondu, sept jours après."""
     muets = _sans_reponse(maison)
     ouvertes = maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE)
-    if not muets:
+    if not muets or not _encore_utile(maison):
         ouvertes.update(faite_le=quand)
         return
-    titre = (TITRE_RELANCE + " et ".join(str(p) for p in muets[:3]) + ", sans réponse")[:200]
+    if not ouvertes.exists() and len(relances_faites(maison)) >= RELANCES_MAXIMUM:
+        return
+    noms = " et ".join(str(p) for p in muets[:3])
+    if len(TITRE_RELANCE + noms) > 180:  # jamais un nom coupé au milieu
+        noms = f"{muets[0]} et {len(muets) - 1} autre{'s' if len(muets) > 2 else ''}" if len(muets) > 1 else str(muets[0])[:140]
+    titre = (TITRE_RELANCE + noms + ", sans réponse")[:200]
     if ouvertes.exists():
         ouvertes.update(titre=titre, pour_le=quand + timedelta(days=RELANCE_JOURS))
     else:
         dernier = remis(maison)[0]
         Tache.objects.create(titre=titre, maison=maison, pour_le=quand + timedelta(days=RELANCE_JOURS),
                              responsable=maison.responsable or auteur or dernier.remis_par)
+
+
+def _encore_utile(maison):
+    """Relancer n'a de sens que tant que la maison est en mandat et que le compromis n'est pas signé."""
+    from .models import Mandat, Vente
+    mandats = list(maison.mandats.all())  # avant le premier mandat, le constat vient d'être fait : on relance
+    finis = (Mandat.Etat.TERMINE, Mandat.Etat.RETRACTE, Mandat.Etat.VENDU, Mandat.Etat.HORS_SEGMENT)
+    if mandats and all(mandat.etat in finis for mandat in mandats):
+        return False
+    return not Vente.objects.filter(mandat__maison=maison, compromis_le__isnull=False).exists()
+
+
+def relances_faites(maison):
+    """Les jours où l'agent a coché une relance : c'est la trace de ses rappels au vendeur."""
+    return [timezone.localdate(t.faite_le) for t in maison.taches.filter(
+        faite_le__isnull=False, annulee_le__isnull=True, titre__startswith=TITRE_RELANCE).order_by("faite_le")]
+
+
+def relance_rouverte(tache):
+    """Une relance décochée redevient la seule ouverte : celle qui était revenue entre-temps s'efface."""
+    if tache.maison_id and tache.titre.startswith(TITRE_RELANCE):
+        tache.maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE).exclude(pk=tache.pk).delete()
 
 
 def apres_une_relance(tache, maintenant=None):
@@ -956,7 +991,7 @@ def liste_pour_le_notaire(constat):
     from .templatetags.affichage import jour_mois
     objets = list(constat.objets.all())
     lignes = [f"{constat.maison.adresse}, {constat.maison.commune} : ce qui reste et ce qui part, d’après le constat "
-              f"du {jour_mois(timezone.localdate(constat.scelle_le))}."]
+              f"du {jour_mois(timezone.localdate(constat.scelle_le)).rstrip('.')}."]
     for sort, titre in (("reste", "Reste dans la maison"), ("part", "Part avec le vendeur"),
                         ("a_voir", "Encore à décider")):
         noms = [o.nom for o in objets if o.sort == sort]
@@ -965,6 +1000,9 @@ def liste_pour_le_notaire(constat):
     if constat.relue_avec:
         lignes.append(f"Liste relue à voix haute avec {constat.relue_avec}"
                       + (f" ({constat.get_relue_qualite_display().lower()})." if constat.relue_qualite else "."))
+    for avis in constat.avis.filter(exact=True).select_related("personne", "note_par"):
+        lignes.append(f"Constat dit exact par {avis.personne} le {jour_mois(avis.dit_le or timezone.localdate(avis.quand))}"
+                      + (f" ({MOYENS[avis.moyen]}, noté par l’agent)." if avis.note_par_id else " (dans son espace en ligne)."))
     for avis in constat.avis.filter(exact=False).select_related("personne"):
         lignes.append(f"Remarque de {avis.personne} du {jour_mois(timezone.localdate(avis.quand))} : {avis.remarque}")
         lignes.append(f"Convenu le {jour_mois(timezone.localdate(avis.lu_le))} : {avis.suite}" if avis.lu_le
@@ -980,14 +1018,14 @@ def etat_chez_le_vendeur(maison):
     """Où en est la reconnaissance du constat par le vendeur, en quelques mots, l'essentiel d'abord."""
     from .templatetags.affichage import jour_mois
     if a_lire(maison):
-        return "Remarque du vendeur à lire"
+        return A_LIRE
     dernier = next(iter(remis(maison)), None)
     scelle = maison.constats.filter(scelle_le__isnull=False).first()
     if scelle is None:
         return ""
     if dernier is None or dernier.pk != scelle.pk:
         return "À remettre au vendeur"
-    lignes = reponses(dernier)
+    lignes = [l for l in reponses(dernier) if l["inscrit"]]
     exacts = [l for l in lignes if l["exact"]]
     if lignes and len(exacts) == len(lignes):
         return "Dit exact par le vendeur" if len(lignes) == 1 else f"Dit exact par les {len(lignes)} inscrits"
@@ -1026,7 +1064,8 @@ def a_rappeler_pour_la_vente(maison):
     if dernier is None or dernier.pk != scelle.pk:
         points.append("le constat n’est pas remis au vendeur")
     else:
-        points += [f"{l['personne']} n’a pas dit le constat exact" for l in reponses(dernier) if not l["exact"]]
+        points += [f"{l['personne']} n’a pas dit le constat exact" for l in reponses(dernier)
+                   if l["inscrit"] and not l["exact"]]
     plus_tard = [o.nom for o in scelle.objets.all() if o.sort == "a_voir"]
     if plus_tard:
         points.append(("une ligne reste à décider" if len(plus_tard) == 1 else f"{len(plus_tard)} lignes restent à décider")
@@ -1047,6 +1086,6 @@ def resume(maison):
     points = len(manques(constat))
     suite = (f" · {zones_a_faire} zone{'s' if zones_a_faire > 1 else ''} à faire" if zones_a_faire else
              f" · {points} point{'s' if points > 1 else ''} à régler" if points else " · prêt à sceller")
-    if constat.suite_de_id and etat == "Remarque du vendeur à lire":
+    if constat.suite_de_id and etat == A_LIRE:
         return f"{etat} · constat suivant en cours"
     return f"En cours · {nombre} vue{'s' if nombre > 1 else ''}" + suite

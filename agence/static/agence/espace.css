@@ -231,3 +231,4 @@ body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-apercu ~ .e-agent{max-h
 .e-constat__reference{font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (min-width:640px){.e-vues{grid-template-columns:repeat(3,minmax(0,1fr))}.e-constat-page .e-reponse .bouton--large{width:100%;max-width:420px}.e-constat-page .e-reponse__pli{max-width:420px}.e-constat-page .retour{margin-top:32px}}
 
+.e-reponse__garde--dit{color:var(--encre)}
