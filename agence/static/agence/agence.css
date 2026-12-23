@@ -1185,3 +1185,4 @@ button.bouton--lien{width:100%}
 @media (min-width:640px){.preuve__vues{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media print{.preuve__gestes{display:none}.preuve__page{padding:0;max-width:none}.preuve__vues{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .constat-ailleurs{margin:0 0 12px}
+.liste__texte .constat-resume__suite{display:block;white-space:normal}
