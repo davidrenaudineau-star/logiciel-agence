@@ -42,7 +42,7 @@
 <p class="piece-fichier"><input class="zone__fichier" id="id_fichier" name="fichier" type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime"><button type="submit" name="action" value="photo" class="bouton bouton--doux zone__envoi">Envoyer les photos</button></p>
 <section class="zone" id="elements" aria-labelledby="t-elements">
 <div class="zone__tete"><h2 id="t-elements">Élément par élément</h2></div>
-<p class="zone__quoi">{% if decrite and not decrite.non_vue and not p.exigeante %}Un point signalé la dernière fois attend sa réponse du jour : « Toujours là », ou son nouvel état.{% elif p.exigeante %}Ici, chaque point technique et chaque équipement reçoit une réponse, même « non vérifié », « pas essayé » ou « il n’y en a pas ».{% else %}Laissez vide ce qui n’appelle aucune remarque.{% endif %}</p>
+<p class="zone__quoi">{% if attend %}Un point signalé la dernière fois attend sa réponse du jour : « Toujours là », ou son nouvel état. « Rien n’a changé » le garde tel quel, avec sa date.{% elif p.exigeante %}Ici, chaque point technique et chaque équipement reçoit une réponse, même « non vérifié », « pas essayé » ou « il n’y en a pas ».{% else %}Laissez vide ce qui n’appelle aucune remarque.{% endif %}</p>
 {% for e in p.elements %}
 <fieldset class="element element--{{ e.echelle }}{% if e.a_signaler %} element--signale{% endif %}">
 <legend>{{ e.nom }}</legend>

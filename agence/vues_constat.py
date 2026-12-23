@@ -376,7 +376,7 @@ def constat_piece(request, pk, piece):
     fiche.refresh_from_db()
     ligne = next(p for p in releves_constat.pieces(fiche) if p["piece"].pk == la_piece.pk)
     avant, apres, rang, total = pieces_constat.voisines(fiche, la_piece)
-    decrite = releves_constat._decrite(la_piece) if fiche.suite_de_id else None
+    decrite = pieces_constat.decrite(la_piece) if fiche.suite_de_id else None
     if decrite:  # au second passage, chaque élément rappelle ce qui en avait été dit
         anciens = {e.nom: e for e in decrite.elements.all()}
         for element in ligne["elements"]:
@@ -386,8 +386,9 @@ def constat_piece(request, pk, piece):
             element.a_redire = utile and ancien.etat in pieces_constat.A_SIGNALER and not element.etat
             element.avant = pieces_constat.LIBELLES.get(ancien.etat, "") if utile else ""
             element.avant_remarque = ancien.remarque if utile else ""
+    attend = any(getattr(e, "a_redire", False) for e in ligne["elements"])
     courant = constats.courant(maison)
-    return render(request, "agence/constat_piece.html", {
+    return render(request, "agence/constat_piece.html", {"attend": attend,
         "onglet": "dossiers", "maison": maison, "constat": fiche, "p": ligne, "piece": ligne["piece"], "erreur": erreur,
         "saisie": saisie, "decrite": decrite, "sans_geste": fiche.moment == "acte", "avant": avant, "apres": apres, "rang": rang, "total": total,
         "ancien": courant is None or courant.pk != fiche.pk, "echelles": (
