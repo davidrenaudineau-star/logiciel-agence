@@ -1294,7 +1294,7 @@ textarea.js-grandit{field-sizing:content;overflow:hidden}
 .releve i{grid-column:1 / -1;font-style:normal;color:var(--second)}
 .releve--signale b{color:var(--retard)}
 .piece-note{margin:10px 0 0;font:400 15px/22px var(--texte)}
-@media (max-width:359px){.etats--visible,.etats--equipement{grid-template-columns:repeat(2,minmax(0,1fr))}.etats--declaration{grid-template-columns:1fr}.element--technique legend,.element--equipement legend,.element--declaration legend{padding-right:0;min-height:0;margin-top:44px}.element--technique .etats__a-part,.element--equipement .etats__a-part,.element--declaration .etats__a-part{left:0;right:auto;top:0}}
+@media (max-width:359px){.etats--visible,.etats--equipement{grid-template-columns:repeat(2,minmax(0,1fr))}.etats--declaration{grid-template-columns:1fr}.element--technique legend,.element--equipement legend,.element--declaration legend{padding-right:0}.element--technique .etats__a-part,.element--equipement .etats__a-part,.element--declaration .etats__a-part{position:static;grid-column:1 / -1;justify-self:start}}
 @media (min-width:520px) and (max-width:999px){.etats--technique{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:520px){.etats,.etats--equipement{grid-template-columns:repeat(4,minmax(0,1fr))}.releve li{grid-template-columns:42% minmax(0,1fr)}.releve b{text-align:left}.piece-photos{grid-template-columns:repeat(4,minmax(0,1fr))}}
 /* Compteurs, clés, signatures, écarts */
