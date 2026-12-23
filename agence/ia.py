@@ -14,7 +14,7 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_UP, Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -192,7 +192,7 @@ def etat(maintenant=None):
     par_usage = {l["usage"]: l for l in mois.filter(issue__in=PARTIES).values("usage").annotate(
         nombre=Count("pk"), cout=Sum("cout"), ecartees=Count("pk", filter=Q(issue=REFUSEE)))}
     parties = sum(l["nombre"] for l in par_usage.values())
-    moyenne = (depense / parties) if parties and depense else None
+    moyenne = (depense / parties).quantize(Decimal("0.01"), rounding=ROUND_UP) if parties and depense else None
     return {
         "allumee": reglages.get("ia_allumee") == "oui", "branchee": branchee(), "plafond": limite, "depense": depense,
         "reste": max(limite - depense, Decimal("0")), "atteint": depense + DEMANDE_PLEINE > limite,
