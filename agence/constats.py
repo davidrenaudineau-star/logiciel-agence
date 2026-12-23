@@ -122,6 +122,11 @@ def commencer(maison, auteur):
         return courant(maison)
 
 
+def _tout(constat):
+    """Les motifs et les réserves levées, tels que le constat les garde."""
+    return dict(constat.pas_vues) if isinstance(constat.pas_vues, dict) else {}
+
+
 def _motifs(constat):
     """Les zones pas vues et leur motif ; rien si ce champ a été abîmé (le scellé le dira)."""
     brut = constat.pas_vues
@@ -346,7 +351,7 @@ def ajouter(constat, auteur, zone, fichiers, maintenant=None):
 def _zone_vue(constat, zone, garder_le_motif=False):
     cles = absentes(constat) - {zone}
     constat.sans_objet = ",".join(cle for cle in NOMS if cle in cles)
-    constat.pas_vues = {cle: motif for cle, motif in _motifs(constat).items() if cle != zone or garder_le_motif}
+    constat.pas_vues = {cle: motif for cle, motif in _tout(constat).items() if cle != zone or garder_le_motif}
     constat.save(update_fields=["sans_objet", "pas_vues"])
 
 
@@ -394,7 +399,7 @@ def passer(constat, zone, motif):
         raise ValidationError("Dites en quelques mots quoi et pourquoi : cave fermée à clé, combles sans trappe…")
     cles = absentes(constat) - {zone}
     constat.sans_objet = ",".join(cle for cle in NOMS if cle in cles)
-    constat.pas_vues = {**_motifs(constat), zone: motif}
+    constat.pas_vues = {**{c: m for c, m in _tout(constat).items() if c != f"{zone}:levee"}, zone: motif}
     constat.save(update_fields=["sans_objet", "pas_vues"])
 
 
@@ -467,20 +472,47 @@ def propositions(constat):
     return [nom for nom in PROPOSES if nom.casefold() not in deja]
 
 
-def _deja_pas_vue(constat, cle):
-    """Ce qu'un constat précédent disait ne pas avoir vu dans cette zone, tant que personne ne l'a vue depuis."""
-    avant = constat.suite_de
-    while avant is not None:
-        motif = _motifs(avant).get(cle, "")
-        if motif or avant.vues.filter(zone=cle).exists():
-            return motif
+def _levee(constat, cle):
+    return isinstance(constat.pas_vues, dict) and bool(constat.pas_vues.get(f"{cle}:levee"))
+
+
+def _avant(constat):
+    """Les constats précédents, du plus récent au plus ancien."""
+    chaine, vus, avant = [], {constat.pk}, constat.suite_de
+    while avant is not None and avant.pk not in vus:
+        chaine.append(avant)
+        vus.add(avant.pk)
         avant = avant.suite_de
-    return ""
+    return chaine
+
+
+def _deja_pas_vue(constat, cle, chaine):
+    """Ce qu'un constat précédent disait ne pas avoir vu dans cette zone : (motif, ce constat). La réserve tient
+    tant qu'un constat n'a pas dit « vu aujourd'hui » : une photo du garage ne dit rien de la cave fermée."""
+    if _levee(constat, cle):
+        return "", None
+    for avant in chaine:
+        motif = _motifs(avant).get(cle, "")
+        if motif:
+            return motif, avant
+        if _levee(avant, cle):
+            break
+    return "", None
+
+
+@transaction.atomic
+def lever(constat, zone):
+    """« Vu aujourd'hui » : ce qu'un constat précédent n'avait pas pu voir dans la zone l'a été, photos à l'appui."""
+    constat = _prendre(constat)
+    if zone not in NOMS or not constat.vues.filter(zone=zone).exists():
+        raise ValidationError("Prenez d’abord en photo ce qui n’avait pas pu être vu.")
+    constat.pas_vues = {**(constat.pas_vues if isinstance(constat.pas_vues, dict) else {}), f"{zone}:levee": "oui"}
+    constat.save(update_fields=["pas_vues"])
 
 
 def zones(constat):
     """La liste de prises de vue, zone par zone : ses vues, et si elle manque encore."""
-    vues, hors, motifs = {}, absentes(constat), _motifs(constat)
+    vues, hors, motifs, chaine = {}, absentes(constat), _motifs(constat), _avant(constat)
     for vue in constat.vues.all():
         vues.setdefault(vue.zone, []).append(vue)
     lignes = []
@@ -492,9 +524,10 @@ def zones(constat):
         motif = motifs.get(cle, "")
         reglee = bool(siennes) or cle in hors or bool(motif)
         pas_reprise = constat.suite_de if constat.suite_de_id and not reglee else None
+        deja, deja_au = ("", None) if motif or cle in hors else _deja_pas_vue(constat, cle, chaine)
         lignes.append({"cle": cle, "nom": nom, "quoi": quoi, "vues": siennes, "absente": cle in hors and not siennes,
                        "pas_vue": motif, "facultative": facultative, "publiable": publiable,
-                       "pas_reprise": pas_reprise, "deja_pas_vue": _deja_pas_vue(constat, cle) if pas_reprise else "",
+                       "pas_reprise": pas_reprise, "deja_pas_vue": deja, "deja_au": deja_au,
                        "manque": not reglee and not constat.suite_de_id,
                        "a_refaire": sum(1 for vue in siennes if vue.alertes)})
     return lignes

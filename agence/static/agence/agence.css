@@ -1063,7 +1063,7 @@ button.bouton--lien{width:100%}
 .vues__lieu{display:flex;gap:6px;padding:0 8px 8px 10px}
 .vues__lieu input{padding:0 10px}
 .vues__lieu--attendu{border-color:var(--retard) !important}
-.vues__lieu button{flex:none;width:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:var(--action-fond);font:600 13px/1 var(--texte);color:var(--action);cursor:pointer}
+.vues__lieu button{flex:none;min-width:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:var(--action-fond);font:600 13px/1 var(--texte);color:var(--action);cursor:pointer}
 .vues__annonce button{min-height:44px;padding:0 10px;border:0;background:none;font:500 13px/16px var(--texte);color:var(--action);cursor:pointer;text-align:left}
 .vues__menu{position:absolute;top:0;right:0;grid-column:auto !important}
 .vues__menu summary{display:grid;place-items:center;width:44px;height:44px;list-style:none;cursor:pointer}
@@ -1087,7 +1087,8 @@ button.bouton--lien{width:100%}
 .vues__lieu button.fait{background:none;color:var(--second)}
 .vues__une > .vues__date:last-child{align-self:center}
 .objets--proposes .objets__nom{font-weight:400;color:var(--second)}
-.objets--proposes li{flex-wrap:nowrap;padding:0}
+.objets--proposes li{flex-wrap:nowrap;padding:6px 0}
+.objets--proposes .objets__choix > button{min-height:44px;margin:-6px 0}
 @media (max-width:359px){.objets--proposes .objets__nom{font-size:15px;line-height:20px}}
 .objets__sort{font:400 14px/20px var(--texte);color:var(--second)}
 .objets__choix{display:flex;align-items:center;gap:6px;position:relative}
@@ -1120,7 +1121,7 @@ button.bouton--lien{width:100%}
 .constat-sceller summary{display:flex;align-items:center;justify-content:center;list-style:none;cursor:pointer}
 .constat-sceller summary::-webkit-details-marker{display:none}
 .constat-sceller[open] summary{display:none}
-.constat-bilan{margin:0 0 8px;font:500 16px/24px var(--texte);color:var(--encre)}
+.constat-bilan{text-wrap:balance;margin:0 0 8px;font:500 16px/24px var(--texte);color:var(--encre)}
 .constat-sceller .note{margin:0 0 14px}
 .constat-suite summary{display:flex;align-items:center;justify-content:center;list-style:none;cursor:pointer}
 .constat-suite summary::-webkit-details-marker{display:none}

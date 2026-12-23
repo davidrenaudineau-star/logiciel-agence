@@ -39,6 +39,8 @@ def _geste(request, maison, fiche):
         constats.legender(fiche, _entier(request.POST.get("vue")), request.POST.get("legende", ""))
     elif action in ("absente", "presente"):
         constats.marquer(fiche, zone, absente=action == "absente")
+    elif action == "vu_depuis":
+        constats.lever(fiche, zone)
     elif action == "pas_vue":
         constats.passer(fiche, zone, request.POST.get("motif", ""))
     elif action == "noter":

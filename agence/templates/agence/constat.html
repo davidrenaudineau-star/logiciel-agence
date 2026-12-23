@@ -35,14 +35,15 @@
 <div class="zone__tete"><h2 id="t-{{ z.cle }}">{{ z.nom }}</h2>{% if z.vues %}<span class="zone__compte">{{ z.vues|length }}</span>{% endif %}</div>
 {% if z.absente %}<p class="zone__etat">{% if z.cle == "defauts" %}Aucun défaut photographié ce jour{% else %}La maison n’en a pas{% endif %}</p>
 {% elif z.pas_vue %}<p class="zone__etat">{% if z.vues %}Pas vu ce jour dans cette zone{% else %}Pas vue ce jour{% endif %} : {{ z.pas_vue }}</p>
-{% elif z.pas_reprise %}<p class="zone__etat zone__etat--renvoi">Pas reprise ce jour : voir <a href="{% url 'constat_ancien' maison.pk z.pas_reprise.pk %}#zone-{{ z.cle }}">le constat du {{ z.pas_reprise.scelle_le|jour_mois }}</a>.{% if z.deja_pas_vue %} Déjà pas vu alors : {{ z.deja_pas_vue }}.{% endif %}</p>{% endif %}
+{% elif z.pas_reprise %}<p class="zone__etat zone__etat--renvoi">Pas reprise ce jour : voir <a href="{% url 'constat_ancien' maison.pk z.pas_reprise.pk %}#zone-{{ z.cle }}">le constat du {{ z.pas_reprise.scelle_le|date:"j F" }}</a>.{% if z.deja_pas_vue %} Pas vu au constat du {{ z.deja_au.scelle_le|date:"j F" }} : {{ z.deja_pas_vue }}.{% endif %}</p>
+{% elif z.deja_pas_vue %}<p class="zone__etat zone__etat--renvoi">Pas vu au constat du {{ z.deja_au.scelle_le|date:"j F" }} : {{ z.deja_pas_vue }}.</p>{% endif %}
 {% if not constat.scelle_le and not z.absente and not z.pas_reprise %}{% if z.vues or not z.pas_vue %}<p class="zone__quoi">{{ z.quoi }}</p>{% endif %}{% endif %}
 {% if z.vues %}<ul class="vues">{% for vue in z.vues %}
 <li class="vues__une"><a href="{% url 'constat_vue' maison.pk vue.pk %}" aria-label="Ouvrir la {{ vue.get_genre_display|lower }} {{ forloop.counter }}, {{ z.nom }}">{% if vue.genre == "video" %}<span class="vues__video"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.500v9l7.500-4.500Z"/></svg>Vidéo</span>{% else %}<img src="{% url 'constat_vue' maison.pk vue.pk %}" alt="" loading="lazy">{% endif %}</a>
 <p class="vues__date{% if not constat.scelle_le and not ancien %} vues__date--menu{% endif %}"><span class="vues__depot">Déposée le </span><span class="insecable">{{ vue.deposee_le|date:"j N Y" }}</span>, <span class="insecable">{{ vue.deposee_le|date:"H \h i" }}</span>{% if vue.prise_le %}<br>Date de l’appareil : <span class="insecable">{{ vue.prise_le|date:"j N Y" }}</span>, <span class="insecable">{{ vue.prise_le|date:"H \h i" }}</span>{% endif %}</p>
 {% if vue.doutes and not constat.scelle_le %}<p class="vues__doute">À refaire ? {{ vue.doutes|join:", "|capfirst }}</p>{% endif %}
 {% if not constat.scelle_le %}<form method="post" class="vues__lieu js-lieu">{% csrf_token %}<input type="hidden" name="vue" value="{{ vue.pk }}"><input type="hidden" name="zone" value="{{ z.cle }}"><input type="hidden" name="action" value="legende">
-<input aria-label="Où a-t-elle été prise ?" name="legende" maxlength="60" value="{{ vue.legende }}" placeholder="{% if z.cle == 'defauts' %}Où ? Pignon nord…{% else %}Où ?{% endif %}"{% if vue.sans_lieu %} class="vues__lieu--attendu"{% endif %}><button type="submit" aria-label="Noter le lieu">OK</button></form>
+<input aria-label="Où a-t-elle été prise ?" name="legende" maxlength="60" value="{{ vue.legende }}" placeholder="{% if z.cle == 'defauts' %}Où ? Pignon nord…{% else %}Où ?{% endif %}"{% if vue.sans_lieu %} class="vues__lieu--attendu"{% endif %}><button type="submit" aria-label="Noter le lieu"{% if vue.legende %} class="fait"{% endif %}>{% if vue.legende %}Noté{% else %}OK{% endif %}</button></form>
 {% elif vue.legende %}<p class="vues__legende">{{ vue.legende }}</p>{% endif %}
 {% if not ancien %}{% if not constat.scelle_le %}<details class="vues__menu"><summary aria-label="Ce que vous pouvez faire de cette vue"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.500" cy="12" r="1.300"/><circle cx="12" cy="12" r="1.300"/><circle cx="17.500" cy="12" r="1.300"/></svg></summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="vue" value="{{ vue.pk }}"><input type="hidden" name="zone" value="{{ z.cle }}">
@@ -59,6 +60,7 @@
 <button type="submit" class="bouton bouton--doux zone__envoi">Envoyer</button>
 </form>
 {% if not z.pas_reprise %}<div class="zone__autres">{% if z.facultative and not z.vues %}<form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="absente" class="lien-discret">{% if z.cle == "defauts" %}Aucun défaut à photographier ce jour{% else %}La maison n’en a pas{% endif %}</button></form>{% endif %}
+{% if z.deja_pas_vue and z.vues %}<form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="vu_depuis" class="lien-discret">Vu aujourd’hui</button></form>{% endif %}
 {% if z.pas_vue %}<form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="presente" class="lien-discret">Retirer cette mention</button></form>
 {% elif z.cle != "defauts" %}<details class="zone__pas-vue"{% if ancre_erreur == "zone-"|add:z.cle and saisie.action == "pas_vue" %} open{% endif %}><summary>{% if z.vues %}Une partie pas vue{% else %}Pas pu la voir{% endif %}</summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}">
@@ -69,7 +71,7 @@
 
 <section class="zone" id="objets" aria-labelledby="t-objets">
 <div class="zone__tete"><h2 id="t-objets">Ce que le vendeur vous a dit laisser ou emporter</h2>{% if objets %}<span class="zone__compte">{{ objets|length }}</span>{% endif %}</div>
-{% if not constat.scelle_le %}<p class="zone__quoi">Un toucher par ligne, avec lui. S’il ne sait pas encore, ne touchez pas la ligne, ou mettez « plus tard » : cela se tranche à l’offre.</p>{% endif %}
+{% if not constat.scelle_le %}<p class="zone__quoi">Un toucher par ligne, avec lui. S’il ne sait pas encore, ne touchez pas la ligne, ou mettez «&nbsp;plus tard&nbsp;» : cela se tranche à l’offre.</p>{% endif %}
 {% if objets %}<ul class="objets">{% for objet in objets %}<li><span class="objets__nom">{{ objet.nom }}</span>
 {% if constat.scelle_le %}<span class="objets__sort">{{ objet.get_sort_display }}</span>{% else %}<form method="post" class="objets__choix">{% csrf_token %}<input type="hidden" name="objet" value="{{ objet.pk }}"><input type="hidden" name="action" value="objet_sort">
 {% for valeur, nom in sorts %}<button type="submit" name="sort" value="{{ valeur }}"{% if valeur == objet.sort %} aria-pressed="true"{% endif %}>{% if valeur == "reste" %}Reste{% elif valeur == "part" %}Part{% else %}Plus tard{% endif %}</button>{% endfor %}

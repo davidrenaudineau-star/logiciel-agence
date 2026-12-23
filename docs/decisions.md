@@ -296,3 +296,23 @@ Le fondateur n'a pas d'avocat pour l'instant : l'équipe juridique a répondu el
 Restes de confort : statut et numéro RSAC d'un agent commercial dans le bloc des courriels ; libellés du réglage qui se chevauchent à 320 px ; date de l'avis de réception et copie de la preuve ; nom et adresse du destinataire dans la lettre ; signaler au titulaire un contrôle ancien fait sur un permis.
 
 Notes : voir le journal du tableau de bord.
+
+## 34. Constat de la maison à la prise de mandat (23 décembre 2026)
+
+Demande du fondateur (22 décembre) : des photos et des vidéos à la prise du bien, « comme dans la vraie vie », faciles à faire au téléphone. L'écran s'ouvre depuis la maison, dès que le mandat existe.
+
+- **Une liste de prises de vue, zone par zone** (quatorze zones, de la façade aux défauts visibles) : pour chacune, ce qu'il faut prendre. Une zone se règle par des vues, par « la maison n'en a pas » (zones facultatives), ou par « pas pu la voir » avec un motif écrit, y compris « une partie pas vue » quand la zone a déjà des vues. Le constat dit ainsi ce qui n'a pas été vu, au lieu de le taire.
+- **Chaque vue est datée** par sa date de dépôt, toujours affichée ; la date de l'appareil vient en second. Une photo sombre, trop petite ou peut-être floue est signalée sans être refusée. Le lieu de prise de vue est effacé des photos et des vidéos. Chaque vue peut dire où elle a été prise ; un défaut doit le dire avant le scellé.
+- **Ce que le vendeur a dit laisser ou emporter** : dix-neuf lignes proposées d'un toucher, plus les lignes libres ; « plus tard » n'empêche pas de sceller. Le constat écrit avec qui la liste a été relue, ou qu'elle ne l'a pas été.
+- **Le scellé** : un bilan, puis une confirmation ; les notes encore à l'écran partent avec lui. Ensuite rien ne change par aucun chemin, et le constat ne se supprime pas. Une empreinte couvre ce qui est écrit, les dates, l'auteur et chaque fichier gardé ; l'écran la revérifie (les fichiers au plus toutes les cinq minutes) et le dit si elle ne correspond plus.
+- **Le constat suivant** complète ou corrige : il ne montre que ce qui est repris ce jour-là, renvoie au précédent pour le reste (« pas reprise ce jour »), et garde écrite une réserve ancienne (« pas vu au constat du… ») jusqu'à « vu aujourd'hui », photos à l'appui. Les anciens constats restent consultables.
+- **Ce que l'écran ne dit pas** : rien sur la valeur du constat en cas de désaccord. Ce n'est pas un état des lieux contradictoire, le vendeur ne le signe pas et rien ne lui est envoyé.
+- Une photo du constat peut être reprise dans l'annonce, sauf celles des zones techniques et des défauts.
+
+Pour le juriste : valeur d'un constat fait par l'agent seul ; envoi d'une copie au vendeur et sa signature ; durée de conservation des photos et des vidéos d'un intérieur (et la voix du vendeur dans une vidéo) ; mention du nom de la personne avec qui la liste a été relue.
+
+À trancher par le fondateur, sans urgence : envoyer ou non une copie du constat au vendeur ; l'imposer ou non avant la mise en ligne de l'annonce.
+
+Restes de confort : lecture d'une vidéo par morceaux (iPhone) ; vignettes allégées ; empreinte sans clé secrète (qui a la base peut la recalculer) ; photo d'un ancien constat non reprenable dans l'annonce ; un écran périmé qui scelle écrase des notes enregistrées ailleurs ; ligne tapée dans « Autre chose » sans toucher un bouton, perdue au scellé ; rappel « dernier constat il y a X jours » avant le compromis ; vraies vidéos d'iPhone et d'Android à essayer avant la mise en ligne ; plan de la maison (relevé au téléphone, mise au propre par l'IA) : pas commencé.
+
+Notes : voir le journal du tableau de bord.

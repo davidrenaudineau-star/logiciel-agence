@@ -132,13 +132,17 @@ document.querySelectorAll(".js-lieu").forEach(function (formulaire) {
     fetch(window.location.href.split("#")[0], {method: "POST", body: new FormData(formulaire),
       headers: {"X-Requested-With": "fetch"}, credentials: "same-origin"})
       .then(function (reponse) {
-        if (!reponse.ok) { throw new Error("refus"); }
+        if (!reponse.ok || reponse.redirected) { throw new Error("refus"); }
+        return reponse.json();
+      })
+      .then(function (donnees) {
+        if (!donnees || donnees.fait !== true) { throw new Error("refus"); }
         garde = envoi;
         champ.classList.remove("vues__lieu--attendu");
         bouton.textContent = "Noté";
         bouton.classList.add("fait");
       })
-      .catch(function () { bouton.textContent = "OK"; bouton.classList.remove("fait"); champ.classList.add("vues__lieu--attendu"); });
+      .catch(function () { bouton.textContent = "Non noté"; bouton.classList.remove("fait"); champ.classList.add("vues__lieu--attendu"); });
   }
   champ.addEventListener("change", function () { noter(); });
   champ.addEventListener("input", function () { bouton.textContent = "OK"; bouton.classList.remove("fait"); });

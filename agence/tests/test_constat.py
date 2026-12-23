@@ -401,7 +401,22 @@ class ConstatDeLaMaison(_Socle):
         self.assertEqual(suivant.pas_vues, {})  # rien n'est dit « ce jour » que personne n'a dit ce jour-là
         page = self.client.get(self.ecran)
         self.assertContains(page, "Pas reprise ce jour")
-        self.assertContains(page, "Déjà pas vu alors : Cave fermée à clé")  # jamais vue : elle ne devient pas « vue »
+        self.assertContains(page, "Pas vu au constat du")  # jamais vue : elle ne devient pas « vue »
+        self.assertContains(page, ": Cave fermée à clé.")
+        # Une photo du garage ne dit rien de la cave : la réserve reste écrite, jusqu'à « Vu aujourd'hui ».
+        page = self.client.post(self.ecran, {"action": "vu_depuis", "zone": "annexes"})
+        self.assertContains(page, "Prenez d’abord en photo")
+        self.client.post(self.ecran, {"action": "ajouter", "zone": "annexes", "fichier": self._photo(60)})
+        page = self.client.get(self.ecran)
+        self.assertContains(page, ": Cave fermée à clé.")
+        self.assertContains(page, "Vu aujourd’hui")
+        zone = next(z for z in constats.zones(Constat.objects.get(pk=suivant.pk)) if z["cle"] == "annexes")
+        self.assertEqual((zone["deja_pas_vue"], zone["deja_au"].pk), ("Cave fermée à clé", constat.pk))
+        self.client.post(self.ecran, {"action": "vu_depuis", "zone": "annexes"})
+        self.assertNotContains(self.client.get(self.ecran), "Cave fermée à clé")
+        constats.retirer(Constat.objects.get(pk=suivant.pk), self.titulaire, suivant.vues.get(zone="annexes").pk)
+        Constat.objects.filter(pk=suivant.pk).update(pas_vues={})
+        page = self.client.get(self.ecran)
         self.assertNotContains(page, "Pas vue ce jour")
         self.assertContains(page, "Dire ce qui a changé")
         self.assertIn("1 point à régler", constats.resume(self.maison))
