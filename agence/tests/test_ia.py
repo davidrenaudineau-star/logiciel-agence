@@ -190,6 +190,13 @@ class PilotageDeLIA(TestCase):
                         "Terrasse de 10 m."):
             self.assertTrue(ia.inventions(invente, maison + " Visite à 14:30."), invente)
         self.assertLess(self._temps(lambda: ia.inventions("a" * 40000, "b" * 40000)), 2)
+        annonce = "6 pièces, dont 4 chambres. 4 chambres dont 1 suite. Honoraires : 6 %. Piscine 10 x 5 m."
+        for juste in ("La maison compte 4 chambres.", "6 pièces avec 4 chambres et 1 suite.", "Deux points à retenir.",
+                      "Piscine de 5 x 10 m."):
+            self.assertEqual(ia.inventions(juste, annonce), [], juste)
+        for invente in ("5 chambres.", "7 pièces.", "2 suites.", "Baisser les honoraires de deux points.", "Payable en trois temps."):
+            self.assertTrue(ia.inventions(invente, annonce), invente)
+        self.assertLess(self._temps(lambda: ia.inventions("DPE" + " " * 40000 + "Z", annonce)), 2)
         dossier = "Visites les 15/12/2026, 17/12/2026 et 19/12/2026 à 14h30 : 3 visites, 1 offre à 860 000 €."
         for juste in ("Une offre reçue le samedi 19 décembre.", "Visites mardi 15, jeudi 17 et samedi 19 décembre.",
                       "Trois visites en décembre 2026.", "Offre reçue le 19/12.", "Les deux premières visites.",

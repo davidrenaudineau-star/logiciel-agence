@@ -322,8 +322,9 @@ _NOMBRE = re.compile(r"(?<![^\W_])(?<!\u27e6)(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|
 _M = r"(?:\s?(?:m|mètres?)\b)"
 _PAIRE = re.compile(rf"(?<![^\W_])(\d{{1,3}}(?:,\d{{1,2}})?)(?:{_M}?\s?[x×]\s?|{_M}\s(?:sur|par)\s|\s(?:sur|par)\s(?=\d+(?:,\d+)?{_M}))"
                     rf"(\d{{1,3}}(?:,\d{{1,2}})?){_M}?(?!,?\d|\s?[€%])", re.I)  # « piscine de 10 x 5 m »
-_TOURNURE = re.compile(r"\b(?:deux|trois|quatre|cinq)\s+((?:(?:grandes?|autres|bonnes|seules)\s+)?(?:options?|pistes?|points?|"
-                       r"possibilités?|solutions?|étapes?|choix|scénarios?|raisons?|questions?|axes?|temps|remarques?)\b)", re.I)
+_TOURNURE = re.compile(r"\b(?:deux|trois|quatre|cinq)\s+((?:(?:grandes?|autres|bonnes|seules)\s+)?(?:options?|pistes?|"
+                       r"points?(?=\s+à\s+(?:retenir|noter|voir|traiter|régler)|\s*:)|"
+                       r"possibilités?|solutions?|étapes?|choix|scénarios?|raisons?|questions?|axes?|remarques?)\b)", re.I)
 _POINT = re.compile(r"(?<![\d.,])(\d+)\.(\d{1,2})(?![\d.])")  # « 1.5 % » est une décimale
 _ABREGE = re.compile(r"(?<![\w,.])(\d+)(?:,(\d{1,3}))?\s?(k|K|M)\s?(?:€|euros?\b|eur\b)", re.I)
 _DATE = re.compile(r"(?<![\d/])(?<!\d\.)(?:(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?![\d/])(?!\.\d)")
@@ -362,9 +363,9 @@ _COMPOSITION = {"garage", "parking", "place", "terrasse", "cheminée", "dépenda
                 "cave", "bureau", "chambre", "salle", "piscine", "balcon", "cellier", "dressing", "véranda", "studio",
                 "annexe", "grenier", "jardin", "lot", "box", "toilette", "sanitaire", "appartement", "logement", "gîte"}
 _DPE = re.compile(r"\b(?:DPE|GES|classe(?:ment)?(?: énergie| climat| énergétique)?|class[ée]e?|étiquette(?: énergie| climat)?)"
-                  r"\s*:?\s*(?:en\s+)?([A-G])\b(?!['’])")
+                  r"[ \t\u00a0]{0,3}(?::[ \t\u00a0]{0,3})?(?:en[ \t\u00a0]{1,3})?([A-G])\b(?!['’])")
 _LIBELLE = re.compile(r"(?<![a-zà-öø-ÿœ])([a-zà-öø-ÿœ]{3,})[ \t\u00a0]*:[ \t\u00a0]*(\d+)(?![\d \u00a0\u202f.,/]*[\d€%])", re.I)
-_DONT = re.compile(r"(?:\bdont" + _BLANC + r"|\()(\d+|" + "|".join(_CHIFFRE_DE) + r")\b", re.I)
+_DONT = re.compile(r"(?:\bdont" + _BLANC + r"|\()(?=(\d+|" + "|".join(_CHIFFRE_DE) + r")\b)", re.I)
 _PAS_UN_NOM = {"des", "sur", "pour", "est", "ont", "qui", "que", "par", "dans", "avec", "sont", "ans", "fois", "les", "aux",
                "depuis", "avant", "après", "mais", "puis", "dont", "ainsi", "chez", "entre", "vers", "sous", "ont", "été",
                "euro", "euros", "eur"}
@@ -498,7 +499,7 @@ def _mesures(texte):
     texte = _JETON_RESTANT.sub(" ", re.sub(r"\u27e6[^\u27e7]*\u27e7", " ", texte))
     dates = {(int(j or j2), int(m or m2), int(a or a2) % 100) for j, m, a, j2, m2, a2 in _DATE.findall(texte)}
     texte = _ABREGE.sub(_en_entier, _POINT.sub(r"\1,\2", _DATE.sub(f" {_ICI} ", texte)))
-    nombres = {(f"{a} x {b}", "m") for a, b in _PAIRE.findall(texte)}  # deux dimensions vont ensemble
+    nombres = {(" x ".join(sorted((a, b))), "m") for a, b in _PAIRE.findall(texte)}  # deux dimensions vont ensemble
     texte = _PAIRE.sub(" ", texte)
     for entier, decimales, unite in _NOMBRE.findall(texte):
         valeur = re.sub(r"\D", "", entier).lstrip("0") or "0"
