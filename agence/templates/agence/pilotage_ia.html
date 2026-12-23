@@ -9,38 +9,41 @@
 <h1>Pilotage de l’IA</h1>
 <p class="guide guide--petit">Vous décidez ici de ce que l’IA a le droit de faire, et pour combien. Vous seul voyez cet écran.</p>
 </header>
-{% if not etat.branchee %}<p class="note note--bloc ia-etat">Aucun service d’IA n’est relié au logiciel pour l’instant : rien ne part, rien ne coûte. Vos réglages sont gardés pour le jour où il le sera.</p>
+{% if not etat.branchee %}<p class="note note--bloc ia-etat">{% if etat.appels %}Le service d’IA n’est plus relié au logiciel : plus rien ne part.{% elif etat.allumee %}Autorisée, mais en attente : aucun service d’IA n’est encore relié au logiciel. Rien ne part, rien ne coûte.{% else %}Aucun service d’IA n’est encore relié au logiciel : rien ne part, rien ne coûte. Vos réglages sont gardés pour le jour où il le sera.{% endif %}</p>
 {% elif etat.atteint and etat.allumee %}<p class="note note--alerte note--bloc ia-etat">Le plafond du mois est atteint : l’IA s’est arrêtée seule. Le logiciel continue sans elle jusqu’au 1<sup>er</sup> du mois, ou jusqu’à ce que vous releviez le plafond.</p>{% endif %}
 <section class="ia-mois" aria-label="Ce mois-ci">
 <p class="ia-mois__chiffre"><b>{{ etat.depense|floatformat:2 }} €</b><span>dépensés ce mois, sur {{ etat.plafond|floatformat:"-2" }} €</span></p>
 <p class="ia-mois__jauge" aria-hidden="true"><span style="width:{% widthratio etat.depense etat.plafond|default:1 100 %}%"></span></p>
-<p class="ia-mois__suite">{{ etat.appels }} demande{{ etat.appels|pluralize }} ce mois. Le coût est une estimation du logiciel, pas la facture du fournisseur.</p>
+<p class="ia-mois__suite">{% if etat.appels %}{{ etat.appels }} texte{{ etat.appels|pluralize }} demandé{{ etat.appels|pluralize }} ce mois{% else %}Aucun texte demandé ce mois{% endif %}{% if etat.ecartees %}, dont {{ etat.ecartees }} écarté{{ etat.ecartees|pluralize }} (payé{{ etat.ecartees|pluralize }} quand même){% endif %}. Le coût est une estimation du logiciel, pas la facture du service.</p>
 </section>
+{% if etat.allumee %}<form method="post" class="ia-urgence">{% csrf_token %}<button type="submit" name="action" value="eteindre" class="bouton bouton--doux bouton--large">Tout éteindre maintenant</button></form>{% endif %}
 <form method="post" class="saisie" novalidate>{% csrf_token %}
 {% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
-<label class="case ia-general"><input type="checkbox" name="allumee" value="oui"{% if etat.allumee %} checked{% endif %}><span><b>L’IA est allumée</b><i>Décochée, plus rien ne part vers l’IA, quel que soit l’usage.</i></span></label>
+<label class="case ia-general"><input type="checkbox" name="allumee" value="oui"{% if etat.allumee_saisie %} checked{% endif %}><span><b>Autoriser l’IA</b><i>Sans cette autorisation, rien ne part vers l’IA, quel que soit l’usage.</i></span></label>
 <h2 class="ia-titre">Ce qu’elle a le droit de faire</h2>
 <div class="ia-usages">
-{% for u in etat.usages %}<label class="case ia-usage"><input type="checkbox" name="usage_{{ u.usage.cle }}" value="oui"{% if u.allume %} checked{% endif %}><span><b>{{ u.usage.nom }}</b><i>{{ u.usage.quoi }} {{ u.usage.garde }}</i></span></label>
+{% for u in etat.usages %}<label class="case ia-usage"><input type="checkbox" name="usage_{{ u.usage.cle }}" value="oui"{% if u.saisi %} checked{% endif %}><span><b>{{ u.usage.nom }}</b><i>{{ u.usage.quoi }} {{ u.usage.garde }}</i>{% if u.mois %}<i class="ia-usage__mois">Ce mois : {{ u.mois.nombre }} texte{{ u.mois.nombre|pluralize }}, {{ u.mois.cout|floatformat:2 }} €{% if u.mois.ecartees %}, {{ u.mois.ecartees }} écarté{{ u.mois.ecartees|pluralize }}{% endif %}</i>{% endif %}</span></label>
 {% endfor %}</div>
 <h2 class="ia-titre">Plafond du mois</h2>
-<div class="groupe"><p class="champ champ--aide-dessous"><label for="id_plafond"><span>Dépense au plus, en euros</span><i>Arrivée à ce montant, l’IA s’arrête seule jusqu’au mois suivant. Au départ : {{ plafond_depart|floatformat:"-2" }} €.</i></label><input id="id_plafond" name="plafond" inputmode="decimal" value="{{ saisie_plafond }}" maxlength="8"></p></div>
+<div class="groupe"><p class="champ champ--aide-dessous ia-plafond"><label for="id_plafond"><span>Dépense au plus, par mois</span><i>Arrivée à ce montant, l’IA s’arrête seule jusqu’au mois suivant. Au départ : {{ plafond_depart|floatformat:"-2" }} €.</i></label><span class="ia-plafond__valeur"><input id="id_plafond" name="plafond" inputmode="decimal" value="{{ saisie_plafond }}" maxlength="8"><span aria-hidden="true">€</span></span></p></div>
+<p class="note ia-repere">{% if etat.mesure %}Ce mois, un texte coûte en moyenne {{ etat.par_texte|floatformat:2 }} € : ce plafond en permet environ {{ etat.textes }}.{% else %}Un texte coûte au plus 10 centimes environ : ce plafond en permet au moins {{ etat.textes }} par mois.{% endif %} Réglez aussi une limite de dépense chez le service d’IA : c’est elle qui fait foi.</p>
 <div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
 </form>
 <section class="ia-regles" aria-label="Ce qui ne se règle pas">
 <h2 class="ia-titre">Ce qui ne se règle pas</h2>
 <ul>
-<li>L’IA n’écrit ni prix, ni date, ni montant de son cru : une réponse qui en contient est écartée.</li>
+<li>Un chiffre, une date ou une règle de droit qui ne viennent pas du dossier font écarter la réponse. L’agent relit toujours.</li>
 <li>Les pièces d’identité et les justificatifs de fonds ne partent jamais vers l’IA.</li>
-<li>Courriels, téléphones et IBAN sont masqués avant l’envoi, puis remis dans la réponse.</li>
+<li>Courriels, téléphones, IBAN et noms des clients sont masqués avant l’envoi, puis remis dans la réponse. L’adresse de la maison, elle, part : l’IA en a besoin pour écrire.</li>
 <li>Rien de ce que l’IA écrit ne part chez un client sans qu’un agent l’ait relu.</li>
 <li>Quand l’IA ne répond pas, le logiciel continue sans elle.</li>
 </ul>
 </section>
 <section class="ia-journal" aria-label="Dernières demandes">
 <h2 class="ia-titre">Dernières demandes</h2>
-{% if journal %}<ul>{% for l in journal %}<li><span class="ia-journal__quoi"><b>{{ l.usage }}</b><span>{{ l.issue }}{% if l.appel.objet %} · {{ l.appel.objet }}{% endif %}</span></span><span class="ia-journal__quand"><span class="insecable">{{ l.appel.quand|jour_mois }}, {{ l.appel.quand|date:"H \h i" }}</span>{% if l.appel.cout %}<span class="insecable">{% if l.appel.cout < 0.01 %}moins de 0,01 €{% else %}{{ l.appel.cout|floatformat:2 }} €{% endif %}</span>{% endif %}</span></li>{% endfor %}</ul>
-<p class="note">Le journal garde l’usage, l’issue et le coût. Il ne garde jamais le texte.</p>
+{% if journal %}<ul>{% for l in journal %}<li><span class="ia-journal__quoi"><b>{{ l.usage }}</b><span>{{ l.issue }}</span>{% if l.appel.objet or l.qui %}<span>{% if l.qui %}{{ l.qui }}{% if l.appel.objet %}, {% endif %}{% endif %}{{ l.appel.objet }}</span>{% endif %}</span><span class="ia-journal__quand"><span class="insecable">{{ l.appel.quand|jour_mois }}, {{ l.appel.quand|date:"G \h i" }}</span>{% if l.appel.cout %}<span class="insecable">{% if l.appel.cout < 0.01 %}moins de 0,01 €{% else %}{{ l.appel.cout|floatformat:2 }} €{% endif %}</span>{% endif %}</span></li>{% endfor %}</ul>
+<p class="note">Le journal garde l’usage, l’agent, le dossier, l’issue et le coût. Il ne garde jamais le texte : le texte envoyé au client reste dans son dossier.</p>
 {% else %}<p class="note">Aucune demande pour l’instant.</p>{% endif %}
+{% if recents %}<p class="note ia-recents">Derniers réglages : {% for r in recents %}<span class="insecable">{{ r.quand|jour_mois }}</span> par {{ r.auteur.first_name|default:r.auteur.username }} ({{ r.detail }}){% if not forloop.last %} ; {% endif %}{% endfor %}.</p>{% endif %}
 </section>
 {% endblock %}

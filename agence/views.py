@@ -1291,13 +1291,7 @@ def reglage_termites(request):
 
 def _ia_resume():
     from . import ia
-    if not ia.allumee():
-        return "Éteinte"
-    etat = ia.etat()
-    if etat["atteint"]:
-        return "Plafond du mois atteint"
-    allumes = sum(1 for u in etat["usages"] if u["allume"])
-    return f"Allumée · {allumes} usage{'s' if allumes > 1 else ''} · {etat['depense']:.2f} € ce mois".replace(".", ",")
+    return ia.resume()
 
 
 @reserve_a_l_agence
@@ -1309,16 +1303,27 @@ def pilotage_ia(request):
     erreur = ""
     if request.method == "POST":
         try:
-            changements = ia.regler(request.user, request.POST)
+            if request.POST.get("action") == "eteindre":
+                changements = ia.eteindre(request.user)
+            else:
+                changements = ia.regler(request.user, request.POST)
         except ValidationError as refus:
             erreur = refus.messages[0]
         else:
-            messages.success(request, "Enregistré : " + " ; ".join(changements) + "." if changements else "Rien n’a changé.")
+            messages.success(request, ("Enregistré : " + " ; ".join(changements) + ".") if changements else "Rien n’a changé.")
             return redirect("pilotage_ia")
     etat = ia.etat()
+    if erreur:  # ce qui venait d'être coché ou tapé reste à l'écran
+        etat["allumee_saisie"] = request.POST.get("allumee") == "oui"
+        for u in etat["usages"]:
+            u["saisi"] = request.POST.get(f"usage_{u['usage'].cle}") == "oui"
+    else:
+        etat["allumee_saisie"] = etat["allumee"]
+        for u in etat["usages"]:
+            u["saisi"] = u["allume"]
     return render(request, "agence/pilotage_ia.html", {
-        "onglet": "dossiers", "erreur": erreur, "etat": etat, "journal": ia.journal(),
-        "saisie_plafond": request.POST.get("plafond") if erreur else f"{etat['plafond']:.2f}".rstrip("0").rstrip("."),
+        "onglet": "dossiers", "erreur": erreur, "etat": etat, "journal": ia.journal(), "recents": ia.reglages_recents(),
+        "saisie_plafond": request.POST.get("plafond", "") if erreur else f"{etat['plafond']:.2f}".replace(".00", "").replace(".", ","),
         "plafond_depart": ia.PLAFOND_DEPART})
 
 

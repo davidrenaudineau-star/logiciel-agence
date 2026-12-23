@@ -210,7 +210,7 @@ class Command(BaseCommand):
         lundi = (matin - timedelta(days=matin.weekday() + 7)).date()  # la semaine passée
         CompteRendu.objects.create(
             mandat=maisons[2].mandats.first(), semaine_du=lundi,
-            chiffres={"visites": 1, "demandes": 4, "vues": 268},
+            chiffres={"visites": 1, "demandes": 4, "vues": 268, "repris": True},  # écrit par l'agent : il ne suit plus les faits
             texte="Bonjour,\n\nUne visite cette semaine, avec un acheteur qui cherche à Ventabren depuis six mois. "
                   "Il a apprécié la vue et le calme. Son financement est vérifié.\n\n"
                   "Nous attendons son retour d’ici mardi.",

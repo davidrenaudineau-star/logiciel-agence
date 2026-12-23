@@ -1,20 +1,23 @@
 """Le seul point de passage vers l'IA.
 
-Aucun autre fichier du logiciel n'appelle un fournisseur d'IA. Tout passe par `demander`, qui applique dans l'ordre :
-l'interrupteur général et celui de l'usage, le plafond du mois, le masquage des coordonnées, l'appel, le contrôle de
-la réponse, le journal. Quand une étape dit non, `demander` rend le texte de repli : le logiciel continue sans IA.
+Aucun autre fichier du logiciel n'appelle un service d'IA. Tout passe par `demander`, qui applique dans l'ordre :
+l'interrupteur général et celui de l'usage, le masquage des coordonnées, le plafond du mois (la dépense est réservée
+avant l'appel), l'appel, le contrôle de la réponse, le journal. Quand une étape dit non, `demander` rend le texte de
+repli : le logiciel continue sans IA.
 
-Aujourd'hui aucun fournisseur n'est branché : rien ne part, rien ne coûte. Brancher un fournisseur est une dépense,
-donc une décision du fondateur.
+Aujourd'hui aucun service n'est relié : rien ne part, rien ne coûte. En relier un est une dépense, donc une décision
+du fondateur.
 """
 
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
-from django.db.models import Sum
+from django.db import transaction
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from .models import AppelIA, Journal, Reglage
@@ -24,7 +27,7 @@ from .models import AppelIA, Journal, Reglage
 class Usage:
     cle: str
     nom: str
-    quoi: str  # ce que l'IA fait, dit à l'agent
+    quoi: str  # ce que l'IA fait, dit au dirigeant
     garde: str  # ce que l'humain garde
 
 
@@ -45,26 +48,32 @@ PLAFOND_MAXIMUM = Decimal("500")
 TARIF_ENTREE = Decimal("2.2")  # euros par million de jetons, traitement en Europe compris : une estimation, pas une facture
 TARIF_SORTIE = Decimal("11")
 TEXTE_MAXIMUM = 60_000  # caractères envoyés au plus par demande
+CONSIGNE_MAXIMUM = 4_000
+SORTIE_MAXIMUM = 4_000  # jetons que le service a le droit d'écrire par demande
+JETONS_MAXIMUM = 10_000_000  # au-delà, le compte rendu du service est tenu pour faux
+DEMANDE_PLEINE = ((Decimal(TEXTE_MAXIMUM + CONSIGNE_MAXIMUM) / 3) * TARIF_ENTREE + SORTIE_MAXIMUM * TARIF_SORTIE) / 1_000_000
 
-ETEINTE, USAGE_ETEINT, PLAFOND, SANS_FOURNISSEUR, INTERDIT, PANNE, REFUSEE, FAIT = (
-    "eteinte", "usage_eteint", "plafond", "sans_fournisseur", "interdit", "panne", "refusee", "fait")
+ETEINTE, USAGE_ETEINT, PLAFOND, SANS_SERVICE, INTERDIT, PANNE, REFUSEE, FAIT, EN_COURS = (
+    "eteinte", "usage_eteint", "plafond", "sans_service", "interdit", "panne", "refusee", "fait", "en_cours")
 ISSUES = {
     FAIT: "Réponse de l’IA", ETEINTE: "IA éteinte", USAGE_ETEINT: "Usage éteint", PLAFOND: "Plafond du mois atteint",
-    SANS_FOURNISSEUR: "Aucun fournisseur branché", INTERDIT: "Pièce qui ne part jamais vers l’IA",
-    PANNE: "Le fournisseur n’a pas répondu", REFUSEE: "Réponse écartée : un chiffre ou une date qui ne venait pas du dossier",
+    SANS_SERVICE: "Aucun service d’IA relié", INTERDIT: "Pièce qui ne part jamais vers l’IA",
+    PANNE: "Le service d’IA n’a pas répondu", EN_COURS: "Demande interrompue",
+    REFUSEE: "Réponse écartée : un chiffre, une date ou une règle absents du dossier",
 }
+PARTIES = (FAIT, REFUSEE, PANNE, EN_COURS)  # les demandes qui ont quitté le logiciel
 
-_fournisseur = None  # une fonction (consigne, texte) -> (réponse, jetons lus, jetons écrits), ou rien
+_service = None  # une fonction (consigne, texte, sortie_maximum) -> (réponse, jetons lus, jetons écrits), ou rien
 
 
 def brancher(fonction):
-    """Branche le fournisseur. N'est appelée nulle part dans le logiciel tant que la dépense n'est pas décidée."""
-    global _fournisseur
-    _fournisseur = fonction
+    """Relie le service d'IA. N'est appelée nulle part dans le logiciel tant que la dépense n'est pas décidée."""
+    global _service
+    _service = fonction
 
 
 def branchee():
-    return _fournisseur is not None
+    return _service is not None
 
 
 @dataclass(frozen=True)
@@ -80,23 +89,30 @@ class Reponse:
 
 # --- Réglages -------------------------------------------------------------------------------------------------------
 
-def _vrai(cle):
-    return Reglage.valeur_de(cle) == "oui"
+def _reglages():
+    return dict(Reglage.objects.filter(cle__startswith="ia_").values_list("cle", "valeur"))
+
+
+def _plafond(reglages):
+    try:
+        valeur = Decimal(reglages.get("ia_plafond", str(PLAFOND_DEPART)))
+    except InvalidOperation:
+        return PLAFOND_DEPART
+    if not valeur.is_finite() or not 0 <= valeur <= PLAFOND_MAXIMUM:  # une valeur tordue en base ne lève jamais le plafond
+        return PLAFOND_DEPART
+    return valeur
 
 
 def allumee():
-    return _vrai("ia_allumee")
+    return _reglages().get("ia_allumee") == "oui"
 
 
 def usage_allume(cle):
-    return cle in USAGES and _vrai(f"ia_usage_{cle}")
+    return cle in USAGES and _reglages().get(f"ia_usage_{cle}") == "oui"
 
 
 def plafond():
-    try:
-        return Decimal(Reglage.valeur_de("ia_plafond", str(PLAFOND_DEPART)))
-    except InvalidOperation:
-        return PLAFOND_DEPART
+    return _plafond(_reglages())
 
 
 def _debut_du_mois(maintenant=None):
@@ -109,6 +125,11 @@ def depense_du_mois(maintenant=None):
     return total or Decimal("0")
 
 
+def euros(montant):
+    return f"{montant:.2f}".replace(".", ",") + " €"
+
+
+@transaction.atomic
 def regler(auteur, saisie):
     """Le titulaire de la carte allume, éteint et plafonne. Chaque changement est écrit au journal."""
     if auteur.role != auteur.Role.TITULAIRE:
@@ -120,10 +141,22 @@ def regler(auteur, saisie):
         raise ValidationError("Le plafond est un montant en euros, par exemple 30.")
     if not nouveau.is_finite() or nouveau < 0 or nouveau > PLAFOND_MAXIMUM:
         raise ValidationError(f"Le plafond va de 0 à {PLAFOND_MAXIMUM:.0f} € par mois.")
-    nouveau = nouveau.quantize(Decimal("0.01"))
+    nouveau = abs(nouveau.quantize(Decimal("0.01")))
     avant = etat()
     voulu = {"ia_allumee": saisie.get("allumee") == "oui", "ia_plafond": nouveau}
     voulu.update({f"ia_usage_{cle}": saisie.get(f"usage_{cle}") == "oui" for cle in USAGES})
+    return _enregistrer(auteur, avant, voulu)
+
+
+@transaction.atomic
+def eteindre(auteur):
+    """Le geste d'urgence : tout s'arrête tout de suite, les autres réglages restent."""
+    if auteur.role != auteur.Role.TITULAIRE:
+        raise ValidationError("Seul le titulaire de la carte règle l’IA.")
+    return _enregistrer(auteur, etat(), {"ia_allumee": False})
+
+
+def _enregistrer(auteur, avant, voulu):
     for cle, valeur in voulu.items():
         Reglage.objects.update_or_create(cle=cle, defaults={
             "valeur": str(valeur) if cle == "ia_plafond" else ("oui" if valeur else "non"), "explication": "Pilotage de l’IA"})
@@ -132,124 +165,279 @@ def regler(auteur, saisie):
     if avant["allumee"] != apres["allumee"]:
         changements.append("IA allumée" if apres["allumee"] else "IA éteinte")
     if avant["plafond"] != apres["plafond"]:
-        changements.append(f"plafond {avant['plafond']:.2f} € → {apres['plafond']:.2f} €")
+        changements.append(f"plafond passé de {euros(avant['plafond'])} à {euros(apres['plafond'])}")
     for a, b in zip(avant["usages"], apres["usages"]):
         if a["allume"] != b["allume"]:
             changements.append(f"« {b['usage'].nom} » {'allumé' if b['allume'] else 'éteint'}")
     if changements:
-        Journal.objects.create(auteur=auteur, par_ia=False, action="pilotage de l'IA réglé", objet="Agence",
+        Journal.objects.create(auteur=auteur, par_ia=False, action=ACTION_REGLAGE, objet="Agence",
                                detail=" ; ".join(changements))
     return changements
 
 
+ACTION_REGLAGE = "pilotage de l'IA réglé"
+
+
 def etat(maintenant=None):
     """Tout ce que l'écran de pilotage montre."""
-    depense, limite = depense_du_mois(maintenant), plafond()
+    reglages = _reglages()
+    depuis = _debut_du_mois(maintenant)
+    mois = AppelIA.objects.filter(quand__gte=depuis)
+    depense, limite = mois.aggregate(t=Sum("cout"))["t"] or Decimal("0"), _plafond(reglages)
+    par_usage = {l["usage"]: l for l in mois.filter(issue__in=PARTIES).values("usage").annotate(
+        nombre=Count("pk"), cout=Sum("cout"), ecartees=Count("pk", filter=Q(issue=REFUSEE)))}
+    parties = sum(l["nombre"] for l in par_usage.values())
+    moyenne = (depense / parties) if parties and depense else None
     return {
-        "allumee": allumee(), "branchee": branchee(), "plafond": limite, "depense": depense,
-        "reste": max(limite - depense, Decimal("0")), "atteint": depense >= limite,
-        "usages": [{"usage": u, "allume": usage_allume(u.cle)} for u in USAGES.values()],
-        "appels": AppelIA.objects.filter(quand__gte=_debut_du_mois(maintenant)).count(),
+        "allumee": reglages.get("ia_allumee") == "oui", "branchee": branchee(), "plafond": limite, "depense": depense,
+        "reste": max(limite - depense, Decimal("0")), "atteint": depense + DEMANDE_PLEINE > limite,
+        "usages": [{"usage": u, "allume": reglages.get(f"ia_usage_{u.cle}") == "oui", "mois": par_usage.get(u.cle)}
+                   for u in USAGES.values()],
+        "appels": parties, "ecartees": sum(l["ecartees"] for l in par_usage.values()),
+        "par_texte": moyenne or DEMANDE_PLEINE, "mesure": bool(moyenne),
+        "textes": _arrondi(int(limite / (moyenne or DEMANDE_PLEINE))) if limite else 0,
     }
+
+
+def _arrondi(nombre):
+    """Un ordre de grandeur, pas un compte : 329 se lit 320."""
+    return nombre if nombre < 100 else nombre // 10 * 10
+
+
+def resume():
+    """La ligne de l'écran du jour, pour le titulaire."""
+    reglages = _reglages()
+    if reglages.get("ia_allumee") != "oui":
+        return "Éteinte"
+    if not branchee():
+        return "Allumée, en attente : aucun service relié"
+    depense, limite = depense_du_mois(), _plafond(reglages)
+    if depense + DEMANDE_PLEINE > limite:
+        return "Plafond du mois atteint : elle s’est arrêtée"
+    return f"Allumée · {euros(depense)} sur {euros(limite)} ce mois"
 
 
 # --- Masquage -------------------------------------------------------------------------------------------------------
 
+_ESPACES = r"[ \t\u00a0\u202f]"
 _MASQUES = (
-    ("COURRIEL", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
-    ("IBAN", re.compile(r"\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){3,7}(?:[ \u00a0]?[A-Z0-9]{1,3})?\b")),
-    ("TELEPHONE", re.compile(r"(?<![\w+])(?:\+33[ \u00a0.]?|0)[1-9](?:[ \u00a0.-]?\d{2}){4}(?!\d)")),
+    ("COURRIEL", re.compile(r"(?<![\w.+-])[\w.+-]{1,64}(?:@|" + _ESPACES + r"?\(at\)" + _ESPACES + r"?)[\w-]{1,63}(?:\.[\w-]{1,63})*", re.I)),
+    ("IBAN", re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?:[ \u00a0\u202f-]?[A-Za-z0-9]{4}){2,7}(?:[ \u00a0\u202f-]?[A-Za-z0-9]{1,3})?(?![A-Za-z0-9])")),
+    # Toute suite de neuf chiffres ou plus, quels que soient les séparateurs : téléphone de tout pays, RIB, numéro de pièce.
+    ("NUMERO", re.compile(r"(?<![\w])(?!\d{1,2}/\d{1,2}/\d{2,4}(?![\d/]))(?:\+|\(\+?(?=\d{1,4}\)))?\d(?:[ \u00a0\u202f.\-/()]{0,3}\d){8,33}(?!\d)")),
 )
+_OUVRE, _FERME = "\u27e6", "\u27e7"  # des crochets que personne ne tape : un jeton ne se confond pas avec le texte
+_JETON_RESTANT = re.compile(r"[\[\u27e6]\s*(?:PERSONNE|COURRIEL|IBAN|NUMERO)\s*\d+\s*[\]\u27e7]", re.I)
+_CIVILITES = {"m", "mme", "mlle", "monsieur", "madame", "mademoiselle", "me", "dr", "et", "de", "du", "la", "le", "des", "d"}
 
 
-def masquer(texte, connus=()):
-    """Remplace les courriels, téléphones, IBAN et les noms donnés par des jetons. Rend le texte et la table pour
-    remettre les vraies valeurs dans la réponse : le fournisseur ne voit jamais les coordonnées d'un client."""
-    table = {}
+def _sans_accents(texte):
+    """Même longueur que le texte : chaque lettre accentuée devient sa lettre nue."""
+    return "".join(unicodedata.normalize("NFD", c)[0] if unicodedata.normalize("NFD", c)[0].isalpha() else c for c in texte)
+
+
+def _formes(noms):
+    """Les façons dont un nom donné peut s'écrire dans un texte : entier, puis chaque mot seul."""
+    entiers, seuls = set(), set()
+    for nom in noms:
+        mots = [m for m in re.split(r"[\s.,]+", unicodedata.normalize("NFC", str(nom))) if m]
+        utiles = [m for m in mots if m.lower().strip("’'") not in _CIVILITES and len(m) >= 2]
+        if len(utiles) >= 2:
+            entiers.add(tuple(utiles))
+        seuls.update(utiles)
+    return entiers, seuls
+
+
+def masquer(texte, connus=(), table=None):
+    """Remplace les courriels, les IBAN, toute longue suite de chiffres et les noms donnés par des jetons. Rend le
+    texte et la table qui remettra les vraies valeurs dans la réponse : le service ne voit pas les coordonnées."""
+    if isinstance(connus, (str, bytes)):
+        raise TypeError("connus est une liste de noms, pas un texte")
+    table = {} if table is None else table
+    texte = unicodedata.normalize("NFC", texte).replace(_OUVRE, "[").replace(_FERME, "]")
 
     def jeton(sorte, valeur):
         for cle, connue in table.items():
-            if connue == valeur and cle.startswith(f"[{sorte} "):
+            if connue == valeur and cle.startswith(f"{_OUVRE}{sorte} "):
                 return cle
-        cle = f"[{sorte} {sum(1 for k in table if k.startswith(f'[{sorte} ')) + 1}]"
+        cle = f"{_OUVRE}{sorte} {sum(1 for k in table if k.startswith(f'{_OUVRE}{sorte} ')) + 1}{_FERME}"
         table[cle] = valeur
         return cle
 
     for sorte, motif in _MASQUES:
         texte = motif.sub(lambda m, s=sorte: jeton(s, m.group(0)), texte)
-    for nom in sorted({n.strip() for n in connus if n and len(n.strip()) >= 3}, key=len, reverse=True):
-        texte = re.sub(rf"(?<!\w){re.escape(nom)}(?!\w)", lambda m: jeton("PERSONNE", nom), texte, flags=re.IGNORECASE)
+    entiers, seuls = _formes(connus)
+    motifs = [(r"(?<!\w)" + r"[\s.\-]+".join(re.escape(_sans_accents(m)) for m in mots) + r"(?!\w)", False)
+              for mots in sorted(entiers, key=lambda t: -sum(map(len, t)))]
+    motifs += [(r"(?<!\w)" + re.escape(_sans_accents(m)) + r"(?!\w)", True) for m in sorted(seuls, key=len, reverse=True)]
+    for motif, majuscule in motifs:
+        nu, morceaux, fin = _sans_accents(texte), [], 0
+        for trouve in re.finditer(motif, nu, flags=re.I):
+            debut = trouve.start()
+            if debut < fin or (majuscule and not texte[debut].isupper()):  # « mur blanc » n'est pas M. Blanc
+                continue
+            if _OUVRE in texte[max(0, debut - 14):debut] and _FERME not in texte[max(0, debut - 14):debut]:
+                continue  # déjà dans un jeton
+            morceaux.append(texte[fin:debut] + jeton("PERSONNE", texte[debut:trouve.end()]))
+            fin = trouve.end()
+        texte = "".join(morceaux) + texte[fin:]
     return texte, table
 
 
 def demasquer(texte, table):
-    for cle, valeur in table.items():
-        texte = texte.replace(cle, valeur)
+    for cle, valeur in sorted(table.items(), key=lambda paire: -len(paire[0])):
+        texte = texte.replace(cle, valeur).replace("[" + cle[1:-1] + "]", valeur)
     return texte
 
 
 # --- Contrôle de la réponse -----------------------------------------------------------------------------------------
 
-_NOMBRE = re.compile(r"\d+(?:[.,\u202f\u00a0 ]\d+)*")
+_NOMBRE = re.compile(r"(?<![\w\u27e6])(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|%|m²|m2\b)?", re.I)
+_DATE = re.compile(r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})(?!\d)")
+_LISTE = re.compile(r"(?m)^\s*\d{1,2}[.)]\s")
+_EN_LETTRES = {"deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze",
+               "quinze", "seize", "vingt", "vingts", "trente", "quarante", "cinquante", "soixante", "cent", "cents", "mille",
+               "million", "millions", "milliard", "milliards"}
+_CALENDRIER = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "janvier", "février", "mars", "avril",
+               "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre", "demain", "après-demain",
+               "hier", "avant-hier"}
+_DROIT = re.compile(r"\b(?:loi|lois|légal\w*|illégal\w*|décret|jurisprudence|code civil|code de la consommation|"
+                    r"rétractation|article [LRD]?\.? ?\d|obligatoire\w*|réglementaire\w*|juridique\w*)", re.I)
 
 
-def _nombres(texte):
-    return {re.sub(r"[.,\u202f\u00a0 ]", "", n) for n in _NOMBRE.findall(re.sub(r"\[[A-Z]+ \d+\]", "", texte))}
+def _unite(brute):
+    brute = (brute or "").lower()
+    return "€" if brute.startswith(("€", "euro")) else "m²" if brute.startswith("m") else brute
 
 
-def chiffres_inventes(reponse, source):
-    """Les nombres de la réponse qui ne sont pas dans ce qui a été fourni. L'IA n'écrit ni date, ni montant, ni prix
-    de son cru : une réponse qui en contient est écartée."""
-    return sorted(_nombres(reponse) - _nombres(source))
+def _mesures(texte):
+    """Les nombres d'un texte, chacun avec son unité, et les dates écrites en chiffres."""
+    texte = _JETON_RESTANT.sub(" ", re.sub(r"\u27e6[^\u27e7]*\u27e7", " ", texte))
+    dates = {(int(j), int(m), int(a) % 100) for j, m, a in _DATE.findall(texte)}
+    texte = _DATE.sub(" ", texte)
+    nombres = set()
+    for entier, decimales, unite in _NOMBRE.findall(texte):
+        valeur = re.sub(r"\D", "", entier).lstrip("0") or "0"
+        decimales = (decimales or "").rstrip("0")
+        nombres.add((valeur + ("," + decimales if decimales else ""), _unite(unite)))
+    return nombres, dates
+
+
+def _mots(texte):
+    return set(re.findall(r"[a-zàâäçéèêëîïôöùûüœ]+(?:-[a-zàâäçéèêëîïôöùûüœ]+)*", texte.lower()))
+
+
+def inventions(reponse, source):
+    """Ce que la réponse contient et que le dossier ne contient pas : un nombre (avec son unité), une date, un nombre
+    en lettres, un jour ou un mois, une règle de droit. L'IA n'en écrit pas de son cru : la réponse est écartée."""
+    reponse = _LISTE.sub("", re.sub(r"\b1er\b|\b1re\b", "", reponse))
+    nombres, dates = _mesures(reponse)
+    connus, dates_connues = _mesures(source)
+    nus = {valeur for valeur, _ in connus}
+    trouve = [f"{v} {u}".strip() for v, u in sorted(nombres) if ((v, u) not in connus if u else v not in nus)]
+    trouve += [f"{j}/{m}/{a}" for j, m, a in sorted(dates - dates_connues)]
+    mots, mots_connus = _mots(reponse), _mots(source)
+    morceaux = {p for mot in mots for p in mot.split("-")} | mots
+    connus_morceaux = {p for mot in mots_connus for p in mot.split("-")} | mots_connus
+    trouve += sorted((morceaux & (_EN_LETTRES | _CALENDRIER)) - connus_morceaux)
+    droit = {m.group(0).lower() for m in _DROIT.finditer(reponse)} - {m.group(0).lower() for m in _DROIT.finditer(source)}
+    return trouve + sorted(droit)
 
 
 # --- Le point de passage --------------------------------------------------------------------------------------------
 
-def _noter(usage, issue, auteur, objet, debut, lus=0, ecrits=0, masques=0):
-    cout = (Decimal(lus) * TARIF_ENTREE + Decimal(ecrits) * TARIF_SORTIE) / Decimal(1_000_000)
-    return AppelIA.objects.create(usage=usage, issue=issue, auteur=auteur, objet=objet[:120], jetons_lus=lus,
-                                  jetons_ecrits=ecrits, cout=cout.quantize(Decimal("0.0001")), masques=masques,
-                                  duree_ms=int((time.monotonic() - debut) * 1000))
+def _cout(lus, ecrits):
+    return ((Decimal(lus) * TARIF_ENTREE + Decimal(ecrits) * TARIF_SORTIE) / Decimal(1_000_000)).quantize(Decimal("0.0001"))
+
+
+def _borne(jetons):
+    try:
+        return min(max(int(jetons), 0), JETONS_MAXIMUM)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _reserver(usage, auteur, objet, estimation):
+    """Sous verrou, vérifie qu'il reste de quoi payer cette demande et réserve son coût estimé : deux demandes
+    simultanées ne passent pas toutes les deux sous un plafond qui n'en permet qu'une."""
+    with transaction.atomic():
+        Reglage.objects.get_or_create(cle="ia_plafond", defaults={"valeur": str(PLAFOND_DEPART), "explication": "Pilotage de l’IA"})
+        limite = _plafond({"ia_plafond": Reglage.objects.select_for_update().get(cle="ia_plafond").valeur})
+        if depense_du_mois() + estimation > limite:
+            return None
+        return AppelIA.objects.create(usage=usage, issue=EN_COURS, auteur=auteur, objet=objet, cout=estimation)
 
 
 def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), piece=False):
     """Demande un texte à l'IA pour un usage du registre. Rend toujours une réponse utilisable : celle de l'IA si tout
-    est permis, sinon `repli`, avec la raison. `connus` : les noms à masquer. `piece=True` : le texte vient d'une
-    pièce d'identité ou d'un justificatif de fonds, il ne part jamais.
+    est permis, sinon `repli`, avec la raison. `connus` : la liste des noms à masquer. `piece=True` : le texte vient
+    d'une pièce d'identité ou d'un justificatif de fonds, il ne part jamais. `objet` : « Mandat 12 », jamais un nom.
 
-    Ce qui est gardé au journal : l'usage, l'issue, les tailles et le coût estimé. Jamais le texte."""
+    Ce qui est gardé au journal : l'usage, l'issue, les tailles et le coût estimé. Jamais le texte. Une demande qui
+    n'est pas partie parce que l'IA est éteinte n'y laisse rien."""
     if usage not in USAGES:
         raise ValueError(f"Usage d'IA inconnu : {usage}")
+    if isinstance(connus, (str, bytes)):
+        raise TypeError("connus est une liste de noms, pas un texte")
+    objet = str(objet or "")[:120]
     debut = time.monotonic()
 
-    def non(issue, **details):
-        _noter(usage, issue, auteur, objet, debut, **details)
+    def non(issue, noter=False):
+        if noter:
+            try:
+                AppelIA.objects.create(usage=usage, issue=issue, auteur=auteur, objet=objet)
+            except Exception:  # le journal ne doit jamais empêcher l'agent de travailler
+                pass
         return Reponse(repli, False, issue)
 
     if piece:
-        return non(INTERDIT)
-    if not allumee():
+        return non(INTERDIT, noter=True)
+    reglages = _reglages()
+    if reglages.get("ia_allumee") != "oui":
         return non(ETEINTE)
-    if not usage_allume(usage):
+    if reglages.get(f"ia_usage_{usage}") != "oui":
         return non(USAGE_ETEINT)
-    if depense_du_mois() >= plafond():
-        return non(PLAFOND)
     if not branchee():
-        return non(SANS_FOURNISSEUR)
-    masque, table = masquer(texte[:TEXTE_MAXIMUM], connus)
+        return non(SANS_SERVICE)
+    table = {}
+    consigne_masquee, _ = masquer(str(consigne), connus, table)
+    masque, _ = masquer(str(texte), connus, table)
+    consigne_masquee, masque = consigne_masquee[:CONSIGNE_MAXIMUM], masque[:TEXTE_MAXIMUM]
+    estimation = _cout((len(consigne_masquee) + len(masque)) // 3 + 1, SORTIE_MAXIMUM)
+    appel = _reserver(usage, auteur, objet, estimation)
+    if appel is None:
+        return non(PLAFOND, noter=True)
+
+    def clore(issue, lus=0, ecrits=0):
+        try:
+            appel.issue, appel.jetons_lus, appel.jetons_ecrits, appel.cout = issue, lus, ecrits, _cout(lus, ecrits)
+            appel.masques, appel.duree_ms = len(table), int((time.monotonic() - debut) * 1000)
+            appel.save()
+        except Exception:  # la réservation reste comptée au prix estimé : jamais moins que le vrai
+            pass
+
+    lus = ecrits = 0
     try:
-        reponse, lus, ecrits = _fournisseur(consigne, masque)
-        lus, ecrits = max(int(lus), 0), max(int(ecrits), 0)
+        reponse, lus, ecrits = _service(consigne_masquee, masque, SORTIE_MAXIMUM)
+        lus, ecrits = _borne(lus), _borne(ecrits)
         if not isinstance(reponse, str) or not reponse.strip():
             raise ValueError("réponse vide")
-    except Exception:  # une panne du fournisseur ne doit jamais arrêter le travail de l'agent
-        return non(PANNE, masques=len(table))
-    if chiffres_inventes(reponse, consigne + "\n" + masque):
-        return non(REFUSEE, lus=lus, ecrits=ecrits, masques=len(table))
-    _noter(usage, FAIT, auteur, objet, debut, lus=lus, ecrits=ecrits, masques=len(table))
-    return Reponse(demasquer(reponse.strip(), table), True, FAIT)
+    except Exception:  # une panne du service ne doit jamais arrêter le travail de l'agent
+        clore(PANNE, _borne(lus), _borne(ecrits))
+        return Reponse(repli, False, PANNE)
+    claire = demasquer(reponse.strip(), table)
+    if inventions(reponse, masque) or _JETON_RESTANT.search(claire) or _OUVRE in claire or _FERME in claire:
+        clore(REFUSEE, lus, ecrits)
+        return Reponse(repli, False, REFUSEE)
+    clore(FAIT, lus, ecrits)
+    return Reponse(claire, True, FAIT)
 
 
 def journal(nombre=30):
-    return [{"appel": a, "usage": USAGES[a.usage].nom if a.usage in USAGES else a.usage, "issue": ISSUES.get(a.issue, a.issue)}
+    return [{"appel": a, "usage": USAGES[a.usage].nom if a.usage in USAGES else a.usage, "issue": ISSUES.get(a.issue, a.issue),
+             "qui": (a.auteur.first_name or a.auteur.username) if a.auteur_id else ""}
             for a in AppelIA.objects.select_related("auteur")[:nombre]]
+
+
+def reglages_recents(nombre=3):
+    return list(Journal.objects.filter(action=ACTION_REGLAGE).select_related("auteur").order_by("-quand")[:nombre])

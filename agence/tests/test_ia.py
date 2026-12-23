@@ -20,7 +20,7 @@ class PilotageDeLIA(TestCase):
         self.addCleanup(ia.brancher, None)
 
     def _brancher(self, reponse="Trois visites cette semaine.", lus=1000, ecrits=500):
-        def fournisseur(consigne, texte):
+        def fournisseur(consigne, texte, sortie_maximum):
             self.vus.append((consigne, texte))
             return reponse, lus, ecrits
         ia.brancher(fournisseur)
@@ -31,21 +31,20 @@ class PilotageDeLIA(TestCase):
         return ia.regler(self.titulaire, saisie)
 
     def _demander(self, texte="Trois visites cette semaine.", **plus):
-        return ia.demander("point_du_lundi", "Rédige le point.", texte, "Texte sans IA.", auteur=self.nego,
-                           objet="Mandat 1", **plus)
+        plus.setdefault("objet", "Mandat 1")
+        return ia.demander("point_du_lundi", "Rédige le point.", texte, "Texte sans IA.", auteur=self.nego, **plus)
 
     def test_au_depart_tout_est_eteint_et_rien_ne_part(self):
         self._brancher()
         reponse = self._demander()
         self.assertEqual((reponse.texte, reponse.par_ia, reponse.issue), ("Texte sans IA.", False, ia.ETEINTE))
         self.assertEqual(self.vus, [])
-        appel = AppelIA.objects.get()
-        self.assertEqual((appel.usage, appel.issue, appel.cout, appel.objet), ("point_du_lundi", ia.ETEINTE, 0, "Mandat 1"))
+        self.assertFalse(AppelIA.objects.exists())  # rien n'est parti : rien au journal
 
     def test_sans_fournisseur_le_logiciel_continue_sans_ia(self):
         self._allumer()
         reponse = self._demander()
-        self.assertEqual((reponse.texte, reponse.par_ia, reponse.issue), ("Texte sans IA.", False, ia.SANS_FOURNISSEUR))
+        self.assertEqual((reponse.texte, reponse.par_ia, reponse.issue), ("Texte sans IA.", False, ia.SANS_SERVICE))
 
     def test_l_interrupteur_de_l_usage_vaut_seul(self):
         self._brancher()
@@ -67,36 +66,99 @@ class PilotageDeLIA(TestCase):
         self.assertEqual((troisieme.par_ia, troisieme.issue), (False, ia.PLAFOND))
         self.assertEqual(len(self.vus), 2)
         self.assertTrue(ia.etat()["atteint"])
+        self.assertEqual(AppelIA.objects.filter(issue=ia.PLAFOND).count(), 1)
         # Le mois suivant, le compteur repart de zéro.
         AppelIA.objects.update(quand=ia._debut_du_mois() - ia.timezone.timedelta(days=1))
         self.assertEqual(ia.depense_du_mois(), 0)
 
     def test_les_coordonnees_sont_masquees_puis_remises(self):
-        self._brancher(reponse="Écrivez à [COURRIEL 1] ou appelez [PERSONNE 1] au [TELEPHONE 1].")
+        self._brancher(reponse="Écrivez à ⟦COURRIEL 1⟧ ou appelez Mme [PERSONNE 1] au ⟦NUMERO 1⟧.")
         self._allumer()
-        reponse = self._demander("Mme Durand (anne.durand@exemple.fr, 06 12 34 56 78, IBAN FR76 3000 6000 0112 3456 7890 189) "
-                                 "a visité. Rappeler anne.durand@exemple.fr.", connus=["Mme Durand"])
-        _, parti = self.vus[0]
+        reponse = ia.demander("point_du_lundi", "Écris à Mme Durand (06 12 34 56 78).",
+                              "Mme Durand (anne.durand@exemple.fr, 06 12 34 56 78, IBAN FR76 3000 6000 0112 3456 7890 189) "
+                              "a visité. Rappeler anne.durand@exemple.fr.", "Texte sans IA.", connus=["Mme Anne Durand"])
+        consigne, parti = self.vus[0]
         for secret in ("anne.durand@exemple.fr", "06 12 34 56 78", "FR76", "Durand"):
             self.assertNotIn(secret, parti)
-        self.assertEqual(parti.count("[COURRIEL 1]"), 2)
+            self.assertNotIn(secret, consigne)  # la consigne est masquée avec la même table
+        self.assertEqual(parti.count("⟦COURRIEL 1⟧"), 2)
         self.assertEqual(reponse.texte, "Écrivez à anne.durand@exemple.fr ou appelez Mme Durand au 06 12 34 56 78.")
         self.assertEqual(AppelIA.objects.get().masques, 4)
+
+    def test_chaque_forme_de_coordonnee_est_masquee(self):
+        for secret in ("0033 6 12 34 56 78", "0033612345678", "+33 (0)6 12 34 56 78", "(06) 12 34 56 78",
+                       "06\u202f12\u202f34\u202f56\u202f78", "06  12  34  56  78", "06/12/34/56/78", "06.12.34.56.78",
+                       "+32 475 12 34 56", "+44 20 7946 0958", "fr76 3000 6000 0112 3456 7890 189",
+                       "FR76-3000-6000-0112-3456-7890-189", "30006 00001 12345678901 89", "Jean.Dupont@Mail.Exemple.FR",
+                       "jean(at)gmail.com", "jean@localhost"):
+            parti, table = ia.masquer(f"Joindre {secret} demain.")
+            self.assertEqual(len(table), 1, secret)
+            self.assertNotIn(secret[-6:], parti, secret)
+            self.assertEqual(ia.demasquer(parti, table), f"Joindre {secret} demain.")
+        # Une date, un prix, une surface ne sont pas des coordonnées.
+        for clair in ("Visite le 21/12/2026 à 10 h 40.", "Prix 1 250 000 €, 185 m², 4 chambres.", "En 2019, 3 visites."):
+            self.assertEqual(ia.masquer(clair), (clair, {}))
+
+    def test_un_nom_est_masque_sous_toutes_ses_formes(self):
+        for ecrit in ("Marc Jourdan", "M. Jourdan", "marc  jourdan", "Marc\nJourdan", "JOURDAN", "Marc"):
+            parti, table = ia.masquer(f"Rappeler {ecrit} lundi.", connus=["Marc Jourdan"])
+            self.assertNotIn("ourdan", parti.lower(), ecrit)
+            self.assertNotIn("marc", parti.lower(), ecrit)
+            self.assertEqual(ia.demasquer(parti, table), f"Rappeler {ecrit} lundi.")
+        parti, _ = ia.masquer("Helene Vidal et Hélène VIDAL, puis Mme Ly.", connus=["Hélène Vidal", "Ly"])
+        self.assertNotIn("idal", parti.lower())
+        self.assertNotIn("Ly", parti)
+        # Un nom qui est aussi un mot courant ne mange pas le texte.
+        parti, table = ia.masquer("M. Petit aime le petit jardin et le mur blanc.", connus=["Paul Petit", "Blanc"])
+        self.assertIn("petit jardin et le mur blanc", parti)
+        self.assertEqual(len(table), 1)
+        with self.assertRaises(TypeError):
+            ia.masquer("x", connus="Durand")
+        # Le masquage passe avant la coupe : aucun courriel ne part à moitié.
+        self._brancher()
+        self._allumer()
+        self._demander("a" * (ia.TEXTE_MAXIMUM - 8) + " jean.dupont@exemple.fr")
+        self.assertNotIn("jean", self.vus[0][1])
+
+    def test_un_jeton_que_le_service_abime_ecarte_la_reponse(self):
+        self._allumer()
+        for reponse in ("Bonjour ⟦PERSONNE 9⟧.", "Bonjour [Personne 1].", "Écrivez à [COURRIEL 4]."):
+            self._brancher(reponse=reponse)
+            self.assertEqual(self._demander("Mme Durand a visité.", connus=["Durand"]).issue, ia.REFUSEE, reponse)
+        # Un texte qui contient déjà des crochets de jeton ne reçoit pas le nom d'un autre.
+        self._brancher(reponse="⟦PERSONNE 1⟧ a dit oui.")
+        self.assertEqual(self._demander("⟦PERSONNE 1⟧ est un modèle. M. Blin a visité.", connus=["Blin"]).texte, "Blin a dit oui.")
 
     def test_un_chiffre_que_le_dossier_ne_contient_pas_ecarte_la_reponse(self):
         self._brancher(reponse="Je conseille de baisser le prix à 890 000 €.")
         self._allumer()
         reponse = self._demander("Trois visites, prix affiché 920 000 €.")
         self.assertEqual((reponse.texte, reponse.par_ia, reponse.issue), ("Texte sans IA.", False, ia.REFUSEE))
-        self.assertEqual(ia.chiffres_inventes("3 visites, 920 000 €", "Prix : 920000 €, 3 visites"), [])
         self.assertGreater(AppelIA.objects.get().cout, 0)  # la demande est partie : elle compte dans le mois
+        source = "Lundi 3 mars 2026 : 4 visites, 12 demandes, prix 920 000 €, honoraires 3,5 %, 185 m²."
+        for juste in ("4 visites et 12 demandes.", "Prix : 920000 €.", "920.000 euros, 3,50 %.", "1. Visites\n2. Retours",
+                      "Le 1er point : 185 m2.", "Lundi, 4 visites en mars 2026."):
+            self.assertEqual(ia.inventions(juste, source), [], juste)
+        for invente in ("Baissez à 890 000 €.", "Honoraires de 35 %.", "Baisse de 4 % dès le 12/3/2026.", "Prix : 12 €.",
+                        "Baissez à huit cent quatre-vingt-dix mille euros.", "Signature mardi.", "Réponse avant fin avril.",
+                        "On se voit demain.", "Le délai légal de rétractation court.", "C’est obligatoire.", "920 m²."):
+            self.assertTrue(ia.inventions(invente, source), invente)
+        # La consigne ne sert pas de source : ses nombres n'autorisent rien.
+        ia.brancher(lambda consigne, texte, sortie: ("Baisse de 100 % en 3 jours.", 10, 10))
+        self.assertEqual(ia.demander("point_du_lundi", "Rédige en 3 paragraphes de 100 mots.", "Des visites.", "Repli.").issue,
+                         ia.REFUSEE)
 
     def test_une_panne_ou_une_piece_rendent_le_repli(self):
         self._allumer()
-        ia.brancher(lambda consigne, texte: 1 / 0)
+        ia.brancher(lambda consigne, texte, sortie: 1 / 0)
         self.assertEqual(self._demander().issue, ia.PANNE)
-        ia.brancher(lambda consigne, texte: ("", 1, 1))
+        ia.brancher(lambda consigne, texte, sortie: ("", 500_000, 500_000))
         self.assertEqual(self._demander().issue, ia.PANNE)
+        self.assertEqual(AppelIA.objects.first().cout, Decimal("6.6"))  # une réponse vide est payée : elle compte
+        for tordu in ((None, 1, 1), ("ok", "beaucoup", None), ("Oui.", 10 ** 30, -5), ("Oui.",)):
+            ia.brancher(lambda consigne, texte, sortie, t=tordu: t)
+            self.assertIn(self._demander(objet=None).issue, (ia.PANNE, ia.FAIT), tordu)
+        self.assertLessEqual(AppelIA.objects.first().jetons_lus, ia.JETONS_MAXIMUM)
         self._brancher()
         self.assertEqual(self._demander(piece=True).issue, ia.INTERDIT)
         self.assertEqual(self.vus, [])
@@ -122,11 +184,14 @@ class PilotageDeLIA(TestCase):
         self.assertContains(self.client.get(reverse("aujourd_hui")), "Pilotage de l’IA")
         page = self.client.get(self.ecran)
         self.assertContains(page, "rien ne part, rien ne coûte")
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "Éteinte")
         self.assertNotContains(page, "checked")
         self.client.post(self.ecran, {"allumee": "oui", "usage_annonce": "oui", "plafond": "45,50 €"})
         self.assertTrue(ia.allumee() and ia.usage_allume("annonce") and not ia.usage_allume("message"))
         self.assertEqual(ia.plafond(), Decimal("45.50"))
         self.assertIn("IA allumée", Journal.objects.get(action="pilotage de l'IA réglé").detail)
+        self.assertContains(self.client.get(reverse("aujourd_hui")), "en attente : aucun service relié")
+        self.assertContains(self.client.get(self.ecran), "Derniers réglages")
         self.client.post(self.ecran, {"plafond": "45,50"})  # tout décoché : tout s'éteint
         self.assertFalse(ia.allumee() or ia.usage_allume("annonce"))
 
@@ -137,8 +202,41 @@ class PilotageDeLIA(TestCase):
             self.assertEqual(page.status_code, 200, faux)
             self.assertContains(page, "plafond")
             self.assertFalse(ia.allumee(), faux)
-        Reglage.objects.create(cle="ia_plafond", valeur="n'importe quoi")
-        self.assertEqual(ia.plafond(), ia.PLAFOND_DEPART)
+        self.assertContains(self.client.post(self.ecran, {"allumee": "oui", "usage_annonce": "oui", "plafond": "trop"}),
+                            "checked", count=2)  # ce qui venait d'être coché reste à l'écran
+        for tordu in ("n'importe quoi", "NaN", "Infinity", "1e9", "-3", ""):
+            Reglage.objects.update_or_create(cle="ia_plafond", defaults={"valeur": tordu})
+            self.assertEqual(ia.plafond(), ia.PLAFOND_DEPART, tordu)
+            self.assertEqual(self.client.get(self.ecran).status_code, 200)
+            self.assertEqual(self.client.get(reverse("aujourd_hui")).status_code, 200)
+
+    def test_la_depense_est_reservee_avant_l_appel(self):
+        self._allumer(plafond="1")
+        vus = []
+
+        def service(consigne, texte, sortie):
+            vus.append(ia.depense_du_mois())  # pendant l'appel, la réservation compte déjà
+            return "Oui.", 100, 100
+        ia.brancher(service)
+        self.assertTrue(self._demander().par_ia)
+        self.assertGreater(vus[0], 0)
+        self.assertLess(ia.depense_du_mois(), vus[0])  # après l'appel, le vrai coût remplace l'estimation
+        # Une demande dont l'estimation dépasse ce qui reste ne part pas.
+        self._allumer(plafond="0,05")
+        self.assertEqual(self._demander("x" * 50_000).issue, ia.PLAFOND)
+        self.assertEqual(len(vus), 1)
+
+    def test_tout_eteindre_agit_tout_de_suite(self):
+        self._allumer()
+        self.client.force_login(self.nego)
+        self.assertEqual(self.client.post(self.ecran, {"action": "eteindre"}).status_code, 403)
+        self.assertTrue(ia.allumee())
+        self.client.force_login(self.titulaire)
+        self.assertContains(self.client.get(self.ecran), "Tout éteindre maintenant")
+        self.client.post(self.ecran, {"action": "eteindre"})
+        self.assertFalse(ia.allumee())
+        self.assertTrue(ia.usage_allume("point_du_lundi"))  # les autres réglages restent
+        self.assertNotContains(self.client.get(self.ecran), "Tout éteindre maintenant")
 
     def test_un_compte_rendu_n_est_pas_dit_ecrit_par_l_ia_par_defaut(self):
         self.assertFalse(CompteRendu._meta.get_field("ecrit_par_ia").default)

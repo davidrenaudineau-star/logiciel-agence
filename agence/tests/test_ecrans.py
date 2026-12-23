@@ -123,7 +123,7 @@ class EcranAujourdHui(Base):
 class CompteRenduAValider(Base):
     def test_lire_puis_valider(self):
         maison = Maison.objects.create(adresse="1 rue Essai", code_postal="13100", commune="Aix")
-        cr = CompteRendu.objects.create(mandat=Mandat.objects.create(maison=maison), semaine_du="2027-01-04",
+        cr = CompteRendu.objects.create(ecrit_par_ia=True, mandat=Mandat.objects.create(maison=maison), semaine_du="2027-01-04",
                                         texte="Trois visites cette semaine.", chiffres={"visites": 3})
         self.client.force_login(self.titulaire)
         self.assertContains(self.client.get(reverse("compte_rendu", args=[cr.pk])), "Trois visites cette semaine.")
@@ -158,7 +158,7 @@ class CompteRenduAValider(Base):
 
     def test_sans_demander_la_correction_le_texte_ne_change_pas(self):
         maison = Maison.objects.create(adresse="1 rue Essai", code_postal="13100", commune="Aix")
-        cr = CompteRendu.objects.create(mandat=Mandat.objects.create(maison=maison), semaine_du="2027-01-04",
+        cr = CompteRendu.objects.create(ecrit_par_ia=True, mandat=Mandat.objects.create(maison=maison), semaine_du="2027-01-04",
                                         texte="Texte de départ.")
         self.client.force_login(self.titulaire)
         self.client.post(reverse("compte_rendu", args=[cr.pk]), {"texte": "Autre chose."})
@@ -406,7 +406,7 @@ class RetourDeVisite(Base):
         self.assertEqual((rappel.genre, rappel.maison), ("appel", maison))
         self.assertIn("seconde visite", rappel.titre)
         self.assertContains(self.client.get(reverse("fiche_maison", args=[maison.pk])), "Budget serré")
-        cr = CompteRendu.objects.create(mandat=mandat, semaine_du=timezone.localdate(hier), texte="Bonjour",
+        cr = CompteRendu.objects.create(ecrit_par_ia=True, mandat=mandat, semaine_du=timezone.localdate(hier), texte="Bonjour",
                                         chiffres={"visites": 3})
         reponse = self.client.get(reverse("compte_rendu", args=[cr.pk]))
         self.assertNotContains(reponse, "Budget serré")
@@ -667,7 +667,7 @@ class CeQueLExpertAttendait(Base):
         mandat = self.maison.mandats.get()
         hier = timezone.now() - timedelta(days=1)
         visite = Visite.objects.create(maison=self.maison, creneau=hier, retour="Bien", interet="moyen")
-        cr = CompteRendu.objects.create(mandat=mandat, semaine_du=timezone.localdate(hier),
+        cr = CompteRendu.objects.create(ecrit_par_ia=True, mandat=mandat, semaine_du=timezone.localdate(hier),
                                         texte="Un vrai coup de cœur cette semaine.", chiffres={"visites": 1, "vues": 40})
         reponse = self.client.get(reverse("compte_rendu", args=[cr.pk]))
         self.assertContains(reponse, "aucune visite de la semaine n’est notée en intérêt fort")
@@ -758,7 +758,7 @@ class CeQueLExpertAttendait(Base):
         mandat = self.maison.mandats.get()
         hier = timezone.now() - timedelta(days=1)
         visite = Visite.objects.create(maison=self.maison, creneau=hier, responsable=self.titulaire)
-        cr = CompteRendu.objects.create(mandat=mandat, semaine_du=timezone.localdate(hier),
+        cr = CompteRendu.objects.create(ecrit_par_ia=True, mandat=mandat, semaine_du=timezone.localdate(hier),
                                         texte="Ils ont apprécié la vue.", chiffres={"visites": 1, "vues": 40})
         adresse = reverse("compte_rendu", args=[cr.pk])
         reponse = self.client.get(adresse)
