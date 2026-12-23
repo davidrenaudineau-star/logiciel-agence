@@ -118,6 +118,11 @@ class PilotageDeLIA(TestCase):
         for connu, ecrit in (("Awa N'Diaye", "Mme Ndiaye"), ("Paul D'Artagnan", "Dartagnan"), ("SCI Les Oliviers", "Oliviers")):
             self.assertNotIn(ecrit.split()[-1], ia.masquer(f"Voir {ecrit}.", connus=[connu])[0], connu)
         self.assertEqual(ia.masquer("Les visiteurs aiment.", connus=["SCI Les Oliviers"]), ("Les visiteurs aiment.", {}))
+        parti = []
+        ia.brancher(lambda consigne, texte, sortie: (parti.append((consigne, texte)), ("Bien noté.", 10, 5))[1])
+        ia.demander("point_du_lundi", "Écris à Marc Jourdan.", "M. Jourdan est venu.", "REPLI", auteur=self.titulaire,
+                    connus=(nom for nom in ["Marc Jourdan"]))
+        self.assertNotIn("Jourdan", " ".join(parti[-1]) if parti else "")
         self.assertEqual(ia.masquer("Parcelle BK45 avec bois, lot 12.", connus=None), ("Parcelle BK45 avec bois, lot 12.", {}))
         parti, _ = ia.masquer("Helene Vidal et Hélène VIDAL, puis Mme Ly.", connus=["Hélène Vidal", "Ly"])
         self.assertNotIn("idal", parti.lower())
@@ -149,23 +154,25 @@ class PilotageDeLIA(TestCase):
         reponse = self._demander("Trois visites, prix affiché 920 000 €.")
         self.assertEqual((reponse.texte, reponse.par_ia, reponse.issue), ("Texte sans IA.", False, ia.REFUSEE))
         self.assertGreater(AppelIA.objects.get().cout, 0)  # la demande est partie : elle compte dans le mois
-        source = "Lundi 3 mars 2026 : 4 visites, 12 demandes, prix 920 000 €, honoraires 3,5 %, 185 m²."
+        source = "Mardi 3 mars 2026 : 4 visites, 12 demandes, prix 920 000 €, honoraires 3,5 %, 185 m²."
         for juste in ("4 visites et 12 demandes.", "Prix : 920000 €.", "920.000 euros, 3,50 %.", "1. Visites\n2. Retours",
-                      "Le 1er point : 185 m2.", "Lundi, 4 visites en mars 2026.", "Quatre visites, douze demandes.",
+                      "Le 1er point : 185 m2.", "Mardi 3 mars, 4 visites en mars 2026.", "Quatre visites, douze demandes.",
                       "La 2e visite, puis la 3ème.", "Un peu loin du centre, des loisirs à proximité.",
                       "Cuisine refaite à neuf. Mille mercis."):
             self.assertEqual(ia.inventions(juste, source), [], juste)
         for invente in ("Baissez à 890 000 €.", "Honoraires de 35 %.", "Baisse de 4 % dès le 12/3/2026.", "Prix : 12 €.",
-                        "Baissez à huit cent quatre-vingt-dix mille euros.", "Signature mardi.", "Réponse avant fin avril.",
+                        "Baissez à huit cent quatre-vingt-dix mille euros.", "Signature lundi.", "Signature le 4 mars.", "14 demandes et 12 visites.", "Réponse avant fin avril.",
                         "On se voit demain.", "Le délai légal de rétractation court.", "C’est obligatoire.", "920 m².",
                         "Cinq visites.", "Une dizaine d’acheteurs.", "La moitié hésite.", "Une offre ce week-end.",
                         "La semaine prochaine.", "C’est imposé par la réglementation.", "Après le délai de réflexion."):
             self.assertTrue(ia.inventions(invente, source), invente)
-        dossier = "Visites les 15/12/2026, 17/12/2026 et 19/12/2026 : 3 visites, 1 offre."
+        dossier = "Visites les 15/12/2026, 17/12/2026 et 19/12/2026 à 14h30 : 3 visites, 1 offre à 860 000 €."
         for juste in ("Une offre reçue le samedi 19 décembre.", "Visites mardi 15, jeudi 17 et samedi 19 décembre.",
-                      "Trois visites en décembre 2026.", "Offre reçue le 19/12.", "Les deux premières visites."):
+                      "Trois visites en décembre 2026.", "Offre reçue le 19/12.", "Les deux premières visites.",
+                      "Prochaine visite le samedi 19 décembre à 14 h 30.", "Offre à 860 k€."):
             self.assertEqual(ia.inventions(juste, dossier), [], juste)
-        for invente in ("Offre reçue le 21 décembre.", "Cent mille euros.", "Vingt pour cent.", "Les cinq premières visites."):
+        for invente in ("Offre reçue le 21 décembre.", "Cent mille euros.", "Vingt pour cent.", "Les cinq premières visites.", "Offre du samedi 17 décembre.",
+                        "Offre reçue le 19/11.", "Trois offres et une visite.", "12 offres.", "Visite à 15 h.", "Offre à 900 k€."):
             self.assertTrue(ia.inventions(invente, dossier + " 100 m², 20 vues, 1000 clics."), invente)
         # Une date du dossier donne droit à son jour et à son mois, pas aux autres.
         self.assertEqual(ia.inventions("Visite mardi, en décembre.", "Visite le 22/12/2026."), [])
