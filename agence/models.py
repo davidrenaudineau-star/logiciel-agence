@@ -866,7 +866,7 @@ class Constat(models.Model):
     # Après un premier constat scellé, le suivant ne reprend que ce qui a changé : le reste renvoie à celui-ci.
     suite_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="suites")
     # Le moment de la vente où ce constat est fait : la prise de mandat, le compromis, ou juste avant l'acte.
-    moment = models.CharField(max_length=10, default="mandat", choices=[
+    moment = models.CharField(max_length=10, default="mandat", blank=True, choices=[
         ("mandat", "prise de mandat"), ("suivi", "en cours de mandat"), ("compromis", "avant le compromis"),
         ("acte", "avant l’acte")])
     sans_objet = models.CharField(max_length=300, blank=True)  # les zones que la maison n'a pas, séparées par des virgules

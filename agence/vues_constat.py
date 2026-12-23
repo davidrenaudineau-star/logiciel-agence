@@ -105,7 +105,7 @@ def _geste(request, maison, fiche):
         return "#pieces"
     elif action == "moment":
         releves_constat.dire_le_moment(fiche, request.POST.get("moment", ""))
-        return "#compteurs"
+        return "#moment"
     elif action == "releve":
         releves_constat.relever(fiche, request.POST.get("genre", ""), request.POST.get("emplacement", ""),
                                 request.POST.get("numero", ""), request.POST.get("index", ""), request.POST.get("index2", ""))
@@ -195,7 +195,7 @@ def constat(request, pk, numero=None):
             ancre = ("signatures" if request.POST.get("action") in ("signer", "signature_effacer") else
                      "remise" if request.POST.get("action") in AVEC_LE_VENDEUR else
                      "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes", "piece": "pieces", "pieces_proposer": "pieces",
-                                                              "releve": "compteurs", "moment": "compteurs",
+                                                              "releve": "compteurs", "moment": "moment",
                                                               "releve_retirer": "compteurs", "cles": "cles", "cles_retirer": "cles"}.get(
                          request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else "")))
         else:
@@ -377,8 +377,9 @@ def constat_piece(request, pk, piece):
     ligne = next(p for p in releves_constat.pieces(fiche) if p["piece"].pk == la_piece.pk)
     avant, apres, rang, total = pieces_constat.voisines(fiche, la_piece)
     decrite = pieces_constat.decrite(la_piece) if fiche.suite_de_id else None
-    if decrite:  # au second passage, chaque élément rappelle ce qui en avait été dit
-        anciens = {e.nom: e for e in decrite.elements.all()}
+    rappel = pieces_constat.derniere(la_piece) if fiche.suite_de_id else None
+    if rappel:  # au second passage, chaque élément rappelle ce qui en avait été dit au dernier vrai relevé
+        anciens = {e.nom: e for e in rappel.elements.all()}
         for element in ligne["elements"]:
             ancien = anciens.get(element.nom)
             # le rappel ne s'affiche que s'il dit quelque chose : un point signalé, ou une parole du vendeur
@@ -386,6 +387,7 @@ def constat_piece(request, pk, piece):
             element.a_redire = utile and ancien.etat in pieces_constat.A_SIGNALER and not element.etat
             element.avant = pieces_constat.LIBELLES.get(ancien.etat, "") if utile else ""
             element.avant_remarque = ancien.remarque if utile else ""
+            element.avant_le = rappel.constat.scelle_le
     attend = any(getattr(e, "a_redire", False) for e in ligne["elements"])
     courant = constats.courant(maison)
     return render(request, "agence/constat_piece.html", {"attend": attend,

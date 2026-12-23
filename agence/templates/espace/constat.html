@@ -33,7 +33,7 @@
 
 <section class="e-zone" aria-labelledby="z-objets"><h2 id="z-objets">Ce qui reste, ce qui part</h2>
 {% if objets %}<ul class="e-objets">{% for objet in objets %}<li><span>{{ objet.nom }}</span><b{% if objet.sort == "a_voir" %} class="e-objets__plus-tard"{% endif %}>{{ objet.get_sort_display }}</b></li>{% endfor %}</ul>
-<p class="note">{% if plus_tard %}Ce qui est noté «&nbsp;à décider plus tard&nbsp;» se tranche avec {{ agent_prenom }}, au plus tard quand vous acceptez une offre. {% endif %}Cette liste dit ce qui est prévu aujourd’hui. C’est le compromis qui fixera, pour vous comme pour l’acheteur, ce qui reste dans la maison.</p>
+<p class="note">{% if plus_tard %}Ce qui est noté «&nbsp;à décider plus tard&nbsp;» se tranche avec {{ agent_prenom }}, au plus tard quand vous acceptez une offre. {% endif %}{% if constat.moment == "acte" %}Cette liste dit ce qui était prévu ce jour-là. C’est le compromis qui a fixé, pour vous comme pour l’acheteur, ce qui reste dans la maison.{% else %}Cette liste dit ce qui est prévu aujourd’hui. C’est le compromis qui fixera, pour vous comme pour l’acheteur, ce qui reste dans la maison.{% endif %}</p>
 {% else %}<p class="e-zone__etat">Rien n’a été noté.</p>{% endif %}
 {% if constat.relue_avec %}<p class="e-zone__etat">Liste relue à voix haute avec {{ constat.relue_avec }}{% if constat.relue_qualite %} ({{ constat.get_relue_qualite_display|lower }}){% endif %}.</p>{% endif %}
 </section>

@@ -1257,10 +1257,13 @@ button.bouton--lien{width:100%}
 .etats--equipement span{padding:4px 2px;white-space:nowrap}
 .etats.etats--declaration{grid-template-columns:minmax(0,1.35fr) minmax(0,1.2fr) minmax(0,1fr);gap:3px}
 .etats--declaration span{padding:4px 0;white-space:nowrap;font-size:13px}
-.element__avant--attend{color:var(--retard);font-weight:600}
-.element__avant .lien-discret{display:block;margin:0;padding:0;min-height:44px;color:var(--action);font-weight:600;text-decoration:none;text-align:left}
+.element__avant.element__avant--attend{color:var(--retard);font-weight:600}
+.element__toujours{clear:both;margin:0 0 4px}
+.element__avant:has(+ .element__toujours){margin-bottom:0}
+.element__toujours .lien-discret{display:block;margin:0;padding:0;min-height:44px;color:var(--action);font:600 15px/20px var(--texte);text-decoration:none;text-align:left}
+.element:not(:has(.etats__a-part)) legend{padding-right:0}
 .pieces__une--inchangee_signale .pieces__etat,.pieces__une--technique .pieces__etat{color:var(--retard);font-weight:600}
-.lien-haut{display:inline-flex;align-items:center;min-height:44px}
+.lien-haut{display:inline-flex;align-items:center;min-height:44px;color:var(--action);font:600 15px/20px var(--texte);text-decoration:underline;text-underline-offset:3px}
 .moment + .note{margin-top:8px}
 .element--technique legend,.element--equipement legend,.element--declaration legend{padding-right:128px}
 textarea.js-grandit{field-sizing:content;overflow:hidden}
@@ -1316,7 +1319,9 @@ textarea.js-grandit{field-sizing:content;overflow:hidden}
 .compteur__ajout{margin-top:12px;padding-top:12px;border-top:1px solid var(--filet)}
 .compteur__ajout select,.trousseau select{flex:1;min-width:0;width:100%;min-height:52px;padding:0 10px;border:1px solid var(--champ);border-radius:12px;background:var(--carte);font:400 16px/1 var(--texte);color:var(--encre)}
 .moment{margin:10px 0 0}
-.moment .choix span{min-height:44px;font-size:15px}
+.moment .choix span{min-height:44px;padding:6px 8px;text-align:center;line-height:18px;font-size:14px;text-wrap:balance}
+@media (max-width:359px){.moment .choix__options{grid-template-columns:1fr}}
+@media (min-width:520px){.releve li{grid-template-columns:minmax(0,14em) minmax(0,1fr)}}
 .signer__portee{margin:-4px 0 12px}
 .releve li{position:relative}
 .releve__retirer{grid-column:1 / -1}

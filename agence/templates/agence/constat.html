@@ -32,7 +32,7 @@
 
 {% else %}
 {% if not constat.scelle_le %}{% if constat.suite_de %}<section class="zone" id="moment" aria-label="Le moment du constat"><form method="post" class="moment">{% csrf_token %}<input type="hidden" name="action" value="moment">
-<fieldset class="choix"><legend>Ce constat est fait</legend><div class="choix__options">{% for cle, nom in moments %}<label><input type="radio" name="moment" value="{{ cle }}"{% if constat.moment == cle %} checked{% endif %} onchange="this.form.submit()"><span>{{ nom|capfirst }}</span></label>{% endfor %}</div></fieldset><noscript><button type="submit" class="bouton bouton--doux">Enregistrer</button></noscript></form><p class="note">Avant l’acte, toiture, chaufferie et piscine se décrivent de nouveau, et chaque index se lit.</p></section>{% endif %}{% endif %}
+<fieldset class="choix"><legend>Ce constat est fait</legend><div class="choix__options">{% for cle, nom in moments %}<label><input type="radio" name="moment" value="{{ cle }}"{% if constat.moment == cle %} checked{% endif %} required onchange="this.form.submit()"><span>{{ nom|capfirst }}</span></label>{% endfor %}</div></fieldset><noscript><button type="submit" class="bouton bouton--doux">Enregistrer</button></noscript></form><p class="note">{% if not constat.moment %}À dire d’abord : la suite de l’écran en dépend. {% endif %}Avant l’acte, toiture, chaufferie, piscine, assainissement et combles se décrivent de nouveau, chaque index se lit, et les équipements qui restent s’essaient.</p></section>{% endif %}{% endif %}
 {% if pieces or not constat.scelle_le %}
 <section class="zone zone--pieces" id="pieces" aria-labelledby="t-pieces">
 <div class="zone__tete"><h2 id="t-pieces">Pièce par pièce</h2>{% if pieces %}<span class="zone__compte">{{ pieces|length }}</span>{% endif %}</div>
@@ -199,7 +199,7 @@
 <div class="constat-fin" id="sceller">
 {% if manques %}<div class="constat-reste"><p>Avant de sceller, il reste :</p><ul>{% for texte, ancre in manques %}<li><a href="#{{ ancre }}">{{ texte }}</a></li>{% endfor %}</ul></div>
 <button type="button" class="bouton bouton--plein bouton--large" disabled>Sceller le constat</button>
-{% else %}<details class="constat-sceller"><summary class="bouton bouton--plein bouton--large">Sceller le constat</summary>
+{% else %}<details class="constat-sceller"><summary class="bouton bouton--plein bouton--large">Sceller le constat{% if constat.suite_de %} fait {{ constat.get_moment_display }}{% endif %}</summary>
 <div><p class="constat-bilan">{{ nombre }} vue{{ nombre|pluralize }}{% if pas_vues %} · {{ pas_vues }} zone{{ pas_vues|pluralize }} pas vue{{ pas_vues|pluralize }} ou vue{{ pas_vues|pluralize }} en partie{% endif %}{% if plus_tard %} · {{ plus_tard }} ligne{{ plus_tard|pluralize }} à décider plus tard{% endif %}{% if a_refaire %} · {{ a_refaire }} photo{{ a_refaire|pluralize }} signalée{{ a_refaire|pluralize }}{% endif %}{% if not constat.relue_avec %} · liste non relue avec le vendeur{% endif %}.</p>
 <p class="note">Vos notes ci-dessus sont enregistrées avec le scellé. Ensuite le constat ne change plus : pour corriger, il faudra un constat suivant.</p>
 <button type="submit" form="f-notes" name="action" value="sceller" class="bouton bouton--plein bouton--large">Oui, sceller définitivement</button></div></details>{% endif %}

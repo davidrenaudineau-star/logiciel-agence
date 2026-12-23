@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
                     ("compromis", "avant le compromis"),
                     ("acte", "avant l’acte"),
                 ],
-                default="mandat",
+                blank=True, default="mandat",
                 max_length=10,
             ),
         ),

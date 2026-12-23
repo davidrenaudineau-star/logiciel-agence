@@ -394,6 +394,8 @@ class ConstatDeLaMaison(_Socle):
         vue = constat.vues.first()
         self.client.post(self.ecran, {"action": "nouveau"})
         self.client.post(self.ecran, {"action": "nouveau"})  # deux appuis : un seul constat de plus
+        self.assertIn("Dire à quel moment ce constat est fait", [t for t, _ in constats.manques(constats.courant(self.maison))])
+        self.client.post(self.ecran, {"action": "moment", "moment": "suivi"})
         self.assertEqual(Constat.objects.filter(maison=self.maison).count(), 2)
         suivant = constats.courant(self.maison)
         self.assertEqual(suivant.suite_de_id, constat.pk)

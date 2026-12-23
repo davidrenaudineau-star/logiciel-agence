@@ -212,6 +212,9 @@ def retirer(constat, piece_pk):
     """Retire une pièce ajoutée par erreur. Ses photos restent dans le constat, dans leur zone."""
     constat = _ouvert(constat)
     piece = _la_piece(constat, piece_pk)
+    if signales_avant(piece):
+        raise ValidationError(f"{piece.nom} porte un point signalé au constat précédent : elle ne se retire pas. "
+                              "Si vous ne pouvez pas la voir, dites-le avec le motif.")
     piece.vues.update(piece=None)
     piece.elements.all().delete()
     piece.delete()
@@ -248,6 +251,7 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
     non_vue = piece.non_vue if non_vue is None else _propre(non_vue, 120)
     note = piece.note if note is None else _propre(note, 300)
     elements = list(piece.elements.all())
+    connus = signales_avant(piece) if strict else {}
     for element in elements:
         etat = str(etats.get(element.pk, element.etat) or "")
         if etat and etat not in dict(ECHELLES.get(element.echelle, ())):
@@ -257,6 +261,10 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
             quoi = {"declare": "écrivez ce que dit le vendeur", "justifie": "écrivez quel justificatif, et sa date"}.get(
                 etat, "dites en quelques mots ce que vous voyez, et où")
             raise ValidationError(f"« {element.nom} » : {quoi}.")
+        if etat and etat not in A_SIGNALER and element.nom in connus and not remarque:
+            # un défaut connu qui disparaît : c'est la ligne que l'acheteur lira
+            raise ValidationError(f"« {element.nom} » était signalé au dernier constat : dites ce qui a été fait "
+                                  "(réparé, remplacé, par qui).")
         element.etat, element.remarque = etat, remarque
     if rien and any(e.etat in A_SIGNALER for e in elements):
         if strict and not piece.rien:
@@ -303,13 +311,24 @@ def decrite(piece):
     return None
 
 
+def derniere(piece):
+    """Le dernier vrai relevé de la même pièce : on remonte les constats « inchangée » et « pas vue »."""
+    for _ in range(40):
+        piece = piece.reprise_de
+        if piece is None or not (piece.inchangee or piece.non_vue):
+            return piece
+    return None
+
+
+def signales_avant(piece):
+    avant = derniere(piece) if piece.reprise_de_id else None
+    return {e.nom: e for e in avant.elements.all() if e.etat in A_SIGNALER} if avant is not None else {}
+
+
 def a_redire(piece, elements):
     """Dans un constat suivant, les éléments signalés la dernière fois et restés sans réponse ce jour : un défaut
     connu ne disparaît pas parce qu'on n'en dit rien."""
-    avant = decrite(piece) if piece.reprise_de_id else None
-    if avant is None or avant.non_vue:
-        return []
-    signales = {e.nom for e in avant.elements.all() if e.etat in A_SIGNALER}
+    signales = signales_avant(piece)
     return [e.nom for e in elements if e.nom in signales and not e.etat]
 
 

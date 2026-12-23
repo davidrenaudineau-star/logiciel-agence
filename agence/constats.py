@@ -115,7 +115,7 @@ def commencer(maison, auteur):
             if dernier and not dernier.scelle_le:
                 return dernier
             constat = Constat.objects.create(
-                maison=maison, commence_par=auteur, suite_de=dernier, moment="suivi" if dernier else "mandat",
+                maison=maison, commence_par=auteur, suite_de=dernier, moment="" if dernier else "mandat",
                 sans_objet=dernier.sans_objet if dernier else ("piscine" if maison.piscine is False else ""),
                 cles=dernier.cles if dernier else "")
             if dernier:
@@ -657,6 +657,8 @@ def manques(constat):
     """Ce qui empêche de sceller, avec l'endroit de l'écran où le régler : (texte, ancre)."""
     lignes = [(z["nom"], f"zone-{z['cle']}") for z in zones(constat) if z["manque"]]
     if constat.suite_de_id:
+        if not constat.moment:
+            lignes.append(("Dire à quel moment ce constat est fait", "moment"))
         if not _a_change(constat):
             lignes.append(("Dire ce qui a changé : une vue, une ligne ou une remarque", "zone-" + ZONES[0][0]))
     elif not lignes and not constat.vues.exists():

@@ -96,7 +96,7 @@ def dire_le_moment(constat, moment):
         raise ValidationError("Dites à quel moment de la vente ce constat est fait.")
     constat.moment = moment
     constat.save(update_fields=["moment"])
-    if moment == "acte":  # avant l'acte, toiture, chaufferie, piscine se décrivent de nouveau
+    if moment == "acte":  # avant l'acte, toiture, chaufferie, piscine, assainissement se décrivent de nouveau
         for piece in constat.pieces.filter(inchangee=True):
             if pieces_constat.exigeante(piece):
                 piece.inchangee = False
@@ -170,7 +170,7 @@ def inchangee(constat, piece_pk):
     if avant is None or avant.non_vue:  # jamais décrite : « rien n'a changé » ne voudrait rien dire
         raise ValidationError(f"{piece.nom} n’a pas été décrite au constat précédent : décrivez-la aujourd’hui, "
                               "ou dites pourquoi vous ne pouvez pas la voir.")
-    if ligne["decrits"]:
+    if ligne["decrits"] or any(e.etat or e.remarque for e in ligne["elements"]):
         raise ValidationError(f"{piece.nom} : des éléments sont décrits ce jour. Enregistrez-les, ou effacez-les.")
     if constat.moment == "acte" and pieces_constat.exigeante(piece):
         raise ValidationError(f"{piece.nom} : avant l’acte, cette partie de la maison se décrit de nouveau. Chaque "
@@ -215,13 +215,20 @@ def ecarts(constat):
                 lignes += [(piece.nom, e.nom, "", pieces_constat.LIBELLES[e.etat], e.remarque)
                            for e in piece.elements.all() if _signale(e.etat)]
                 continue
-        anciens = {e.nom: e for e in avant.elements.all()}
+        pas_vue = avant.non_vue  # la comparaison se fait alors avec le dernier vrai relevé, s'il y en a un
+        if pas_vue:
+            avant = pieces_constat.derniere(piece)
+        anciens = {e.nom: e for e in avant.elements.all()} if avant is not None else {}
         for element in piece.elements.all():
             ancien = anciens.get(element.nom)
             etat_avant = ancien.etat if ancien else ""
             # « plus signalé » ne s'écrit jamais sans une réponse du jour sur l'élément
             if element.etat and element.etat != etat_avant and (_signale(element.etat) or _signale(etat_avant)):
-                lignes.append((piece.nom, element.nom, pieces_constat.LIBELLES.get(etat_avant) or "Rien de signalé",
+                dit_avant = pieces_constat.LIBELLES.get(etat_avant) or "Rien de signalé"
+                if pas_vue:  # jamais « rien de signalé » pour une pièce que personne n'avait vue
+                    dit_avant = (f"{dit_avant} le {avant.constat.scelle_le:%d/%m/%Y}, pas vue depuis" if _signale(etat_avant)
+                                 else "Pas vue au constat précédent")
+                lignes.append((piece.nom, element.nom, dit_avant,
                                pieces_constat.LIBELLES.get(element.etat, element.etat), element.remarque))
     lignes += [(p.nom, "", "Dans la liste", "Retirée de la liste ce jour", "")
                for p in constat.suite_de.pieces.all() if p.pk not in reprises]

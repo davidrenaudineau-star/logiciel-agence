@@ -244,6 +244,8 @@ class ConstatRemisAuVendeur(_Socle):
         constats.remettre(constat, self.titulaire)
         constats.repondre(constat, self.vendeur, False, "L’abri de jardin reste.")
         suivant = constats.commencer(self.maison, self.titulaire)  # l'agent corrige avant d'avoir noté la suite
+        Constat.objects.filter(pk=suivant.pk).update(moment="suivi")
+        suivant.refresh_from_db()
         self.assertEqual(constats.resume(self.maison), constats.A_LIRE + " · constat suivant en cours")
         page = self.client.get(self.ecran)
         ancien = reverse("constat_ancien", args=[self.maison.pk, constat.pk])
@@ -273,6 +275,8 @@ class ConstatRemisAuVendeur(_Socle):
     def test_le_suivant_se_remet_avec_celui_qu_il_complete_et_on_repond_au_dernier(self):
         premier = self._scelle()
         suivant = constats.commencer(self.maison, self.titulaire)
+        Constat.objects.filter(pk=suivant.pk).update(moment="suivi")
+        suivant.refresh_from_db()
         constats.ajouter(suivant, self.titulaire, "facade", [self._photo(40)])
         suivant = constats.sceller(suivant, self.titulaire)
         vue = premier.vues.first()
@@ -477,6 +481,8 @@ class ConstatRemisAuVendeur(_Socle):
         self.assertFalse(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE).exists())
         self.assertEqual(constats.relances_faites(self.maison, constat), [])
         suivant = constats.commencer(self.maison, self.titulaire)
+        Constat.objects.filter(pk=suivant.pk).update(moment="suivi")
+        suivant.refresh_from_db()
         constats.ajouter(suivant, self.titulaire, "facade", [self._photo(40)])
         suivant = constats.remettre(constats.sceller(suivant, self.titulaire), self.titulaire)
         preuve = reverse("constat_preuve", args=[self.maison.pk, suivant.pk])

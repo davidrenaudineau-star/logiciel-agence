@@ -9,7 +9,7 @@
 </head>
 <body class="preuve">
 <main class="preuve__page">
-<p class="preuve__gestes"><a class="insecable" href="{% url 'constat_ancien' maison.pk constat.pk %}">Retour au constat</a><button type="button" class="bouton bouton--plein" onclick="window.print()">Imprimer</button></p>
+<p class="preuve__gestes"><a class="insecable lien-haut" href="{% url 'constat_ancien' maison.pk constat.pk %}">Retour au constat</a><button type="button" class="bouton bouton--plein" onclick="window.print()">Imprimer</button></p>
 <p class="etiquette">{{ maison.adresse }}, {{ maison.commune }}</p>
 <h1>Constat de la maison</h1>
 {% if pieces %}<p class="preuve__chapeau"><b>Constat fait : {{ constat.get_moment_display }}.</b></p>{% endif %}

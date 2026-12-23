@@ -327,8 +327,10 @@ class CorrectionsDuContradicteur(_Socle):
         with self.assertRaises(ValidationError):
             pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon"}, rien=True)
         # Réparé : l'agent le dit, et l'écart s'écrit avec l'état du jour.
-        pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon", volets.pk: "bon"})
-        self.assertEqual(releves_constat.ecarts(suite)[0], ("Salon", "Volets", "Abîmé, à signaler", "Bon état", ""))
+        with self.assertRaisesMessage(ValidationError, "dites ce qui a été fait"):
+            pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon", volets.pk: "bon"})
+        pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon", volets.pk: "bon"}, {volets.pk: "Lame remplacée"})
+        self.assertEqual(releves_constat.ecarts(suite)[0], ("Salon", "Volets", "Abîmé, à signaler", "Bon état", "Lame remplacée"))
         self.assertEqual(len([e for e in releves_constat.ecarts(suite) if e[1] == "Sol"]), 0)
         pieces_constat.retirer(suite, cuisine.pk)
         self.assertIn(("Cuisine", "", "Dans la liste", "Retirée de la liste ce jour", ""), releves_constat.ecarts(suite))
@@ -431,7 +433,7 @@ class CorrectionsDuContradicteur(_Socle):
         constats.sceller(constat, self.titulaire)
         self.client.post(self.ecran, {"action": "nouveau"})
         suite = constats.courant(self.maison)
-        self.assertEqual(suite.moment, "suivi")
+        self.assertEqual(suite.moment, "")  # le moment se dit, il ne se devine pas
         self.client.post(self.ecran, {"action": "moment", "moment": "acte"})
         suite.refresh_from_db()
         local2 = suite.pieces.get(nom="Chaufferie")
@@ -522,3 +524,46 @@ class CorrectionsDuContradicteur(_Socle):
         releves_constat.relever(suite, "eau", index="illisible")
         suite.refresh_from_db()
         self.assertEqual(releves_constat.manques(suite), [("Index à lire : eau", "compteurs")])
+
+    def test_un_defaut_connu_ne_s_efface_ni_par_pas_vue_ni_par_retrait(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        with self.assertRaisesMessage(ValidationError, "ne se retire pas"):
+            pieces_constat.retirer(suite, sejour.pk)
+        copie = pieces_constat.dupliquer(suite, sejour.pk)
+        with self.assertRaises(ValidationError):
+            pieces_constat.retirer(suite, sejour.pk)
+        pieces_constat.retirer(suite, copie.pk)
+        # Pas vue au deuxième constat, puis « rien à signaler » d'un geste au troisième : refusé, le volet attend.
+        pieces_constat.regler(suite, sejour.pk, non_vue="Fermé à clé", strict=False)
+        releves_constat.dire_le_moment(suite, "suivi")
+        for piece in suite.pieces.exclude(pk=sejour.pk):
+            if piece.reprise_de_id and not pieces_constat.exigeante(piece):
+                pieces_constat.photographier(suite, self.titulaire, piece.pk, [self._photo(70 + piece.pk)])
+                releves_constat.inchangee(suite, piece.pk)
+        suite.refresh_from_db()
+        self.assertEqual(constats.manques(suite), [])
+        constats.sceller(suite, self.titulaire)
+        self.client.post(self.ecran, {"action": "nouveau"})
+        troisieme = constats.courant(self.maison)
+        sejour3 = troisieme.pieces.get(nom="Séjour")
+        with self.assertRaises(ValidationError):
+            pieces_constat.regler(troisieme, sejour3.pk, rien=True)
+        volets = sejour3.elements.get(nom="Volets")
+        self.assertContains(self.client.get(self._page(sejour3)), f'name="toujours" value="{volets.pk}"')
+        pieces_constat.regler(troisieme, sejour3.pk, {volets.pk: "a_reprendre"}, {volets.pk: "Lame toujours cassée"})
+        ligne = [e for e in releves_constat.ecarts(troisieme) if e[1] == "Volets"]
+        self.assertEqual(ligne, [])  # même état qu'au dernier vrai relevé : pas un écart
+        sol = sejour3.elements.get(nom="Sol")
+        pieces_constat.regler(troisieme, sejour3.pk, {sol.pk: "a_reprendre"}, {sol.pk: "Tache"})
+        self.assertIn(("Séjour", "Sol", "Pas vue au constat précédent", "Abîmé, à signaler", "Tache"), releves_constat.ecarts(troisieme))
+
+    def test_le_moment_d_un_constat_suivant_se_dit_avant_de_sceller(self):
+        suite = self._suite()
+        self.assertIn(("Dire à quel moment ce constat est fait", "moment"), constats.manques(suite))
+        page = self.client.get(self.ecran)
+        self.assertNotContains(page, 'checked required')
+        self.client.post(self.ecran, {"action": "moment", "moment": "acte"})
+        suite.refresh_from_db()
+        self.assertNotIn(("Dire à quel moment ce constat est fait", "moment"), constats.manques(suite))
+
