@@ -316,3 +316,21 @@ Pour le juriste : valeur d'un constat fait par l'agent seul ; envoi d'une copie 
 Restes de confort : lecture d'une vidéo par morceaux (iPhone) ; vignettes allégées ; empreinte sans clé secrète (qui a la base peut la recalculer) ; photo d'un ancien constat non reprenable dans l'annonce ; un écran périmé qui scelle écrase des notes enregistrées ailleurs ; ligne tapée dans « Autre chose » sans toucher un bouton, perdue au scellé ; rappel « dernier constat il y a X jours » avant le compromis ; vraies vidéos d'iPhone et d'Android à essayer avant la mise en ligne ; plan de la maison (relevé au téléphone, mise au propre par l'IA) : pas commencé.
 
 Notes : voir le journal du tableau de bord.
+
+## 35. Constat de la maison : remis au vendeur, vidéos sans le son (23 décembre 2026)
+
+Suite des réponses de l'équipe juridique sur le constat (assistants, pas un avocat ; raisonnement à partir du code civil et du RGPD). Le constat reste une preuve parmi d'autres de l'état de la maison à une date : ni un état des lieux contradictoire, ni un constat de commissaire de justice. Sa force tient à la date, au fichier inchangé et à la reconnaissance par le vendeur.
+
+- **L'agent remet le constat scellé au vendeur dans son espace**, d'un bouton, quand il le décide. Rien ne part tout seul. Avant la remise, le vendeur ne voit ni le constat ni ses photos.
+- **Le vendeur relit** les vues zone par zone, ce qui reste ou part, les clés confiées, les remarques, puis répond « Tout est exact » ou écrit ce qui ne l'est pas. Sa réponse est gardée avec la date, l'heure et l'empreinte du constat qu'il avait sous les yeux ; elle ne s'efface pas. Chaque propriétaire répond pour lui-même.
+- **Une remarque du vendeur ne change pas le constat** : elle crée une tâche pour l'agent, qui la lit, puis ouvre un constat suivant ou appelle. Après en avoir parlé, le vendeur peut encore dire le constat exact.
+- **« Tout est exact » est une réponse dans son espace personnel, pas une signature par code** : la signature maison (code par SMS) viendra avec le reste de la signature en ligne.
+- **La personne avec qui la liste a été relue** est notée avec sa qualité (propriétaire, conjoint, représentant), et cette qualité fait partie du scellé.
+- **Les vidéos sont gardées sans le son** : la piste disparaît et ses données sont mises à zéro dans le fichier, pas seulement cachées. Une vidéo dont le son ne peut pas être retiré (film « en morceaux ») est refusée. Les notes que l'appareil écrit dans une piste à part partent de la même façon.
+- **Avant la mise en ligne de l'annonce**, l'écran rappelle que le constat n'est pas fait ou pas scellé. C'est un rappel : l'annonce peut partir sans.
+
+Choix faits sans le fondateur, réversibles, à lui dire : la copie au vendeur et le rappel non bloquant (il n'avait pas tranché ; le coordinateur et l'équipe juridique les recommandent).
+
+Restes : effacement automatique des photos et des vidéos (proposé par l'équipe juridique : accès normal jusqu'à l'acte, archive réservée cinq ans après l'acte, douze mois après la fin d'un mandat sans vente ; durées à confirmer) ; mention du constat dans la page « Vos droits » ; liste du mobilier à reprendre dans le compromis ; accord distinct du vendeur avant de reprendre une photo du constat dans l'annonce ; signature par code ; prévenir le vendeur qu'un constat l'attend (message préparé pour l'agent) ; vraies vidéos d'iPhone et d'Android à essayer.
+
+Notes : voir le journal du tableau de bord.
