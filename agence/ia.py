@@ -274,7 +274,7 @@ def masquer(texte, connus=(), table=None):
     if isinstance(connus, (str, bytes)):
         raise TypeError("connus est une liste de noms, pas un texte")
     table = {} if table is None else table
-    connus = list(connus or ())
+    connus = list(connus.values() if isinstance(connus, dict) else connus or ())
     texte = unicodedata.normalize("NFC", texte).replace(_OUVRE, "[").replace(_FERME, "]")
 
     def jeton(sorte, valeur):
@@ -318,7 +318,7 @@ def demasquer(texte, table):
 
 # --- Contrôle de la réponse -----------------------------------------------------------------------------------------
 
-_NOMBRE = re.compile(r"(?<![\w\u27e6])(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|eur\b|%|m²|m2\b)?", re.I)
+_NOMBRE = re.compile(r"(?<![^\W_])(?<!\u27e6)(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|eur\b|%|m²|m2\b)?", re.I)
 _ABREGE = re.compile(r"(?<![\w,.])(\d+)(?:,(\d{1,3}))?\s?(k|K|M)\s?(?:€|euros?\b|eur\b)", re.I)
 _DATE = re.compile(r"(?<![\d/])(?<!\d\.)(?:(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?![\d/])(?!\.\d)")
 _LISTE = re.compile(r"(?m)^\s*\d{1,2}[.)]\s")
@@ -328,12 +328,13 @@ _EN_LETTRES = {"deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf",
                "centaines", "moitié", "tiers", "quart", "triple", "huitaine", "quinzaine"}
 _CHIFFRE_DE = {"deux": "2", "trois": "3", "quatre": "4", "cinq": "5", "six": "6", "sept": "7", "huit": "8", "neuf": "9",
                "dix": "10", "onze": "11", "douze": "12", "treize": "13", "quatorze": "14", "quinze": "15", "seize": "16"}
-_RANG = re.compile(r"\b(" + "|".join(_CHIFFRE_DE) + r"|\d{1,2})(\s+(?:premi|derni)(?:ers?|[eè]res?)\b)(?:\s+([a-zà-öø-ÿœ]{3,}))?", re.I)
+_BLANC = r"[ \t\u00a0\u202f]+"
+_RANG = re.compile(r"\b(" + "|".join(_CHIFFRE_DE) + r"|\d{1,2})(" + _BLANC + r"(?:premi|derni)(?:ers?|[eè]res?)\b)(?:" + _BLANC + r"([a-zà-öø-ÿœ]{3,}))?", re.I)
 _JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 _CALENDRIER = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "janvier", "février", "mars", "avril",
                "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre", "demain", "après-demain",
-               "hier", "avant-hier", "week-end", "prochain", "prochaine", "prochains", "prochaines"}
+               "hier", "avant-hier", "week-end"}
 _DROIT = re.compile(r"\b(?:lois?|légal\w*|illégal\w*|décrets?|jurisprudence|code civil|code de la consommation|"
                     r"rétractation|obligatoires?|obligation légale|réglementaires?|réglementation|juridiques?|"
                     r"délai de réflexion)\b|\barticle [LRD]?\.? ?\d", re.I)
@@ -341,16 +342,21 @@ _DROIT = re.compile(r"\b(?:lois?|légal\w*|illégal\w*|décrets?|jurisprudence|c
 
 _J = "|".join(_JOURS)
 _UN_JOUR = rf"(?:(?:{_J})\s+)?(?:1er|\d{{1,2}})"
-_DATE_ECRITE = re.compile(rf"(?<![\w/,.])({_UN_JOUR}(?:\s*(?:,|\bet\b|\bau\b)\s*{_UN_JOUR})*)\s+({'|'.join(_MOIS)})\b(?:\s+(\d{{4}})\b)?", re.I)
+_DATE_ECRITE = re.compile(rf"(?<![\w/,.])({_UN_JOUR}(?:\s*(?:,|\bet\b|\bau\b)\s*{_UN_JOUR}){{0,10}})\s+({'|'.join(_MOIS)})\b(?:\s+(\d{{4}})\b)?", re.I)
 _DATE_COURTE = re.compile(r"(?<![\w/,.])(\d{1,2})/(\d{1,2})(?![\d/])")
-_JOUR_NUMERO = re.compile(rf"\b({_J})\s+(1er|\d{{1,2}})\b(?!\s*(?:h\b|[/€%]|\d))", re.I)
-_HEURE = re.compile(r"(?<![\w,.])(\d{1,2})\s?h\s?(\d{2})?(?!\w)", re.I)
+_JOUR_NUMERO = re.compile(rf"\b({_J})\s+(1er|\d{{1,2}})\b(?!\s*(?:h\b|[/€%]|\d|[a-zà-öø-ÿœ]{{3,}}))", re.I)
+_HEURE = re.compile(r"(?<![\w,.:])(\d{1,2})(?:\s?(?:heures?|h)\s?(\d{2})?|:(\d{2}))(?![\w:])", re.I)
+_LE_JOUR = re.compile(r"\b(le|du|au|les)\s+(1er|\d{1,2})\b(?=\s*(?:[,.;:!?)]|$|(?:et|puis|à|au|ou)\b|\u00a7D\u00a7))", re.I | re.M)
 _ICI = "\u00a7D\u00a7"
-_PROCHAIN = re.compile(r"\bprochaine?s?\b(?=(?:\s+[\w']+){0,3}\s+" + _ICI + ")", re.I)
-_SIECLE = re.compile(r"\b[XVI]{2,6}(?:e|ème)\b")
-_COMPTE = re.compile(r"(?<![\w,.\u27e6])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+|" + "|".join(_CHIFFRE_DE) + r")\s+([a-zà-öø-ÿœ]{3,})(?:\s+([a-zà-öø-ÿœ]{3,}))?", re.I)
+_REPERE = rf"(?:{_J}|{'|'.join(_MOIS)}|semaines?|mois|années?|ans?|week-ends?|trimestres?)"
+_PROCHAIN = re.compile(rf"\b{_REPERE}\s+prochaine?s?\b|\bprochaine?s?\s+{_REPERE}\b", re.I)  # « samedi prochain » est une date
+_SIECLE = re.compile(r"\b([XVI]{2,6})(?:e|ème|eme)\b")
+_COMPTE = re.compile(r"(?<![\w,.\u27e6])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+|" + "|".join(_CHIFFRE_DE) + r")" + _BLANC + r"([a-zà-öø-ÿœ]{3,})(?=(?:" + _BLANC + r"([a-zà-öø-ÿœ]{3,}))?)", re.I)
+_LIBELLE = re.compile(r"([a-zà-öø-ÿœ]{3,})[ \t\u00a0]*:[ \t\u00a0]*(\d+)(?![\d \u00a0\u202f.,/]*[\d€%])", re.I)
+_DONT = re.compile(r"(?:\bdont" + _BLANC + r"|\()(\d+|" + "|".join(_CHIFFRE_DE) + r")\b", re.I)
 _PAS_UN_NOM = {"des", "sur", "pour", "est", "ont", "qui", "que", "par", "dans", "avec", "sont", "ans", "fois", "les", "aux",
-               "depuis", "avant", "après", "mais", "puis", "dont", "ainsi", "chez", "entre", "vers", "sous", "ont", "été"}
+               "depuis", "avant", "après", "mais", "puis", "dont", "ainsi", "chez", "entre", "vers", "sous", "ont", "été",
+               "euro", "euros", "eur"}
 _ADJECTIFS = {"premier", "premiers", "première", "premières", "dernier", "derniers", "dernière", "dernières", "autres",
               "nouveaux", "nouvelles", "nouvelle", "nouveau", "belles", "grandes", "grands", "petites", "petits", "seules",
               "bonnes", "vraies"}
@@ -365,7 +371,7 @@ def _en_entier(trouve):
     """« 890 k€ » et « 1,25 M€ » se comparent au montant écrit en entier."""
     entier, decimales, taille = trouve.group(1), trouve.group(2) or "", trouve.group(3)
     zeros = 6 if taille == "M" else 3
-    return f" {int(entier + decimales.ljust(zeros, '0')[:zeros])} € "
+    return f" {(entier + decimales.ljust(zeros, '0')[:zeros]).lstrip('0')[:40] or '0'} € "
 
 
 def _jours_cites(suite):
@@ -377,33 +383,39 @@ def _calendrier(texte, connues=None):
     """Retire du texte les dates et les heures écrites comme on les écrit (« samedi 19 décembre », « 19/12 », « 14 h 30 »).
     Rend le texte, les dates (jour, mois, année ou None), les heures, et, quand `connues` est donné (les dates et les
     heures du dossier, ses mots), celles que le dossier ne porte pas : jour, mois et jour de semaine d'une même date."""
-    dates, heures, fausses = set(), set(), []
-    dates_connues, heures_connues, mots_connus = connues or (set(), set(), set())
+    dates, heures, fausses, ecrites_ainsi = set(), set(), [], set()
+    dates_connues, heures_connues, ecrites_connues = connues or (set(), set(), set())
 
     def tient(jour, mois, annee=None, semaine=None):
         for j, m, a in dates_connues:
-            if (j, m) != (jour, mois) or (annee and a and annee % 100 != a % 100):
-                continue
+            if (j, m) != (jour, mois) or (annee and (a is None or annee % 100 != a % 100)):
+                continue  # une année que le dossier ne donne pas est une année inventée
             if not semaine:
                 return True
             try:
-                if _JOURS[date(2000 + a % 100, m, j).weekday()] == semaine if a else semaine in mots_connus:
+                if (semaine, j, m) in ecrites_connues or (a is not None and _JOURS[date(2000 + a, m, j).weekday()] == semaine):
                     return True
             except ValueError:
                 pass
         return False
 
     def heure(trouve):
-        quand = (int(trouve.group(1)), int(trouve.group(2) or 0))
+        quand = (int(trouve.group(1)), int(trouve.group(2) or trouve.group(3) or 0))
+        if quand[0] > 23 or quand[1] > 59:  # « sous 48 heures » est une durée
+            return trouve.group(0)
         heures.add(quand)
         if connues is not None and quand not in heures_connues:
             fausses.append(f"{quand[0]} h {quand[1]:02d}" if quand[1] else f"{quand[0]} h")
         return " "
 
     def ecrite(trouve):
+        if trouve.group(2).lower() not in _MOIS:
+            return trouve.group(0)
         mois, annee = _MOIS.index(trouve.group(2).lower()) + 1, int(trouve.group(3)) if trouve.group(3) else None
         for semaine, jour in _jours_cites(trouve.group(1)):
             dates.add((jour, mois, annee % 100 if annee else None))
+            if semaine:
+                ecrites_ainsi.add((semaine, jour, mois))
             if connues is not None and not tient(jour, mois, annee, semaine):
                 fausses.append(" ".join(filter(None, [semaine, str(jour), trouve.group(2).lower(), trouve.group(3)])))
         return f" {_ICI} "
@@ -425,21 +437,40 @@ def _calendrier(texte, connues=None):
     texte = _DATE_ECRITE.sub(ecrite, texte)
     texte = _DATE_COURTE.sub(courte, texte)
     texte = _JOUR_NUMERO.sub(numero, texte)
-    return texte, dates, heures, fausses
+    if connues is not None:  # « le 15 et le 17 décembre », « visite du 17 : sans suite »
+        jours = {j for j, _, _ in dates_connues}
+        texte = _LE_JOUR.sub(lambda m: f" {_ICI} " if (1 if m.group(2).lower() == "1er" else int(m.group(2))) in jours
+                             else m.group(0), texte)
+    return texte, dates, heures, fausses, ecrites_ainsi
 
 
-def _comptes(texte):
-    """« 3 visites », « trois offres » : le nombre placé devant un nom, rangé par nom."""
+def _comptes(texte, dossier=False):
+    """« 3 visites », « trois offres » : le nombre placé devant un nom, rangé par nom. Pour le dossier, aussi
+    « Visites : 3 », et le nombre donné plus loin pour le même nom : « 6 chambres dont 2 en rez-de-jardin »."""
     comptes = {}
-    for nombre, nom, suivant in _COMPTE.findall(texte.lower()):
-        if nom in _ADJECTIFS:  # « les deux premières visites »
-            nom = suivant
-        if not nom or nom in _ADJECTIFS:
-            continue
-        if nom in _PAS_UN_NOM or nom in _CHIFFRE_DE or nom in _EN_LETTRES:
-            continue
-        nombre = _CHIFFRE_DE.get(nombre, re.sub(r"\D", "", nombre).lstrip("0") or "0")
-        comptes.setdefault(nom.rstrip("sx"), set()).add(nombre)
+
+    def chiffre(nombre):
+        return _CHIFFRE_DE.get(nombre, re.sub(r"\D", "", nombre).lstrip("0") or "0")
+
+    for phrase in re.split(r"[.!?;\n]+", texte.lower()):
+        dernier = None
+        for trouve in re.finditer(_COMPTE.pattern + "|" + _DONT.pattern + "|" + _LIBELLE.pattern, phrase, flags=re.I):
+            nombre, nom, suivant, plus_loin, libelle, valeur = trouve.groups()
+            if plus_loin:
+                if dossier and dernier:
+                    comptes[dernier].add(chiffre(plus_loin))
+                continue
+            if libelle:
+                if dossier and libelle not in _PAS_UN_NOM:
+                    dernier = libelle.rstrip("sx")
+                    comptes.setdefault(dernier, set()).add(chiffre(valeur))
+                continue
+            if nom in _ADJECTIFS:  # « les deux premières visites »
+                nom = suivant
+            if not nom or nom in _ADJECTIFS or nom in _PAS_UN_NOM or nom in _CHIFFRE_DE or nom in _EN_LETTRES:
+                continue
+            dernier = nom.rstrip("sx")
+            comptes.setdefault(dernier, set()).add(chiffre(nombre))
     return comptes
 
 
@@ -462,6 +493,8 @@ def _mots(texte):
 
 def _lisible(valeur):
     entier, _, decimales = valeur.partition(",")
+    if len(entier) > 15:
+        return entier[:15] + "…"
     return f"{int(entier):,}".replace(",", "\u00a0") + ("," + decimales if decimales else "")
 
 
@@ -472,13 +505,15 @@ def inventions(reponse, source):
     reponse = _apostrophes(reponse[:REPONSE_MAXIMUM])
     # Les dates d'abord, chacune comparée à une même date du dossier : son jour, son mois, son jour de semaine.
     _, dates_dossier = _mesures(source)
-    source_nue, ecrites, heures_dossier, _ = _calendrier(_DATE.sub(" ", _apostrophes(source)))
+    source_nue, ecrites, heures_dossier, _, ecrites_ainsi = _calendrier(_DATE.sub(" ", _apostrophes(source)))
     toutes = dates_dossier | ecrites
     _, dates = _mesures(reponse)
     trouve = [f"{j}/{m}/{a}" for j, m, a in sorted(dates - dates_dossier)]
-    reponse, _, _, fausses = _calendrier(_DATE.sub(f" {_ICI} ", reponse), (toutes, heures_dossier, _mots(source)))
+    reponse, _, _, fausses, _ = _calendrier(_DATE.sub(f" {_ICI} ", reponse), (toutes, heures_dossier, ecrites_ainsi))
     trouve += fausses
-    reponse = _PROCHAIN.sub(" ", reponse).replace(_ICI, " ")  # « prochaine visite le 22 décembre », date du dossier
+    reponse = reponse.replace(_ICI, " ")
+    dits = {" ".join(m.group(0).lower().split()) for m in _PROCHAIN.finditer(_apostrophes(source))}
+    trouve += sorted({" ".join(m.group(0).lower().split()) for m in _PROCHAIN.finditer(reponse)} - dits)
     reponse = re.sub(r"\b\d{1,3}(?:er|re|e|ème|eme|nde?|d)\b|\bà neuf\b|\bmille mercis\b", " ", reponse, flags=re.I)
     reponse = _LISTE.sub("", reponse)
     nombres, _ = _mesures(reponse)
@@ -487,20 +522,24 @@ def inventions(reponse, source):
     # « Les deux premières visites » quand le dossier en compte trois : un rang, pas un chiffre nouveau.
     plus_grand = max((int(v) for v, u in connus if not u and v.isdigit() and len(v) <= 2 and int(v) <= 16), default=0)
 
-    au_dossier = _comptes(source_nue)
+    au_dossier = _comptes(source_nue, dossier=True)
 
     def rang(m):
         valeur, nom = int(_CHIFFRE_DE.get(m.group(1).lower(), m.group(1))), (m.group(3) or "").lower().rstrip("sx")
-        limite = max(map(int, au_dossier[nom])) if nom in au_dossier else plus_grand
+        if nom in _ADJECTIFS or nom in _PAS_UN_NOM:
+            nom = ""
+        limite = max((int(n) for n in au_dossier[nom] if len(n) <= 3), default=0) if nom in au_dossier else plus_grand
         return m.group(0)[len(m.group(1)):] if valeur <= limite else m.group(0)
 
     reponse = _RANG.sub(rang, reponse)
     nombres, _ = _mesures(reponse)
     # Un nombre juste collé au mauvais mot : « 14 visites » quand le dossier dit « 3 visites, 14 contacts ».
-    for nom, dits in sorted(_comptes(reponse).items()):
+    for nom, cites in sorted(_comptes(reponse).items()):
         if nom in au_dossier:
-            trouve += [f"{_lisible(n)} {nom}" for n in sorted(dits - au_dossier[nom])]
+            plafond = max((int(n) for n in au_dossier[nom] if len(n) <= 15), default=0)  # moins que le dossier : une partie
+            trouve += [f"{_lisible(n)} {nom}" for n in sorted(cites - au_dossier[nom]) if len(n) > 15 or int(n) > plafond]
     nus |= {str(2000 + a) for _, _, a in toutes if a is not None}  # « en décembre 2026 »
+    nus.add("1")  # « 1 visite » se dit comme « une visite »
     trouve += [f"{_lisible(v)} {u}".strip() for v, u in sorted(nombres) if ((v, u) not in connus if u else v not in nus)]
     mots, mots_connus = _mots(reponse), _mots(source)
     morceaux = {p for mot in mots for p in mot.split("-")} | mots
@@ -576,7 +615,8 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
         return non(SANS_SERVICE)
     table = {}
     try:
-        connus = None if isinstance(connus, (str, bytes)) else list(connus or ())  # un itérateur ne sert qu'une fois
+        if not isinstance(connus, (str, bytes)):  # un itérateur ne sert qu'une fois
+            connus = list(connus.values() if isinstance(connus, dict) else connus or ())
         consigne_masquee, _ = masquer(str(consigne)[:2 * CONSIGNE_MAXIMUM], connus, table)
         masque, _ = masquer(str(texte)[:2 * TEXTE_MAXIMUM], connus, table)
     except Exception:  # un texte qui ne se masque pas ne part pas
@@ -616,7 +656,10 @@ def demander(usage, consigne, texte, repli, auteur=None, objet="", connus=(), pi
         return Reponse(repli, False, PANNE)
     reponse = reponse.strip()[:REPONSE_MAXIMUM]
     claire = demasquer(reponse, table)
-    ecarts = inventions(reponse, masque)
+    try:
+        ecarts = inventions(reponse, masque)
+    except Exception:  # un contrôle qui ne peut pas se faire écarte la réponse
+        ecarts = ["contrôle impossible"]
     if not ecarts and (_JETON_RESTANT.search(claire) or _OUVRE in claire or _FERME in claire):
         ecarts = ["un nom ou une coordonnée mal remis"]
     if ecarts:

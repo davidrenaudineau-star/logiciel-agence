@@ -166,6 +166,14 @@ class PilotageDeLIA(TestCase):
                         "Cinq visites.", "Une dizaine d’acheteurs.", "La moitié hésite.", "Une offre ce week-end.",
                         "La semaine prochaine.", "C’est imposé par la réglementation.", "Après le délai de réflexion."):
             self.assertTrue(ia.inventions(invente, source), invente)
+        fiche = "Visites : 4\nDemandes : 12\nPrix : 890 000 €\nVisite à 14:30 le 19/12/2026.\n6 chambres dont 2 en rez-de-jardin. Réponse sous 48 heures. Rappel le 5 janvier."
+        for juste in ("4 visites et 12 demandes.", "Visite à 14 h 30.", "Visite le 19 à 14 heures 30.", "Sous 48 h.",
+                      "Deux chambres en rez-de-jardin.", "Prochaine étape : notre prochain échange.", "Offre à 890 000 euros.",
+                      "Dans les prochains jours.", "1 visite sur les 4."):
+            self.assertEqual(ia.inventions(juste, fiche), [], juste)
+        for invente in ("12 visites et 4 demandes.", "Rappel le 5 janvier 2027.", "Samedi prochain.", "Le 18, une visite.",
+                        "Visite à 15:30.", "Prix _850000 €_."):
+            self.assertTrue(ia.inventions(invente, fiche), invente)
         dossier = "Visites les 15/12/2026, 17/12/2026 et 19/12/2026 à 14h30 : 3 visites, 1 offre à 860 000 €."
         for juste in ("Une offre reçue le samedi 19 décembre.", "Visites mardi 15, jeudi 17 et samedi 19 décembre.",
                       "Trois visites en décembre 2026.", "Offre reçue le 19/12.", "Les deux premières visites.",
@@ -188,6 +196,9 @@ class PilotageDeLIA(TestCase):
 
     def test_une_panne_ou_une_piece_rendent_le_repli(self):
         self._allumer()
+        for folle in ("Total : " + "9" * 4400, "Le 5 avr\u0130l.", "9" * 4400 + " k€", "5 \u017feptembre"):
+            ia.brancher(lambda consigne, texte, sortie, f=folle: (f, 10, 10))
+            self.assertEqual(ia.demander("resume", "Résume.", "Dossier.", "REPLI", auteur=self.titulaire).texte, "REPLI")
         ia.brancher(lambda consigne, texte, sortie: 1 / 0)
         self.assertEqual(self._demander().issue, ia.PANNE)
         self.assertGreater(ia.depense_du_mois(), 0)  # une panne a pu être facturée : la réservation reste comptée
