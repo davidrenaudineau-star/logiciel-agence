@@ -9,6 +9,7 @@
 <h1>{{ piece.nom }}</h1>
 {% if constat.scelle_le %}<p class="guide guide--petit">{{ p.phrase }}.</p>
 {% elif piece.non_vue %}<p class="guide guide--petit">Notée « pas pu la voir » : {{ piece.non_vue }}.</p>
+{% elif p.exigeante and sans_geste %}<p class="guide guide--petit">Avant l’acte, cette partie de la maison se décrit de nouveau : chaque équipement reçoit sa réponse du jour.</p>
 {% elif constat.suite_de and decrite and not decrite.non_vue %}<p class="guide guide--petit">Prenez une photo de la pièce aujourd’hui. Si rien n’a bougé depuis le {{ constat.suite_de.scelle_le|date:"j F" }}, un geste suffit, en bas ; sinon, touchez ce qui a changé.</p>
 {% else %}<p class="guide guide--petit">Photographiez la pièce, puis ne touchez que ce qui mérite d’être dit.{% if not p.exigeante %} Si tout va bien, un seul geste suffit, en bas.{% endif %}</p>{% endif %}
 </header>
@@ -27,9 +28,9 @@
 <section class="zone" id="elements" aria-labelledby="t-elements">
 <div class="zone__tete"><h2 id="t-elements">Ce qui a été relevé</h2></div>
 {% if piece.non_vue %}<p class="zone__etat">Pas pu la voir ce jour : {{ piece.non_vue }}</p>
-{% elif p.decrits %}<ul class="releve">{% for e in p.decrits %}<li{% if e.a_signaler %} class="releve--signale"{% endif %}><span>{{ e.nom }}</span><b>{{ e.libelle }}</b>{% if e.remarque %}<i>{% if e.etat == "declare" %}Selon le vendeur : {% endif %}{{ e.remarque }}</i>{% endif %}</li>{% endfor %}</ul>
+{% elif p.decrits %}<ul class="releve">{% for e in p.decrits %}<li{% if e.a_signaler %} class="releve--signale"{% endif %}><span>{{ e.nom }}</span><b>{{ e.libelle|default:"Remarque" }}</b>{% if e.remarque %}<i>{{ e.remarque }}</i>{% endif %}</li>{% endfor %}</ul>
 {% if piece.rien %}<p class="note">Le reste de la pièce : rien de visible à signaler.</p>{% endif %}
-{% elif piece.inchangee %}<p class="zone__etat">Rien n’a changé depuis le constat précédent.</p>
+{% elif piece.inchangee %}<p class="zone__etat">Revue ce jour : rien de visible n’a changé depuis le constat précédent. Les équipements n’ont pas été remis en marche ce jour.</p>
 {% elif piece.rien %}<p class="zone__etat">Rien de visible à signaler dans cette pièce.</p>{% endif %}
 {% if piece.note %}<p class="piece-note">{{ piece.note }}</p>{% endif %}
 </section>
@@ -38,13 +39,13 @@
 <p class="piece-fichier"><input class="zone__fichier" id="id_fichier" name="fichier" type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime"><button type="submit" name="action" value="photo" class="bouton bouton--doux zone__envoi">Envoyer les photos</button></p>
 <section class="zone" id="elements" aria-labelledby="t-elements">
 <div class="zone__tete"><h2 id="t-elements">Élément par élément</h2></div>
-<p class="zone__quoi">{% if p.exigeante %}Ici, répondez à chaque point technique, même pour dire « rien de visible » ou « non vérifié ».{% else %}Laissez vide ce qui n’appelle aucune remarque.{% endif %}</p>
+<p class="zone__quoi">{% if p.exigeante %}Ici, chaque point technique et chaque équipement reçoit une réponse, même « non vérifié », « pas essayé » ou « il n’y en a pas ».{% else %}Laissez vide ce qui n’appelle aucune remarque.{% endif %}</p>
 {% for e in p.elements %}
-<fieldset class="element{% if e.a_signaler %} element--signale{% endif %}">
+<fieldset class="element element--{{ e.echelle }}{% if e.a_signaler %} element--signale{% endif %}">
 <legend>{{ e.nom }}</legend>
 {% if e.avant %}<p class="element__avant">Le {{ decrite.constat.scelle_le|date:"j F" }} : {{ e.avant }}{% if e.avant_remarque %} ({{ e.avant_remarque }}){% endif %}</p>{% endif %}
-<div class="etats etats--{{ e.echelle }}"><input type="hidden" name="etat_{{ e.pk }}" value="">{% for cle, nom in e.choix %}<label{% if cle == "non_vu" %} class="etats__a-part"{% endif %}><input type="radio" name="etat_{{ e.pk }}" value="{{ cle }}"{% if e.etat == cle %} checked{% endif %}{% if cle == "a_reprendre" or cle == "defaut" or cle == "hs" %} data-dire data-signale{% elif cle == "non_accessible" or cle == "declare" %} data-dire{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div>
-<p class="element__remarque"><label for="id_r_{{ e.pk }}">{% if e.etat == "declare" %}Ce que dit le vendeur{% else %}Ce que vous voyez, et où{% endif %}</label><textarea id="id_r_{{ e.pk }}" name="remarque_{{ e.pk }}" rows="1" maxlength="200" class="js-grandit" placeholder="{% if e.echelle == 'equipement' %}Ne démarre pas ; ou : révisé en 2025, dit-il…{% elif e.echelle == 'technique' %}Trace sombre en angle, côté nord…{% else %}Lame fendue devant la baie…{% endif %}">{{ e.remarque }}</textarea></p>
+<div class="etats etats--{{ e.echelle }}"><input type="hidden" name="etat_{{ e.pk }}" value="">{% for c in e.choix %}<label{% if c.a_part %} class="etats__a-part"{% endif %}><input type="radio" name="etat_{{ e.pk }}" value="{{ c.cle }}"{% if e.etat == c.cle %} checked{% endif %}{% if c.dire %} data-dire{% endif %}{% if c.signale %} data-signale{% endif %}><span>{{ c.nom }}</span></label>{% endfor %}</div>
+<p class="element__remarque"><label for="id_r_{{ e.pk }}">{% if e.etat == "declare" %}Ce que dit le vendeur{% elif e.etat == "justifie" %}Quel justificatif, de quelle date{% else %}Ce que vous voyez, et où{% endif %}</label><textarea id="id_r_{{ e.pk }}" name="remarque_{{ e.pk }}" rows="1" maxlength="200" class="js-grandit" placeholder="{% if e.echelle == 'equipement' %}Ne démarre pas ; ou : révisé en 2025, dit-il…{% elif e.echelle == 'declaration' %}Raccordé au tout-à-l’égout, dit-il…{% elif e.echelle == 'technique' %}Trace sombre en angle, côté nord…{% else %}Lame fendue devant la baie…{% endif %}">{{ e.remarque }}</textarea></p>
 </fieldset>{% endfor %}
 <details class="replie piece-plus"{% if saisie.action == "element" %} open{% endif %}><summary>Ajouter un élément</summary>
 <p class="champ"><label for="id_element"><span>Quel élément ?</span></label><input id="id_element" name="nom" maxlength="60" placeholder="Verrière, poêle à granulés…"></p>
@@ -56,7 +57,7 @@
 <div class="actions actions--collees">
 {% with suite_du_geste=apres|yesno:"Enregistrer et passer à la suivante,Enregistrer et revenir au constat" %}
 {% if p.decrits or piece.rien or piece.inchangee or p.exigeante and not constat.suite_de %}<button type="submit" name="action" value="regler" class="bouton bouton--plein">{{ suite_du_geste }}</button>
-{% elif constat.suite_de and decrite and not decrite.non_vue %}<button type="submit" name="action" value="inchangee" class="bouton bouton--plein js-piece-rien" data-dit="{{ suite_du_geste }}">Rien n’a changé depuis le {{ constat.suite_de.scelle_le|date:"j F" }}</button>
+{% elif constat.suite_de and decrite and not decrite.non_vue and not p.exigeante or constat.suite_de and decrite and not decrite.non_vue and not sans_geste %}<button type="submit" name="action" value="inchangee" class="bouton bouton--plein js-piece-rien" data-dit="{{ suite_du_geste }}">Rien n’a changé depuis le {{ constat.suite_de.scelle_le|date:"j F" }}</button>
 {% elif p.exigeante %}<button type="submit" name="action" value="regler" class="bouton bouton--plein">{{ suite_du_geste }}</button>
 {% else %}<button type="submit" name="action" value="rien" class="bouton bouton--plein js-piece-rien" data-dit="{{ suite_du_geste }}">Rien de visible à signaler</button>{% endif %}
 {% endwith %}

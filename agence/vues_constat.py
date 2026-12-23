@@ -163,7 +163,7 @@ def constat_preuve(request, pk, numero):
     lignes = [z for z in constats.zones(fiche) if z["vues"] or z["absente"] or z["pas_vue"] or z["pas_reprise"]]
     return render(request, "agence/constat_preuve.html", {
         "maison": maison, "constat": fiche, "zones": lignes, "objets": list(fiche.objets.all()),
-        "pieces": pieces_constat.pieces(fiche), **_releves(fiche),
+        "pieces": releves_constat.pieces(fiche), **_releves(fiche),
         "reponses": constats.reponses(fiche) if fiche.remis_le else [], "intact": constats.intact(fiche),
         "maintenant": timezone.now(), "nombre": sum(len(z["vues"]) for z in lignes),
         "complete_par": constats.complete_par(fiche), "relances": constats.relances_faites(maison, fiche),
@@ -264,7 +264,8 @@ def _releves(fiche):
             "consommations": releves_constat.consommations(fiche), "synthese": releves_constat.synthese(fiche),
             "signatures": releves_constat.signatures(fiche) if fiche.scelle_le else [],
             "a_signer": releves_constat.attendues(fiche) if fiche.scelle_le else [],
-            "moments": [m for m in Constat._meta.get_field("moment").choices if m[0] != "mandat"]}
+            "moments": [m for m in Constat._meta.get_field("moment").choices if m[0] != "mandat"],
+            "sans_geste": fiche.moment == "acte"}
 
 
 def _saisie(request, piece):
@@ -301,6 +302,7 @@ def _geste_de_piece(request, maison, fiche, piece):
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
                 else reverse("constat", args=[maison.pk]) + "#pieces")
     if action == "inchangee":
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)  # la note tapée se garde
         releves_constat.inchangee(fiche, piece.pk)
         suivante = pieces_constat.voisines(fiche, piece)[1]
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
@@ -368,13 +370,14 @@ def constat_piece(request, pk, piece):
         anciens = {e.nom: e for e in decrite.elements.all()}
         for element in ligne["elements"]:
             ancien = anciens.get(element.nom)
-            element.avant = (pieces_constat.LIBELLES.get(ancien.etat, "") if ancien else "") or (
-                "Rien à signaler" if decrite.rien else "")
-            element.avant_remarque = ancien.remarque if ancien else ""
+            # le rappel ne s'affiche que s'il dit quelque chose : un point signalé, ou une parole du vendeur
+            utile = ancien is not None and ancien.etat in pieces_constat.A_EXPLIQUER
+            element.avant = pieces_constat.LIBELLES.get(ancien.etat, "") if utile else ""
+            element.avant_remarque = ancien.remarque if utile else ""
     courant = constats.courant(maison)
     return render(request, "agence/constat_piece.html", {
         "onglet": "dossiers", "maison": maison, "constat": fiche, "p": ligne, "piece": ligne["piece"], "erreur": erreur,
-        "saisie": saisie, "decrite": decrite, "avant": avant, "apres": apres, "rang": rang, "total": total,
+        "saisie": saisie, "decrite": decrite, "sans_geste": fiche.moment == "acte", "avant": avant, "apres": apres, "rang": rang, "total": total,
         "ancien": courant is None or courant.pk != fiche.pk, "echelles": (
             ("visible", "Ce qui se voit (sol, murs…)"), ("equipement", "Un équipement (fonctionne ou non)"),
             ("technique", "Un point technique (défaut visible ou non)"))})

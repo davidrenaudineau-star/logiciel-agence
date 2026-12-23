@@ -218,7 +218,7 @@ class CompteursClesSignatures(_Socle):
         self.assertTrue(constats.intact(constat))  # signer ne touche pas au scellé
         page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk]))
         self.assertContains(page, "Paul Castel")
-        self.assertContains(page, "Ce n’est pas une signature électronique certifiée")
+        self.assertContains(page, "ce n’est pas une signature électronique certifiée")
         # Un tracé modifié en base se voit.
         SignatureConstat.objects.filter(pk=signature.pk).update(nom="Paul Castellan")
         self.assertFalse(releves_constat.signatures(constat)[0]["intacte"])
@@ -271,7 +271,8 @@ class CompteursClesSignatures(_Socle):
         page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, suite.pk]))
         self.assertContains(page, "Ce qui a changé depuis le constat du")
         self.assertContains(page, "Tache devant la cheminée")
-        self.assertContains(page, "rien n’a changé depuis le constat précédent.")
+        self.assertContains(page, "rien de visible n’a changé")
+        self.assertContains(page, "Les équipements n’ont pas été remis en marche")
         self.assertContains(page, "1 310 m³")
 
     def test_une_photo_deja_deposee_par_zone_se_rattache_a_la_piece(self):
@@ -348,7 +349,7 @@ class CorrectionsDuContradicteur(_Socle):
         toit = pieces_constat.ajouter(constat, "facades")
         page = self.client.get(self._page(toit))
         self.assertNotContains(page, 'name="action" value="rien"')
-        self.assertContains(page, "répondez à chaque point technique")
+        self.assertContains(page, "chaque point technique et chaque équipement reçoit une réponse")
         page = self.client.post(self._page(toit), {"action": "rien"})
         self.assertContains(page, "Ici, un geste ne suffit pas")
         enduit = toit.elements.get(nom="Enduit")
@@ -356,6 +357,17 @@ class CorrectionsDuContradicteur(_Socle):
         self.assertEqual(_situation(toit)[0], "technique")
         pieces_constat.regler(constat, toit.pk, {e.pk: "rien" for e in toit.elements.filter(echelle="technique")})
         self.assertEqual(_situation(toit)[0], "dite")
+        # Un point signalé, avec remarque et photo, ne dispense pas de répondre aux autres.
+        piscine = pieces_constat.ajouter(constat, "piscine")
+        pompe = piscine.elements.get(nom="Filtration et pompe")
+        pieces_constat.regler(constat, piscine.pk, {pompe.pk: "hs"}, {pompe.pk: "Ne démarre pas"})
+        pieces_constat.photographier(constat, self.titulaire, piscine.pk, [self._photo(70)])
+        self.assertEqual(_situation(piscine)[0], "technique")
+        pieces_constat.regler(constat, piscine.pk, {e.pk: "absent" for e in piscine.elements.exclude(echelle="visible").exclude(pk=pompe.pk)})
+        self.assertEqual(_situation(piscine), ("signale", "1 point à signaler"))
+        # « Il n'y en a pas » ne s'imprime pas.
+        ligne = [l for l in pieces_constat.pieces(constat) if l["piece"].pk == piscine.pk][0]
+        self.assertEqual([e.nom for e in ligne["decrits"]], ["Filtration et pompe"])
 
     def test_selon_le_vendeur_demande_ce_qu_il_dit_et_la_reserve_s_imprime(self):
         constat = self._complet()
@@ -370,8 +382,57 @@ class CorrectionsDuContradicteur(_Socle):
         self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": _trace(),
                                       "reserve": "Le portail est en cours de réparation."})
         page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk]))
-        self.assertContains(page, "Selon le vendeur : Chaudière révisée en 2025")
+        self.assertContains(page, "Chaudière révisée en 2025")
         self.assertContains(page, "Le portail est en cours de réparation.")
         self.assertTrue(releves_constat.signatures(Constat.objects.get(pk=constat.pk))[0]["intacte"])
         SignatureConstat.objects.update(reserve="Aucune")
         self.assertFalse(releves_constat.signatures(Constat.objects.get(pk=constat.pk))[0]["intacte"])
+
+    def test_une_piece_inchangee_garde_ses_defauts_dans_le_rapport_et_sa_photo_du_jour(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        page_sejour = self._page(sejour)
+        # La photo du constat précédent, redéposée, ne vaut pas photo du jour.
+        self.client.post(page_sejour, {"action": "photo", "fichier": [self._photo(60)]})
+        page = self.client.post(page_sejour, {"action": "inchangee", "note": "Vu avec M. Castel"})
+        self.assertContains(page, "prenez une photo de la pièce aujourd’hui")
+        self.client.post(page_sejour, {"action": "photo", "fichier": [self._photo(63)]})
+        self.client.post(page_sejour, {"action": "inchangee", "note": "Vu avec M. Castel"})
+        sejour.refresh_from_db()
+        self.assertTrue(sejour.inchangee)
+        self.assertEqual(sejour.note, "Vu avec M. Castel")  # la note tapée part avec le geste
+        # Le défaut relevé au mandat reste écrit, daté, dans la synthèse du second constat.
+        bref = releves_constat.synthese(suite)["signales"]
+        self.assertEqual([(b[0], b[1], b[2], b[3]) for b in bref], [("Séjour", "Volets", "Abîmé, à signaler", "Lame cassée")])
+        self.assertIsNotNone(bref[0][4])
+        # La photo du jour retirée : la pièce n'est plus réglée.
+        constats.retirer(suite, self.titulaire, suite.vues.get(empreinte=suite.vues.order_by("-pk").first().empreinte).pk)
+        self.assertEqual(_situation(sejour), ("photo", "Une photo du jour manque"))
+        self.assertIn("2 pièces à régler dans « Pièce par pièce »", [t for t, _ in constats.manques(suite)])
+
+    def test_un_etat_dit_dans_une_piece_pas_vue_leve_le_motif_et_avant_l_acte_la_chaufferie_se_redecrit(self):
+        constat = self._complet()
+        chambre = pieces_constat.ajouter(constat, "chambre")
+        local = pieces_constat.ajouter(constat, "local_technique")
+        pieces_constat.regler(constat, local.pk, {e.pk: "absent" for e in local.elements.all()})
+        pieces_constat.regler(constat, chambre.pk, non_vue="Fermée", strict=False)
+        sol = chambre.elements.get(nom="Sol")
+        self.client.post(self._page(chambre), {"action": "brouillon", f"etat_{sol.pk}": "a_reprendre"}, headers={"X-Requested-With": "fetch"})
+        chambre.refresh_from_db()
+        self.assertEqual(chambre.non_vue, "")
+        self.assertEqual(_situation(chambre)[0], "remarque")
+        pieces_constat.regler(constat, chambre.pk, {sol.pk: "bon"})
+        constats.sceller(constat, self.titulaire)
+        self.client.post(self.ecran, {"action": "nouveau"})
+        suite = constats.courant(self.maison)
+        self.assertEqual(suite.moment, "suivi")
+        self.client.post(self.ecran, {"action": "moment", "moment": "acte"})
+        suite.refresh_from_db()
+        local2 = suite.pieces.get(nom="Chaufferie")
+        pieces_constat.photographier(suite, self.titulaire, local2.pk, [self._photo(71)])
+        with self.assertRaises(ValidationError):
+            releves_constat.inchangee(suite, local2.pk)
+        self.assertNotContains(self.client.get(self._page(local2)), 'value="inchangee"')
+        # Avant l'acte, un index sans chiffre ne vaut pas relevé.
+        releves_constat.relever(suite, "eau", index="?")
+        self.assertIn("Index à lire : eau", [t for t, _ in constats.manques(suite)])

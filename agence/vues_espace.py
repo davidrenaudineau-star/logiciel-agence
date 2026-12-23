@@ -119,7 +119,7 @@ def _page_du_constat(personne, maison, fiche, apercu=False):
     return {"personne": personne, "maison": maison, "constat": fiche, "zones": lignes, "apercu": apercu,
             "photos": sum(1 for z in lignes for v in z["vues"] if v.genre != "video"),
             "videos": sum(1 for z in lignes for v in z["vues"] if v.genre == "video"),
-            "objets": list(fiche.objets.all()), "pieces": pieces_constat.pieces(fiche),
+            "objets": list(fiche.objets.all()), "pieces": releves_constat.pieces(fiche),
             "releves": releves_constat.releves(fiche), "trousseau": releves_constat.trousseau(fiche),
             # la comparaison cite le constat précédent : le vendeur ne la lit que si celui-là lui a été remis
             "ecarts": releves_constat.ecarts(fiche) if fiche.suite_de_id and fiche.suite_de.remis_le else [],

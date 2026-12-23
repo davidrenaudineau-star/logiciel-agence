@@ -115,7 +115,7 @@ def commencer(maison, auteur):
             if dernier and not dernier.scelle_le:
                 return dernier
             constat = Constat.objects.create(
-                maison=maison, commence_par=auteur, suite_de=dernier,
+                maison=maison, commence_par=auteur, suite_de=dernier, moment="suivi" if dernier else "mandat",
                 sans_objet=dernier.sans_objet if dernier else ("piscine" if maison.piscine is False else ""),
                 cles=dernier.cles if dernier else "")
             if dernier:
@@ -648,7 +648,7 @@ def zones(constat):
 def _a_change(constat):
     """Un constat suivant dit quelque chose de neuf : une vue, une remarque, ou une ligne qui a bougé."""
     avant = sorted((o.nom, o.sort) for o in constat.suite_de.objets.all())
-    return (constat.vues.exists() or bool(_propre(constat.remarques)) or constat.moment != "mandat"
+    return (constat.vues.exists() or bool(_propre(constat.remarques)) 
             or constat.pieces.filter(Q(rien=True) | Q(inchangee=True) | Q(elements__etat__gt="")).exists()
             or sorted((o.nom, o.sort) for o in constat.objets.all()) != avant)
 

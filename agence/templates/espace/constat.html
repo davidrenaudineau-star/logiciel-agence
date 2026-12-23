@@ -59,7 +59,7 @@
 <form method="post" class="e-reponse__ecrire">{% csrf_token %}<label for="id_remarque">Dites-le en quelques mots : une photo qui n’est pas la bonne, un objet mal noté, un oubli. On ne retouche pas un constat : {{ agent_prenom }} en fait un nouveau et vous le remet ici.</label>
 <textarea id="id_remarque" name="remarque" rows="4" maxlength="2000"{% if apercu %} disabled{% endif %}>{{ saisie }}</textarea>
 <button type="submit" name="action" value="remarque" class="bouton bouton--doux bouton--large"{% if apercu %} disabled{% endif %}>Envoyer à {{ agent_prenom }}</button></form></details>
-{% if not reponse.exact %}<p class="note e-reponse__sans">{% if reponse.remarques %}Tant que vous n’avez pas dit «&nbsp;Tout est exact&nbsp;», rien n’est considéré comme accepté.{% else %}Sans réponse de votre part, rien n’est considéré comme accepté : {{ agent_prenom }} vous en reparlera.{% endif %}</p>{% endif %}{% endif %}
+{% if not reponse.exact %}<p class="note e-reponse__sans">{% if signatures %}La signature faite sur place reste gardée. Si vous signalez une erreur ici, votre remarque s’y ajoute avec sa date, et {{ agent_prenom }} refait un constat.{% elif reponse.remarques %}Tant que vous n’avez pas dit «&nbsp;Tout est exact&nbsp;», rien n’est considéré comme accepté.{% else %}Sans réponse de votre part, rien n’est considéré comme accepté : {{ agent_prenom }} vous en reparlera.{% endif %}</p>{% endif %}{% endif %}
 </section>
 
 <footer class="e-pied">

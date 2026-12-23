@@ -25,6 +25,13 @@ COMPTEURS = (
 )
 PAR_COMPTEUR = {c[0]: c for c in COMPTEURS}
 GENRES_DE_CLES = (("cle", "Clé", "Clés"), ("telecommande", "Télécommande", "Télécommandes"), ("badge", "Badge", "Badges"))
+PORTEES = {  # dit à la personne au moment où elle signe (projets)
+    "agent": "",
+    "vendeur": "Vous confirmez ce qui se voyait ce jour-là, rien de plus. Vous pourrez tout relire au calme dans votre "
+               "espace et signaler une erreur, même après avoir signé.",
+    "acquereur": "Vous confirmez ce que vous avez vu ce jour-là, rien de plus. Ce constat ne remplace ni les diagnostics, "
+                 "ni votre propre visite.",
+}
 ROLES = {"agent": "L’agent", "vendeur": "Le vendeur", "acquereur": "L’acquéreur"}
 # Projets de phrases : à faire relire avant le premier client.
 PHRASES = {
@@ -32,7 +39,7 @@ PHRASES = {
     "vendeur": "Je confirme que ce constat décrit ma maison telle qu’elle était ce jour-là.",
     "acquereur": "J’ai visité la maison ce jour ; le constat correspond à ce que j’ai vu, sous les réserves écrites ici.",
 }
-_CODE = re.compile(r"\d{4,}")
+_CODE = re.compile(r"(?:\d[ .\-]?){4,}")  # quatre chiffres ou plus, même espacés : sans doute un code
 REPENTIR = timedelta(minutes=10)
 
 
@@ -85,7 +92,7 @@ def retirer_des_cles(constat, cle_pk):
 def dire_le_moment(constat, moment):
     """Un constat suivant se fait avant le compromis ou avant l'acte ; le premier est celui du mandat."""
     constat = _ouvert(constat)
-    if moment not in ("compromis", "acte") or not constat.suite_de_id:
+    if moment not in ("suivi", "compromis", "acte") or not constat.suite_de_id:
         raise ValidationError("Dites à quel moment de la vente ce constat est fait.")
     constat.moment = moment
     constat.save(update_fields=["moment"])
@@ -115,7 +122,7 @@ def manques(constat):
         return []
     if not constat.releves.exists():
         return [("Relever les compteurs : c’est le jour où ils comptent", "compteurs")]
-    sans = [l["nom"].lower() for l in releves(constat) if l["sans_index"]]
+    sans = [l["nom"].lower() for l in releves(constat) if not any(c.isdigit() for c in l["releve"].index)]
     return [("Index à lire : " + ", ".join(sans), "compteurs")] if sans else []
 
 
@@ -124,7 +131,7 @@ def lignes_d_empreinte(constat):
               for r in constat.releves.order_by("pk")]
     lignes += ["|".join(("clés", str(c.pk), c.acces, c.genre, str(c.nombre), str(c.confiees)))
                for c in constat.trousseau.order_by("pk")]
-    if constat.moment != "mandat":
+    if constat.moment not in ("mandat", "suivi"):
         lignes.append("moment : " + constat.moment)
     return lignes
 
@@ -159,7 +166,12 @@ def inchangee(constat, piece_pk):
                               "ou dites pourquoi vous ne pouvez pas la voir.")
     if ligne["decrits"]:
         raise ValidationError(f"{piece.nom} : des éléments sont décrits ce jour. Enregistrez-les, ou effacez-les.")
-    if not ligne["vues"]:
+    if constat.moment == "acte" and pieces_constat.exigeante(piece):
+        raise ValidationError(f"{piece.nom} : avant l’acte, cette partie de la maison se décrit de nouveau. Chaque "
+                              "équipement reçoit sa réponse du jour.")
+    if {e.nom for e in ligne["elements"]} - {e.nom for e in avant.elements.all()}:
+        raise ValidationError(f"{piece.nom} : un élément a été ajouté aujourd’hui. Décrivez-le.")
+    if not pieces_constat.photos_du_jour(piece):
         raise ValidationError(f"{piece.nom} : prenez une photo de la pièce aujourd’hui, elle montre que vous l’avez revue.")
     piece.inchangee, piece.rien, piece.non_vue = True, False, ""
     piece.save(update_fields=["inchangee", "rien", "non_vue"])
@@ -215,11 +227,32 @@ def ecarts(constat):
     return lignes
 
 
-def synthese(constat):
-    """Le constat en bref : ce qui est à signaler et ce qui n'a pas été vu, pour la première page du rapport."""
+def pieces(constat):
+    """Les pièces pour un rapport : une pièce « inchangée » reprend, datés, les éléments de son dernier relevé.
+    Un défaut connu ne disparaît donc jamais d'un constat parce que la pièce n'a pas bougé."""
     lignes = pieces_constat.pieces(constat)
+    for ligne in lignes:
+        ligne["repris"], ligne["repris_le"] = [], None
+        if ligne["piece"].inchangee:
+            avant = _decrite(ligne["piece"])
+            if avant is not None:
+                anciens = list(avant.elements.all())
+                for element in anciens:
+                    element.libelle = pieces_constat.LIBELLES.get(element.etat, "")
+                    element.a_signaler = element.etat in pieces_constat.A_SIGNALER
+                ligne["repris"] = [e for e in anciens
+                                   if (e.etat and e.etat != pieces_constat.ABSENT) or e.remarque]
+                ligne["repris_le"], ligne["repris_rien"] = avant.constat.scelle_le, avant.rien
+    return lignes
+
+
+def synthese(constat):
+    """Le constat en bref : ce qui est à signaler (y compris relevé avant et revu inchangé) et ce qui n'a pas été vu."""
+    lignes = pieces(constat)
     return {"pieces": sum(1 for l in lignes if not l["piece"].non_vue),
-            "signales": [(l["piece"].nom, e.nom, e.libelle, e.remarque) for l in lignes for e in l["signales"]],
+            "signales": [(l["piece"].nom, e.nom, e.libelle, e.remarque, None) for l in lignes for e in l["signales"]]
+            + [(l["piece"].nom, e.nom, e.libelle, e.remarque, l["repris_le"]) for l in lignes for e in l["repris"]
+               if e.a_signaler],
             "non_vues": [(l["piece"].nom, l["piece"].non_vue) for l in lignes if l["piece"].non_vue]}
 
 
@@ -276,8 +309,10 @@ def signer(constat, auteur, role, nom, trace, reserve="", maintenant=None):
         raise ValidationError("Scellez d’abord le constat : on signe un constat qui ne change plus.")
     if role not in ROLES:
         raise ValidationError("Dites qui signe.")
-    if role == "acquereur" and constat.moment == "mandat":
+    if role == "acquereur" and constat.moment not in ("compromis", "acte"):
         raise ValidationError("L’acquéreur signe le constat fait avant le compromis ou avant l’acte, pas celui de la prise de mandat.")
+    if len(" ".join(str(reserve or "").split())) > 200:
+        raise ValidationError("La réserve est trop longue : 200 caractères au plus.")
     reserve = _propre(reserve, 200)
     nom = _propre(nom, 80)
     if len(nom) < 3:
@@ -327,5 +362,5 @@ def signatures(constat, maintenant=None):
 
 def attendues(constat):
     """Qui peut encore signer : l'agent, le vendeur, et l'acquéreur pour le constat d'avant l'acte."""
-    roles = ["agent", "vendeur"] + (["acquereur"] if constat.moment != "mandat" else [])
-    return [(cle, ROLES[cle], PHRASES[cle]) for cle in roles]
+    roles = ["agent", "vendeur"] + (["acquereur"] if constat.moment in ("compromis", "acte") else [])
+    return [(cle, ROLES[cle], PHRASES[cle], PORTEES[cle]) for cle in roles]

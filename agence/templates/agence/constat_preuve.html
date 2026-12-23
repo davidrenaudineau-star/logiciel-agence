@@ -12,6 +12,7 @@
 <p class="preuve__gestes"><a class="insecable" href="{% url 'constat_ancien' maison.pk constat.pk %}">Retour au constat</a><button type="button" class="bouton bouton--plein" onclick="window.print()">Imprimer</button></p>
 <p class="etiquette">{{ maison.adresse }}, {{ maison.commune }}</p>
 <h1>Constat de la maison</h1>
+{% if pieces %}<p class="preuve__chapeau"><b>Constat fait : {{ constat.get_moment_display }}.</b></p>{% endif %}
 <p class="preuve__chapeau">Fait par {{ constat.scelle_par.get_full_name|default:constat.scelle_par.username }} pour l’agence. {% if meme_jour %}Commencé et scellé le {{ constat.scelle_le|date:"l" }} <span class="insecable">{{ constat.scelle_le|date:"j F Y" }}</span>{% else %}Commencé le <span class="insecable">{{ constat.commence_le|date:"j F Y" }}</span>, scellé le {{ constat.scelle_le|date:"l" }} <span class="insecable">{{ constat.scelle_le|date:"j F Y" }}</span>{% endif %} <span class="insecable">à {{ constat.scelle_le|date:"H \h i" }}</span>. {{ nombre }}&nbsp;vue{{ nombre|pluralize }}.{% if constat.suite_de %} Il complète le constat scellé le <span class="insecable">{{ constat.suite_de.scelle_le|date:"j F Y" }}</span> et ne montre que ce qui a été repris ce jour&#8209;là.{% endif %}</p>
 {% if complete_par %}<p class="preuve__chapeau"><b>Complété par le constat scellé le <span class="insecable">{{ complete_par.scelle_le|date:"j F Y" }}</span></b> : c’est lui qui vaut pour ce qu’il reprend, liste comprise. Imprimez-le aussi.</p>{% endif %}
 <p class="preuve__chapeau">Ce document décrit ce que l’agent a vu ce jour&#8209;là. Ce n’est ni un constat de commissaire de justice, ni une expertise : il ne remplace pas les diagnostics.{% if signatures %} Les signatures tracées sur l’écran figurent en fin de document.{% endif %}</p>
@@ -31,7 +32,7 @@
 <p>{% if constat.relue_avec %}Liste relue à voix haute avec {{ constat.relue_avec }}{% if constat.relue_qualite %} ({{ constat.get_relue_qualite_display|lower }}){% endif %}.{% else %}Liste non relue avec le vendeur.{% endif %}</p>
 </section>
 
-<section class="preuve__zone"><h2>Clés, compteurs, remarques de l’agent</h2>
+<section class="preuve__zone"><h2>{% if trousseau or releves %}Remarques de l’agent{% else %}Clés, compteurs, remarques de l’agent{% endif %}</h2>
 {% if constat.cles or not trousseau %}<p><b>Clés et télécommandes confiées à l’agence :</b> {{ constat.cles|default:"aucune notée" }}</p>{% endif %}
 {% if constat.compteurs or not releves %}<p><b>Compteurs :</b> {{ constat.compteurs|default:"non relevés" }}</p>{% endif %}
 {% if constat.remarques %}<p>{{ constat.remarques|linebreaksbr }}</p>{% endif %}

@@ -12,24 +12,29 @@ from .models import Constat, ElementConstat, PieceConstat
 PIECES_MAXIMUM = 60
 ELEMENTS_MAXIMUM = 20  # par pièce
 
-VISIBLE, TECHNIQUE, EQUIPEMENT = "visible", "technique", "equipement"
+VISIBLE, TECHNIQUE, EQUIPEMENT, DECLARATION = "visible", "technique", "equipement", "declaration"
+ABSENT = "absent"  # « il n'y en a pas » : ne s'imprime pas, et ne laisse pas l'élément sans réponse
 ECHELLES = {
     VISIBLE: (("tres_bon", "Très bon état"), ("bon", "Bon état"), ("usage", "État d’usage"),
               ("a_reprendre", "Abîmé, à signaler"), ("non_vu", "Non vu")),
     TECHNIQUE: (("rien", "Rien de visible"), ("defaut", "Défaut visible"), ("non_accessible", "Non accessible"),
-                ("non_verifie", "Non vérifié")),
+                ("non_verifie", "Non vérifié"), (ABSENT, "Il n’y en a pas")),
     EQUIPEMENT: (("fonctionne", "Mis en marche ce jour"), ("hs", "Ne fonctionne pas"), ("non_essaye", "Non essayé"),
-                 ("declare", "Selon le vendeur")),
+                 ("declare", "Selon le vendeur"), (ABSENT, "Il n’y en a pas")),
+    # Ce qui ne se voit ni ne s'essaie (raccordement à l'égout, débroussaillement) : on écrit d'où vient l'information.
+    DECLARATION: (("declare", "Selon le vendeur"), ("justifie", "Justificatif vu"), ("non_verifie", "Non vérifié"),
+                  (ABSENT, "Il n’y en a pas")),
 }
 COURTS = {"tres_bon": "Très bon", "bon": "Bon", "usage": "D’usage", "a_reprendre": "Abîmé", "fonctionne": "Marche",
-          "hs": "En panne", "non_essaye": "Pas essayé", "declare": "Selon vendeur"}  # sur les boutons ; le rapport écrit l'état entier
+          "hs": "Panne", "non_essaye": "Pas essayé", "declare": "Déclaré", ABSENT: "Il n’y en a pas"}
+A_PART = {"non_vu", ABSENT}  # ces réponses se tiennent à l'écart des états, en haut à droite de l'élément  # sur les boutons ; le rapport écrit l'état entier
 LIBELLES = {cle: nom for echelle in ECHELLES.values() for cle, nom in echelle}
 A_SIGNALER = {"a_reprendre", "defaut", "hs"}  # une remarque, et une photo dans la pièce
-A_EXPLIQUER = A_SIGNALER | {"non_accessible", "declare"}  # une remarque au moins : ce qu'on voit, ou ce qu'il dit
+A_EXPLIQUER = A_SIGNALER | {"non_accessible", "declare", "justifie"}  # une remarque au moins : ce qu'on voit, ou ce qu'il dit
 # Dans ces pièces, « rien à signaler » d'un geste ne suffit pas : chaque point technique reçoit sa réponse.
 EXIGEANTES = {"toiture", "assainissement", "technique", "piscine", "combles"}
 
-_V, _T, _E = VISIBLE, TECHNIQUE, EQUIPEMENT
+_V, _T, _E, _D = VISIBLE, TECHNIQUE, EQUIPEMENT, DECLARATION
 FAMILLES = {
     "vie": (("Sol", _V), ("Murs et plafond", _V), ("Fenêtres et baies", _V), ("Volets", _V),
             ("Volets roulants et stores motorisés", _E), ("Portes", _V), ("Chauffage", _E),
@@ -62,8 +67,8 @@ FAMILLES = {
                 ("Traitement", _E), ("Chauffage", _E), ("Volet roulant ou couverture", _E), ("Robot", _E),
                 ("Sécurité (alarme, barrière)", _T), ("Local", _V)),
     "jardin": (("Arrosage automatique", _E), ("Plantations et arbres", _V), ("Clôture et haies", _V),
-               ("Murs de soutènement et restanques", _T), ("Abri", _V), ("Éclairage", _E), ("Débroussaillement", _E)),
-    "assainissement": (("Raccordement (tout-à-l’égout ou fosse)", _E), ("Regards", _T)),
+               ("Murs de soutènement et restanques", _T), ("Abri", _V), ("Éclairage", _E), ("Débroussaillement", _D)),
+    "assainissement": (("Raccordement (tout-à-l’égout ou fosse)", _D), ("Regards", _T)),
     "forage": (("Pompe", _E), ("Programmateur d’arrosage", _E)),
 }
 # clé, nom, moment de la visite, famille d'éléments, zone du constat où vont ses photos
@@ -243,7 +248,7 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
     elements = list(piece.elements.all())
     for element in elements:
         etat = str(etats.get(element.pk, element.etat) or "")
-        if etat and etat not in dict(ECHELLES[element.echelle]):
+        if etat and etat not in dict(ECHELLES.get(element.echelle, ())):
             raise ValidationError(f"« {element.nom} » : cet état n’existe pas.")
         remarque = _propre(remarques.get(element.pk, element.remarque), 200)
         if strict and etat in A_EXPLIQUER and not remarque:
@@ -253,8 +258,10 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
         if strict and not piece.rien:
             raise ValidationError("Un élément est à signaler : la pièce ne peut pas être « rien de visible à signaler ».")
         rien = False
-    if non_vue and not piece.non_vue and any(e.etat for e in elements):
-        raise ValidationError("Des éléments sont décrits : la pièce a donc été vue. Effacez-les, ou enregistrez-la.")
+    if non_vue and any(e.etat for e in elements):
+        if non_vue != piece.non_vue:
+            raise ValidationError("Des éléments sont décrits : la pièce a donc été vue. Effacez-les, ou enregistrez-la.")
+        non_vue = ""  # un état dit dans une pièce notée « pas vue » : elle a été vue, le motif tombe
     if rien and not piece.rien and strict:
         muets = _techniques_muets(piece, elements)
         if muets:
@@ -276,12 +283,14 @@ def exigeante(piece):
 
 
 def _techniques_muets(piece, elements):
-    """Dans une pièce exigeante (toiture, chaufferie, piscine…), les points techniques restés sans réponse."""
-    return [e.nom for e in elements if e.echelle == TECHNIQUE and not e.etat] if exigeante(piece) else []
+    """Dans une pièce exigeante (toiture, chaufferie, piscine…), ce qui ne se juge pas d'un coup d'œil et reste sans
+    réponse : points techniques, équipements, déclarations. « Il n'y en a pas » ou « non essayé » sont des réponses."""
+    return [e.nom for e in elements if e.echelle != VISIBLE and not e.etat] if exigeante(piece) else []
 
 
-def situation(piece, elements=None, vues=None):
-    """Où en est une pièce : (clé, phrase). « a_faire » empêche de sceller, « photo » aussi."""
+def situation(piece, elements=None, vues=None, du_jour=None):
+    """Où en est une pièce : (clé, phrase). Les situations de BLOQUE empêchent de sceller.
+    `du_jour` : le nombre de photos de la pièce qui ne figuraient dans aucun constat précédent."""
     elements = list(piece.elements.all()) if elements is None else elements
     vues = piece.vues.count() if vues is None else vues
     signales = [e for e in elements if e.etat in A_SIGNALER]
@@ -292,20 +301,30 @@ def situation(piece, elements=None, vues=None):
         return "remarque", f"Une remarque manque : {muets[0].nom.lower()}"
     if signales and not vues:
         return "photo", "Une photo du point à signaler manque"
-    if signales:
-        return "signale", f"{len(signales)} point{'s' if len(signales) > 1 else ''} à signaler"
     if piece.inchangee:
+        if not (photos_du_jour(piece) if du_jour is None else du_jour):
+            return "photo", "Une photo du jour manque"
         return "inchangee", "Inchangé"
     dits = sum(1 for e in elements if e.etat)
     if piece.rien or dits:
-        muets = _techniques_muets(piece, elements)
-        if muets:
-            return "technique", "Reste à dire : " + ", ".join(muets).lower()
+        sans_reponse = _techniques_muets(piece, elements)
+        if sans_reponse:
+            return "technique", "Reste à dire : " + ", ".join(sans_reponse).lower()
+    if signales:
+        return "signale", f"{len(signales)} point{'s' if len(signales) > 1 else ''} à signaler"
     if piece.rien:
         return "rien", "Rien de visible à signaler"
     if dits:
         return "dite", f"{dits} élément{'s' if dits > 1 else ''} sur {len(elements)} décrit{'s' if dits > 1 else ''}"
     return "a_faire", "À faire"
+
+
+def photos_du_jour(piece):
+    """Les photos de la pièce prises pour ce constat : un fichier déjà déposé dans un constat d'avant ne compte pas."""
+    from .models import VueConstat
+    deja = set(VueConstat.objects.filter(constat__maison_id=piece.constat.maison_id, constat_id__lt=piece.constat_id)
+               .values_list("empreinte", flat=True))
+    return sum(1 for v in piece.vues.all() if v.empreinte not in deja)
 
 
 def pieces(constat):
@@ -314,7 +333,9 @@ def pieces(constat):
     for piece in constat.pieces.prefetch_related("elements", "vues"):
         elements, vues = list(piece.elements.all()), list(piece.vues.all())
         for element in elements:
-            element.choix = [(cle, COURTS.get(cle, nom)) for cle, nom in ECHELLES[element.echelle]]
+            element.choix = [{"cle": cle, "nom": COURTS.get(cle, nom), "dire": cle in A_EXPLIQUER,
+                              "signale": cle in A_SIGNALER, "a_part": cle in A_PART}
+                             for cle, nom in ECHELLES.get(element.echelle, ECHELLES[VISIBLE])]
             element.libelle = LIBELLES.get(element.etat, "")
             element.a_signaler = element.etat in A_SIGNALER
             element.a_expliquer = element.etat in A_EXPLIQUER
@@ -323,7 +344,8 @@ def pieces(constat):
                        "zone": PAR_CLE[piece.genre][4] if piece.genre in PAR_CLE else "sejour",
                        "exigeante": exigeante(piece),
                        "signales": [e for e in elements if e.a_signaler],
-                       "decrits": [e for e in elements if e.etat]})
+                       # ce qui s'imprime : un état dit (sauf « il n'y en a pas »), ou une remarque écrite seule
+                       "decrits": [e for e in elements if (e.etat and e.etat != ABSENT) or e.remarque]})
     return lignes
 
 

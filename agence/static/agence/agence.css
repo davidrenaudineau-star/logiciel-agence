@@ -1253,8 +1253,12 @@ button.bouton--lien{width:100%}
 .element{margin:12px 0 0;padding:4px 0 0;border:0;border-top:1px solid var(--filet);min-width:0}
 .element legend{float:left;width:100%;padding:0 80px 0 0;margin:0 0 2px;font:600 15px/20px var(--texte);color:var(--encre);min-height:44px;display:flex;align-items:center}
 .etats{clear:both;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-.etats--equipement{grid-template-columns:1fr 1.15fr 1.3fr 1.6fr}
-.etats--equipement span{padding:4px 2px}
+.etats--equipement{grid-template-columns:1fr 1fr 1.45fr 1.15fr}
+.etats--equipement span{padding:4px 2px;white-space:nowrap}
+.etats--declaration{grid-template-columns:repeat(3,minmax(0,1fr))}
+.etats--declaration span{padding:4px 2px}
+.element--technique legend,.element--equipement legend,.element--declaration legend{padding-right:128px}
+textarea.js-grandit{field-sizing:content;overflow:hidden}
 .etats label{position:relative;display:block}
 .etats input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
 .etats span{display:grid;place-items:center;min-height:44px;padding:4px 8px;border:1px solid var(--champ);border-radius:10px;background:var(--carte);font:500 14px/18px var(--texte);color:var(--encre);text-align:center}
@@ -1278,7 +1282,7 @@ button.bouton--lien{width:100%}
 .piece-plus select{width:100%}
 .piece-champ{margin:12px 0 0}
 .piece-etat{margin:0 0 10px;font:500 14px/20px var(--texte);color:var(--second);text-align:center}
-.piece-gestes{border:0;padding:0 0 4px}
+.piece-gestes{border:0;padding:0 0 4px;margin-top:-28px}
 .piece-gestes .replie{margin:0}
 .piece-liens{display:grid;justify-items:start;margin-top:4px}
 .piece-voisines{display:flex;justify-content:space-between;gap:12px;margin:8px 0 24px}
@@ -1290,7 +1294,8 @@ button.bouton--lien{width:100%}
 .releve i{grid-column:1 / -1;font-style:normal;color:var(--second)}
 .releve--signale b{color:var(--retard)}
 .piece-note{margin:10px 0 0;font:400 15px/22px var(--texte)}
-@media (max-width:359px){.etats--visible,.etats--equipement{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:359px){.etats--visible,.etats--equipement{grid-template-columns:repeat(2,minmax(0,1fr))}.etats--declaration{grid-template-columns:1fr}.element--technique legend,.element--equipement legend,.element--declaration legend{padding-right:0;min-height:0;margin-top:44px}.element--technique .etats__a-part,.element--equipement .etats__a-part,.element--declaration .etats__a-part{left:0;right:auto;top:0}}
+@media (min-width:520px) and (max-width:999px){.etats--technique{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:520px){.etats,.etats--equipement{grid-template-columns:repeat(4,minmax(0,1fr))}.releve li{grid-template-columns:42% minmax(0,1fr)}.releve b{text-align:left}.piece-photos{grid-template-columns:repeat(4,minmax(0,1fr))}}
 /* Compteurs, clés, signatures, écarts */
 .compteur{border-top:1px solid var(--filet);margin:0 -16px;padding:0 16px}
@@ -1303,7 +1308,7 @@ button.bouton--lien{width:100%}
 .compteur__gestes,.signer__gestes{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:4px}
 .compteur__gestes .lien-discret,.signer__gestes .lien-discret{margin-top:0}
 .compteur__ajout{margin-top:12px;padding-top:12px;border-top:1px solid var(--filet)}
-.compteur__ajout select,.trousseau select{flex:1;min-width:0;width:100%;min-height:44px;padding:0 10px;border:1px solid var(--filet);border-radius:10px;background:var(--carte);font:400 16px/1 var(--texte);color:var(--encre)}
+.compteur__ajout select,.trousseau select{flex:1;min-width:0;width:100%;min-height:52px;padding:0 10px;border:1px solid var(--champ);border-radius:12px;background:var(--carte);font:400 16px/1 var(--texte);color:var(--encre)}
 .moment{margin:10px 0 0}
 .moment .choix span{min-height:44px;font-size:15px}
 .signer__portee{margin:-4px 0 12px}
@@ -1373,7 +1378,7 @@ button.bouton--lien{width:100%}
   body:has(> .barre--ordinateur) .annonce--bas{left:calc(50% + 124px - 220px);right:auto;width:440px;bottom:24px}
   /* Le bouton d'action n'est plus un bouton de pouce : à droite, à sa largeur. */
   body:has(> .barre--ordinateur) .actions--collees{display:flex;justify-content:flex-end;gap:12px;margin-left:-40px;margin-right:-40px;padding:20px 40px 20px;background:linear-gradient(rgba(250,248,244,0),var(--papier) 20px)}
-  body:has(> .barre--ordinateur) .actions--collees > .bouton,body:has(> .barre--ordinateur) .actions--collees > form > .bouton{width:auto;min-width:240px;min-height:48px;height:48px;flex:none}
+  body:has(> .barre--ordinateur) .actions--collees > .bouton,body:has(> .barre--ordinateur) .actions--collees > form > .bouton{width:auto;padding:0 24px;min-width:240px;min-height:48px;height:48px;flex:none}
   body:has(> .barre--ordinateur) .chiffres--ligne{grid-template-columns:repeat(3,1fr)}
   /* Photos : la principale sur deux tiers, les autres par trois, pour choisir et ordonner d'un regard. */
   body:has(> .barre--ordinateur) .photos{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}

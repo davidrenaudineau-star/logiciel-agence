@@ -867,7 +867,8 @@ class Constat(models.Model):
     suite_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="suites")
     # Le moment de la vente où ce constat est fait : la prise de mandat, le compromis, ou juste avant l'acte.
     moment = models.CharField(max_length=10, default="mandat", choices=[
-        ("mandat", "prise de mandat"), ("compromis", "avant le compromis"), ("acte", "avant l’acte")])
+        ("mandat", "prise de mandat"), ("suivi", "en cours de mandat"), ("compromis", "avant le compromis"),
+        ("acte", "avant l’acte")])
     sans_objet = models.CharField(max_length=300, blank=True)  # les zones que la maison n'a pas, séparées par des virgules
     pas_vues = models.JSONField(default=dict, blank=True)  # zone -> pourquoi elle n'a pas pu être vue ce jour-là
     compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là, si on les a lus

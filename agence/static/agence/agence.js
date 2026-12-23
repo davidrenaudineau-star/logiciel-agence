@@ -203,7 +203,7 @@ document.querySelectorAll(".js-piece").forEach(function (formulaire) {
       if (radio.hasAttribute("data-dire")) {
         var remarque = radio.closest(".element").querySelector(".element__remarque textarea");
         var libelle = radio.closest(".element").querySelector(".element__remarque label");
-        if (libelle) { libelle.textContent = radio.value === "declare" ? "Ce que dit le vendeur" : "Ce que vous voyez, et où"; }
+        if (libelle) { libelle.textContent = radio.value === "declare" ? "Ce que dit le vendeur" : radio.value === "justifie" ? "Quel justificatif, de quelle date" : "Ce que vous voyez, et où"; }
         if (remarque && !remarque.value) { remarque.focus(); }
       }
     });
@@ -246,6 +246,8 @@ document.querySelectorAll(".js-signer").forEach(function (formulaire) {
   function dire() {
     var role = formulaire.querySelector('input[name="role"]:checked');
     if (phrase) { phrase.textContent = role ? "« " + role.getAttribute("data-phrase") + " »" : ""; }
+    var portee = formulaire.querySelector(".js-signer-portee");
+    if (portee && role) { portee.textContent = role.getAttribute("data-portee"); portee.hidden = !portee.textContent; }
   }
   formulaire.querySelectorAll('input[name="role"]').forEach(function (role) { role.addEventListener("change", dire); });
   dire();
