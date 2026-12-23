@@ -139,6 +139,8 @@ def tache_faite(request, pk):
         messages.info(request, "Notez d’abord comment le vendeur a été informé, en bas de cet écran.")
         return redirect(reverse("vente", args=[tache.vente_id]) + f"?avis={temps}#avis" + ("-acte" if temps == "acte" else ""))
     tache = cocher_tache(tache, request.user)
+    from . import constats
+    constats.apres_une_relance(tache)
     return _retour(request, faite=tache.pk)
 
 
@@ -513,7 +515,7 @@ def fiche_maison(request, pk):
         "estimation": estimer.resume(maison),
         "resume_mandat": _resume_mandat(maison),
         "resume_pieces": _resume_pieces(maison),
-        "resume_constat": constats.resume(maison),
+        "resume_constat": (constats.resume(maison).split(" · ", 1) + [""])[:2],
         "resume_annonce": _resume_annonce(maison),
         "resume_acheteurs": _resume_acheteurs(maison, request.user),
         "resume_offres": _resume_offres(maison), **_vente_de(maison),

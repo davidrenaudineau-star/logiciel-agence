@@ -1,5 +1,7 @@
 """L'écran du constat de la maison : la liste de prises de vue, ce qui reste ou part, puis le scellé."""
 
+from datetime import date
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, JsonResponse
@@ -25,10 +27,10 @@ def _avec_le_vendeur(request, maison, fiche):
     """Ce qui se passe entre l'agent et le vendeur autour d'un constat scellé : il ne change pas le constat."""
     action = request.POST.get("action", "")
     if action == "remettre":
-        constats.remettre(fiche, request.user)
-        messages.success(request, "Constat remis : le vendeur le lit dans son espace.")
+        if constats.remettre(fiche, request.user).vient_d_etre_remis:
+            messages.success(request, "Constat remis : le vendeur le lit dans son espace. Prévenez-le.")
     elif action == "suite":
-        constats.donner_suite(fiche, request.user, request.POST.get("suite", ""))
+        constats.donner_suite(fiche, request.user, _entier(request.POST.get("avis")), request.POST.get("suite", ""))
         if request.POST.get("puis") == "suivant":
             courant = constats.courant(maison)
             if courant is None or courant.scelle_le:
@@ -39,7 +41,12 @@ def _avec_le_vendeur(request, maison, fiche):
                          if lien.personne_id == _entier(request.POST.get("personne"))), None)
         if personne is None:
             raise ValidationError("Cette personne n’est pas inscrite sur la maison.")
-        constats.repondre(fiche, personne, True, note_par=request.user, moyen=request.POST.get("moyen", ""))
+        try:
+            dit_le = date.fromisoformat(request.POST.get("dit_le", ""))
+        except ValueError:
+            dit_le = None
+        constats.repondre(fiche, personne, True, note_par=request.user, moyen=request.POST.get("moyen", ""),
+                          dit_le=dit_le)
     return "#remise"
 
 
@@ -128,7 +135,7 @@ def constat_preuve(request, pk, numero):
         "maison": maison, "constat": fiche, "zones": lignes, "objets": list(fiche.objets.all()),
         "reponses": constats.reponses(fiche) if fiche.remis_le else [], "intact": constats.intact(fiche),
         "maintenant": timezone.now(), "nombre": sum(len(z["vues"]) for z in lignes),
-        "inscrits": constats.inscrits(maison)})
+        "complete_par": constats.complete_par(fiche)})
 
 
 @reserve_a_l_agence
@@ -185,7 +192,10 @@ def constat(request, pk, numero=None):
         "ailleurs": [a for a in constats.a_lire(maison) if montre is None or a.constat_id != montre.pk][:1],
         "en_attente": bool(montre and montre.remis_le and any(
             not r["exact"] and not r["remarques"] for r in constats.reponses(montre))),
-        "moyens": constats.MOYENS.items(), "vendeur_apercu": _apercu(maison, montre),
+        "courant_pk": fiche.pk if fiche else None,
+        "premiere_a_lire": next((a.pk for a in (montre.avis.filter(exact=False, lu_le__isnull=True) if montre else [])), None),
+        "moyens": constats.MOYENS.items(), "aujourd_hui": timezone.localdate(),
+        "complete_par": constats.complete_par(montre) if montre and montre.scelle_le else None, "vendeur_apercu": _apercu(maison, montre),
         "liste_notaire": constats.liste_pour_le_notaire(montre) if montre and montre.scelle_le else ""})
 
 

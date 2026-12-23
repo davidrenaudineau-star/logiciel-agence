@@ -893,7 +893,9 @@ class AvisConstat(models.Model):
     note_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                  related_name="+")
     moyen = models.CharField(max_length=20, blank=True, choices=[
-        ("sur_place", "de vive voix, devant l’agent"), ("courriel", "par courriel"), ("papier", "sur papier signé")])
+        ("telephone", "au téléphone"), ("sur_place", "de vive voix, devant l’agent"), ("courriel", "par courriel"),
+        ("papier", "sur papier signé")])
+    dit_le = models.DateField(null=True, blank=True)  # le jour où il l'a dit, qui n'est pas toujours celui où on le note
 
     class Meta:
         ordering = ["pk"]

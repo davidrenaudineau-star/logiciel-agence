@@ -285,10 +285,15 @@ def _sans_le_son(copie, taille):
     va de son départ jusqu'au départ du morceau suivant, de n'importe quelle piste, ou jusqu'au bout des données."""
     hautes = list(_boites(copie, 0, taille))
     donnees = [(contenu, limite) for nom, _, contenu, limite in hautes if nom == b"mdat"]
+    if len(donnees) > 32:  # un téléphone en écrit une ou deux
+        raise ValueError("trop de blocs de données")
     pistes, compte = [], [0, 0]
     for nom, _, contenu, limite in hautes:
         if nom == b"moov":
             for nom2, position2, contenu2, limite2 in _boites(copie, contenu, limite):
+                compte[0] += 1
+                if compte[0] > BOITES_MAXIMUM:
+                    raise ValueError("trop de boîtes")
                 if nom2 == b"trak":
                     pistes.append((position2, contenu2, limite2) + _piste(copie, contenu2, limite2, compte))
     a_retirer = [piste for piste in pistes if piste[3] in SANS_PISTE]
@@ -741,7 +746,7 @@ def vers_l_annonce(constat, auteur, vue_pk):
 REMARQUES_MAXIMUM = 10  # par personne et par constat : au-delà, c'est un appel qu'il faut
 RELANCE_JOURS = 7
 TITRE_REMARQUE = "Constat de la maison : lire la remarque du vendeur"
-TITRE_RELANCE = "Constat de la maison : relancer le vendeur, sans réponse"
+TITRE_RELANCE = "Constat de la maison : relancer "
 MOYENS = dict(AvisConstat._meta.get_field("moyen").choices)
 
 
@@ -767,17 +772,42 @@ def remettre(constat, auteur, maintenant=None):
     constat = Constat.objects.select_for_update().get(pk=constat.pk)
     if not constat.scelle_le:
         raise ValidationError("Scellez d’abord le constat : le vendeur ne lit qu’un constat qui ne change plus.")
-    quand = maintenant or timezone.now()
+    if not inscrits(constat.maison):
+        raise ValidationError("Personne n’est inscrit comme propriétaire sur cette maison : inscrivez d’abord le vendeur.")
+    quand, nouveaux = maintenant or timezone.now(), 0
     for maillon in _chaine(constat):
         if maillon.scelle_le and not maillon.remis_le:
+            nouveaux += 1
             Constat.objects.filter(pk=maillon.pk).update(remis_le=quand, remis_par=auteur)
             Journal.objects.create(auteur=auteur, par_ia=False, action="constat de la maison remis au vendeur",
                                    objet=f"Maison {maillon.maison_id}", detail=maillon.empreinte[:16])
-    maison = constat.maison
-    if _sans_reponse(maison) and not maison.taches.filter(faite_le__isnull=True, titre=TITRE_RELANCE).exists():
-        Tache.objects.create(titre=TITRE_RELANCE, maison=maison, pour_le=quand + timedelta(days=RELANCE_JOURS),
-                             responsable=maison.responsable or auteur)
-    return Constat.objects.get(pk=constat.pk)
+    if nouveaux:
+        _relancer(constat.maison, quand, auteur)
+    constat = Constat.objects.get(pk=constat.pk)
+    constat.vient_d_etre_remis = bool(nouveaux)
+    return constat
+
+
+def _relancer(maison, quand, auteur=None):
+    """Une seule relance ouverte par maison : elle nomme ceux qui n'ont pas répondu, sept jours après."""
+    muets = _sans_reponse(maison)
+    ouvertes = maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE)
+    if not muets:
+        ouvertes.update(faite_le=quand)
+        return
+    titre = (TITRE_RELANCE + " et ".join(str(p) for p in muets[:3]) + ", sans réponse")[:200]
+    if ouvertes.exists():
+        ouvertes.update(titre=titre, pour_le=quand + timedelta(days=RELANCE_JOURS))
+    else:
+        dernier = remis(maison)[0]
+        Tache.objects.create(titre=titre, maison=maison, pour_le=quand + timedelta(days=RELANCE_JOURS),
+                             responsable=maison.responsable or auteur or dernier.remis_par)
+
+
+def apres_une_relance(tache, maintenant=None):
+    """L'agent coche la relance alors qu'une réponse manque encore : elle reviendra dans sept jours."""
+    if tache.maison_id and tache.titre.startswith(TITRE_RELANCE) and tache.faite_le:
+        _relancer(tache.maison, maintenant or timezone.now())
 
 
 def message_de_remise(agent, personne=None):
@@ -818,36 +848,46 @@ def _sans_reponse(maison):
 
 
 def _clore_la_relance(maison, quand):
-    if not _sans_reponse(maison):
-        maison.taches.filter(faite_le__isnull=True, titre=TITRE_RELANCE).update(faite_le=quand)
+    """Quelqu'un vient de répondre : la relance ouverte ne nomme plus que ceux qui restent, ou se ferme."""
+    ouvertes = maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE)
+    muets = _sans_reponse(maison)
+    if not muets:
+        ouvertes.update(faite_le=quand)
+    else:
+        ouvertes.update(titre=(TITRE_RELANCE + " et ".join(str(p) for p in muets[:3]) + ", sans réponse")[:200])
 
 
 @transaction.atomic
-def repondre(constat, personne, exact, remarque="", maintenant=None, note_par=None, moyen=""):
+def repondre(constat, personne, exact, remarque="", maintenant=None, note_par=None, moyen="", dit_le=None):
     """Le vendeur dit le constat exact, ou écrit ce qui ne l'est pas. Le constat, lui, ne change pas. Quand il a
     répondu autrement que dans son espace, c'est l'agent qui le note, et l'écran le dira."""
     constat = Constat.objects.select_for_update().get(pk=constat.pk)
     maison = constat.maison
     if not constat.remis_le or not maison.proprietaires.filter(personne=personne).exists():
-        raise ValidationError("Ce constat ne vous a pas été remis.")
+        raise ValidationError("Remettez d’abord ce constat au vendeur." if note_par else
+                              "Ce constat ne vous a pas été remis.")
     if remis(maison)[0].pk != constat.pk:
         raise ValidationError("Un constat plus récent a été remis : c’est à lui que l’on répond.")
-    if note_par is not None and (not exact or moyen not in MOYENS):
-        raise ValidationError("Dites comment il vous a répondu que le constat est exact.")
+    quand = maintenant or timezone.now()
+    if note_par is not None:
+        if not exact or moyen not in MOYENS:
+            raise ValidationError("Dites comment il vous a répondu que le constat est exact.")
+        if dit_le is None or dit_le > timezone.localdate(quand) or dit_le < timezone.localdate(constat.remis_le):
+            raise ValidationError("Donnez le jour où il vous l’a dit : entre la remise du constat et aujourd’hui.")
     deja = reponse_de(constat, personne)
     if exact and deja["exact"]:
         raise ValidationError("Ce constat a déjà été dit exact." if note_par else "Vous avez déjà dit ce constat exact.")
     if not exact and len(deja["remarques"]) >= REMARQUES_MAXIMUM:
         raise ValidationError("Vous avez déjà écrit plusieurs remarques : le plus simple est d’en parler de vive voix.")
-    remarque = (remarque or "").replace("\r\n", "\n").strip()
+    remarque = (remarque or "").replace("\r\n", "\n").replace("\x00", "").strip()
     if not exact and len([lettre for lettre in remarque if lettre.isalpha()]) < 5:
         raise ValidationError("Écrivez en quelques mots ce qui n’est pas exact.")
     if len(remarque) > 2000:
         raise ValidationError(f"Ce texte est trop long ({len(remarque)} caractères, 2 000 au plus).")
-    quand = maintenant or timezone.now()
     avis = AvisConstat.objects.create(constat=constat, personne=personne, quand=quand, exact=bool(exact),
                                       remarque="" if exact else remarque, empreinte=constat.empreinte,
-                                      note_par=note_par, moyen=moyen if note_par else "")
+                                      note_par=note_par, moyen=moyen if note_par else "",
+                                      dit_le=dit_le if note_par else None)
     action = ("constat dit exact, noté par l'agent" if note_par else "constat dit exact par le vendeur" if exact
               else "remarque du vendeur sur le constat")
     Journal.objects.create(auteur=note_par, par_ia=False, objet=f"Maison {maison.pk}", action=action,
@@ -867,32 +907,48 @@ def a_lire(maison):
 
 
 @transaction.atomic
-def donner_suite(constat, auteur, suite, maintenant=None):
-    """L'agent a lu ce que le vendeur a écrit et dit ce qui a été convenu : c'est gardé, et le vendeur le lit."""
-    suite = (suite or "").replace("\r\n", "\n").strip()
+def donner_suite(constat, auteur, avis_pk, suite, maintenant=None):
+    """L'agent a lu une remarque du vendeur et écrit ce qui a été convenu avec lui : c'est gardé, et lui seul le
+    lit sous sa remarque. Chaque remarque reçoit sa suite : ce qui est dit à l'un ne part pas chez l'autre."""
+    suite = (suite or "").replace("\r\n", "\n").replace("\x00", "").strip()
+    if not constat.avis.filter(pk=avis_pk, exact=False).exists():
+        raise ValidationError("Cette remarque n’est pas sur ce constat.")
     if len([lettre for lettre in suite if lettre.isalpha()]) < 5:
         raise ValidationError("Écrivez en une ligne ce qui a été convenu avec le vendeur : il le lira.")
     if len(suite) > 1000:
         raise ValidationError(f"Ce texte est trop long ({len(suite)} caractères, 1 000 au plus).")
     quand = maintenant or timezone.now()
-    nombre = constat.avis.filter(exact=False, lu_le__isnull=True).update(lu_le=quand, lu_par=auteur, suite=suite)
-    if not nombre:
+    if not constat.avis.filter(pk=avis_pk, exact=False, lu_le__isnull=True).update(lu_le=quand, lu_par=auteur, suite=suite):
         raise ValidationError("Cette remarque a déjà reçu sa suite.")
     Journal.objects.create(auteur=auteur, par_ia=False, action="suite donnée à la remarque du vendeur",
-                           objet=f"Maison {constat.maison_id}", detail=f"constat {constat.pk} · {suite}"[:500])
+                           objet=f"Maison {constat.maison_id}", detail=f"constat {constat.pk} · remarque {avis_pk} · {suite}"[:500])
     if not a_lire(constat.maison):
         constat.maison.taches.filter(faite_le__isnull=True, titre=TITRE_REMARQUE).update(faite_le=quand)
 
 
 def reponses(constat):
-    """Pour l'agent : chaque personne inscrite sur la maison, et ce qu'elle a répondu au constat remis."""
-    lignes = []
+    """Pour l'agent : chaque personne inscrite sur la maison, et ce qu'elle a répondu au constat remis. Quelqu'un
+    qui a répondu puis a été retiré de la maison reste listé : sa réponse ne disparaît pas."""
+    lignes, vus = [], set()
     for lien in inscrits(constat.maison):
         ligne = reponse_de(constat, lien.personne)
         ligne.update({"personne": lien.personne, "a_lire": [a for a in ligne["remarques"] if not a.lu_le],
-                      "titre": lien.get_titre_display() if lien.titre == lien.Titre.CONJOINT else ""})
+                      "titre": lien.get_titre_display() if lien.titre == lien.Titre.CONJOINT else "", "inscrit": True})
         lignes.append(ligne)
+        vus.add(lien.personne_id)
+    for avis in constat.avis.exclude(personne_id__in=vus).select_related("personne"):
+        if avis.personne_id not in vus:
+            vus.add(avis.personne_id)
+            ligne = reponse_de(constat, avis.personne)
+            ligne.update({"personne": avis.personne, "a_lire": [a for a in ligne["remarques"] if not a.lu_le],
+                          "titre": "N’est plus inscrit sur la maison", "inscrit": False})
+            lignes.append(ligne)
     return lignes
+
+
+def complete_par(constat):
+    """Le constat scellé qui complète celui-ci, s'il y en a un : c'est lui qui vaut pour ce qu'il reprend."""
+    return constat.suites.filter(scelle_le__isnull=False).order_by("pk").first()
 
 
 def liste_pour_le_notaire(constat):
@@ -909,6 +965,14 @@ def liste_pour_le_notaire(constat):
     if constat.relue_avec:
         lignes.append(f"Liste relue à voix haute avec {constat.relue_avec}"
                       + (f" ({constat.get_relue_qualite_display().lower()})." if constat.relue_qualite else "."))
+    for avis in constat.avis.filter(exact=False).select_related("personne"):
+        lignes.append(f"Remarque de {avis.personne} du {jour_mois(timezone.localdate(avis.quand))} : {avis.remarque}")
+        lignes.append(f"Convenu le {jour_mois(timezone.localdate(avis.lu_le))} : {avis.suite}" if avis.lu_le
+                      else "Suite pas encore convenue.")
+    suivant = complete_par(constat)
+    if suivant is not None:
+        lignes.append(f"Attention : un constat du {jour_mois(timezone.localdate(suivant.scelle_le))} complète "
+                      "celui-ci. C’est sa liste qui vaut.")
     return "\n".join(lignes)
 
 
@@ -931,7 +995,8 @@ def etat_chez_le_vendeur(maison):
         attend = next(l["personne"] for l in lignes if not l["exact"])
         return f"Dit exact par {len(exacts)} sur {len(lignes)}, attend {attend}"
     if any(l["remarques"] for l in lignes):
-        return "Remarque du vendeur : suite notée"
+        attend = next(l["personne"] for l in lignes if not l["exact"])
+        return f"Suite notée, attend le « exact » de {attend}"
     return f"Remis le {jour_mois(timezone.localdate(dernier.remis_le))}, sans réponse"
 
 
@@ -953,6 +1018,8 @@ def a_rappeler_pour_la_vente(maison):
     if scelle is None:
         return ["le constat de la maison n’est pas scellé"]
     points = []
+    if maison.constats.filter(scelle_le__isnull=True).exists():
+        points.append("un constat suivant est ouvert, pas encore scellé")
     if a_lire(maison):
         points.append("une remarque du vendeur sur le constat attend sa suite")
     dernier = next(iter(remis(maison)), None)

@@ -1,5 +1,6 @@
 """La suite du constat : le son retiré des vidéos, la remise au vendeur dans son espace, et sa réponse."""
 import struct
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
@@ -196,15 +197,25 @@ class ConstatRemisAuVendeur(_Socle):
         page = self.client.get(self.ecran)
         self.assertContains(page, "Le four part avec nous")
         self.assertContains(page, "Noter la suite donnée")
-        sans = self.client.post(self.ecran, {"action": "suite", "suite": ""})
+        un, deux = AvisConstat.objects.order_by("pk")
+        sans = self.client.post(self.ecran, {"action": "suite", "avis": un.pk, "suite": ""})
         self.assertContains(sans, "Écrivez en une ligne ce qui a été convenu")
         self.assertTrue(Tache.objects.filter(titre=constats.TITRE_REMARQUE, faite_le__isnull=True).exists())
-        self.client.post(self.ecran, {"action": "suite", "suite": "Appelé le 22 : le four part, l’acheteur sera prévenu."})
+        self.client.post(self.ecran, {"action": "suite", "avis": un.pk,
+                                      "suite": "Appelé le 22 : le four part, l’acheteur sera prévenu."})
+        # Chaque remarque reçoit sa propre suite : la seconde attend encore, la tâche aussi.
+        self.assertEqual(AvisConstat.objects.get(pk=deux.pk).suite, "")
+        self.assertTrue(Tache.objects.filter(titre=constats.TITRE_REMARQUE, faite_le__isnull=True).exists())
+        self.assertContains(self.client.post(self.ecran, {"action": "suite", "avis": un.pk, "suite": "Encore une fois."}),
+                            "déjà reçu sa suite")
+        self.client.post(self.ecran, {"action": "suite", "avis": deux.pk, "suite": "Photo du garage refaite jeudi."})
         self.assertFalse(Tache.objects.filter(titre=constats.TITRE_REMARQUE, faite_le__isnull=True).exists())
         page = self.client.get(self.ecran)
         self.assertNotContains(page, "Noter la suite donnée")
         self.assertContains(page, "le four part, l’acheteur sera prévenu")
-        self.assertEqual(constats.etat_chez_le_vendeur(self.maison), "Remarque du vendeur : suite notée")
+        self.assertEqual(constats.etat_chez_le_vendeur(self.maison), f"Suite notée, attend le « exact » de {self.vendeur}")
+        self.assertIn("Convenu le", constats.liste_pour_le_notaire(constat))
+        self.assertIn("Le four part avec nous", constats.liste_pour_le_notaire(constat))
         self.assertTrue(Journal.objects.filter(action="suite donnée à la remarque du vendeur",
                                                auteur=self.titulaire).exists())
         self.assertTrue(constats.intact(Constat.objects.get(pk=constat.pk)))
@@ -228,7 +239,9 @@ class ConstatRemisAuVendeur(_Socle):
         self.assertContains(page, "Une remarque du vendeur attend sur le constat du")
         self.assertContains(page, ancien + "#remise")
         self.assertContains(self.client.get(ancien), "Noter la suite donnée")
-        self.client.post(ancien, {"action": "suite", "suite": "Corrigé dans le constat suivant."})
+        self.assertIn("un constat suivant est ouvert, pas encore scellé", constats.a_rappeler_pour_la_vente(self.maison))
+        self.client.post(ancien, {"action": "suite", "avis": AvisConstat.objects.get().pk,
+                                  "suite": "Corrigé dans le constat suivant."})
         self.assertFalse(constats.a_lire(self.maison))
         self.assertFalse(Tache.objects.filter(titre=constats.TITRE_REMARQUE, faite_le__isnull=True).exists())
         # Un autre geste sur un constat d'avant reste sans effet.
@@ -241,7 +254,8 @@ class ConstatRemisAuVendeur(_Socle):
         constat = self._scelle()
         constats.remettre(constat, self.titulaire)
         constats.repondre(constat, self.vendeur, False, "L’abri de jardin reste.")
-        suite = self.client.post(self.ecran, {"action": "suite", "suite": "Il a raison, je corrige.", "puis": "suivant"})
+        suite = self.client.post(self.ecran, {"action": "suite", "avis": AvisConstat.objects.get().pk,
+                                              "suite": "Il a raison, je corrige.", "puis": "suivant"})
         self.assertRedirects(suite, self.ecran, fetch_redirect_response=False)
         self.assertEqual(constats.courant(self.maison).suite_de, constat)
 
@@ -266,11 +280,20 @@ class ConstatRemisAuVendeur(_Socle):
     def test_l_agent_note_une_reponse_donnee_autrement_et_l_ecran_le_dit(self):
         constat = self._scelle()
         constats.remettre(constat, self.titulaire)
-        refus = self.client.post(self.ecran, {"action": "autrement", "personne": self.vendeur.pk, "moyen": "pigeon"})
+        from django.utils import timezone
+        jour = timezone.localdate()
+        refus = self.client.post(self.ecran, {"action": "autrement", "personne": self.vendeur.pk, "moyen": "pigeon",
+                                              "dit_le": jour.isoformat()})
         self.assertContains(refus, "Dites comment il vous a répondu")
-        self.client.post(self.ecran, {"action": "autrement", "personne": self.vendeur.pk, "moyen": "sur_place"})
+        for faux in ("", "demain", (jour + timedelta(days=1)).isoformat(), (jour - timedelta(days=3)).isoformat()):
+            refus = self.client.post(self.ecran, {"action": "autrement", "personne": self.vendeur.pk,
+                                                  "moyen": "telephone", "dit_le": faux})
+            self.assertContains(refus, "Donnez le jour où il vous l’a dit")
+        self.client.post(self.ecran, {"action": "autrement", "personne": self.vendeur.pk, "moyen": "telephone",
+                                      "dit_le": jour.isoformat()})
         avis = AvisConstat.objects.get()
-        self.assertEqual((avis.note_par, avis.moyen, avis.exact), (self.titulaire, "sur_place", True))
+        self.assertEqual((avis.note_par, avis.moyen, avis.exact, avis.dit_le), (self.titulaire, "telephone", True, jour))
+        self.assertContains(self.client.get(self.ecran), "Dit exact au téléphone")
         self.assertContains(self.client.get(self.ecran), "noté par")
         preuve = self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk]))
         self.assertContains(preuve, "pas par le vendeur lui-même")
@@ -285,10 +308,17 @@ class ConstatRemisAuVendeur(_Socle):
     def test_une_relance_attend_sept_jours_et_se_ferme_a_la_reponse(self):
         constat = self._scelle()
         remis = constats.remettre(constat, self.titulaire)
-        tache = Tache.objects.get(titre=constats.TITRE_RELANCE)
+        tache = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE)
+        self.assertIn(str(self.vendeur), tache.titre)  # la relance dit qui appeler
         self.assertEqual((tache.pour_le - remis.remis_le).days, 7)
         self.assertIsNone(tache.faite_le)
         self.assertIn("sans réponse", constats.resume(self.maison))
+        # Remettre une seconde fois ne crée rien ; cocher la relance sans réponse la fait revenir dans sept jours.
+        self.client.post(self.ecran, {"action": "remettre"})
+        self.assertEqual(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE).count(), 1)
+        self.client.post(reverse("tache_faite", args=[tache.pk]))
+        self.assertIsNotNone(Tache.objects.get(pk=tache.pk).faite_le)
+        tache = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)
         self.assertIn(f"{self.vendeur} n’a pas dit le constat exact", constats.a_rappeler_pour_la_vente(self.maison))
         self.assertIn("une ligne reste à décider (luminaires)", constats.a_rappeler_pour_la_vente(self.maison))
         constats.repondre(constat, self.vendeur, True)
@@ -296,10 +326,41 @@ class ConstatRemisAuVendeur(_Socle):
         self.assertEqual(constats.a_rappeler_pour_la_vente(self.maison), ["une ligne reste à décider (luminaires)"])
         self.assertIn("Reste dans la maison : Four.", constats.liste_pour_le_notaire(constat))
 
+    def test_ce_qui_est_convenu_avec_l_un_ne_part_pas_chez_l_autre(self):
+        constat = self._scelle()
+        autre = Personne.objects.create(prenom="Zoé", nom="Martin", telephone="06 39 98 03 03", responsable=self.titulaire)
+        Proprietaire.objects.create(maison=self.maison, personne=autre, titre=Proprietaire.Titre.INDIVISION)
+        constats.remettre(constat, self.titulaire)
+        self.assertIn(" et ", Tache.objects.get(titre__startswith=constats.TITRE_RELANCE).titre)
+        sien = constats.repondre(constat, self.vendeur, False, "Le four part avec nous.")
+        relance = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)
+        self.assertEqual(relance.titre, f"{constats.TITRE_RELANCE}{autre}, sans réponse")  # il ne reste qu'elle
+        constats.repondre(constat, autre, False, "La fissure du garage est ancienne.")
+        self.assertIsNotNone(Tache.objects.get(pk=relance.pk).faite_le)
+        self.client.post(self.ecran, {"action": "suite", "avis": sien.pk, "suite": "Vu avec lui au téléphone : le four part."})
+        self._vendeur_entre(autre)
+        page = self.client.get(self.chez_lui)
+        self.assertContains(page, "La fissure du garage est ancienne.")
+        self.assertNotContains(page, "le four part")
+        self.assertNotContains(page, "Le four part avec nous.")
+        constats.repondre(constat, autre, True)
+        self.assertEqual(constats.etat_chez_le_vendeur(self.maison), f"Dit exact par 1 sur 2, attend {self.vendeur}")
+        # Retirée de la maison ensuite, sa réponse reste lisible par l'agent.
+        Proprietaire.objects.filter(personne=autre).delete()
+        self.client.force_login(self.titulaire)
+        self.assertContains(self.client.get(self.ecran), "N’est plus inscrit sur la maison")
+
+    def test_on_ne_remet_pas_un_constat_sans_proprietaire_inscrit(self):
+        constat = self._scelle()
+        Proprietaire.objects.filter(maison=self.maison).delete()
+        self.assertContains(self.client.post(self.ecran, {"action": "remettre"}), "inscrivez d’abord le vendeur")
+        self.assertIsNone(Constat.objects.get(pk=constat.pk).remis_le)
+
     def test_le_texte_du_vendeur_est_echappe_et_ses_remarques_plafonnees(self):
         constat = self._scelle()
         constats.remettre(constat, self.titulaire)
-        constats.repondre(constat, self.vendeur, False, "<script>alert(1)</script> le four")
+        constats.repondre(constat, self.vendeur, False, "<script>alert(1)</script> le four\x00")
+        self.assertNotIn("\x00", AvisConstat.objects.get().remarque)
         self.assertNotContains(self.client.get(self.ecran), "<script>alert(1)")
         for rang in range(constats.REMARQUES_MAXIMUM - 1):
             constats.repondre(constat, self.vendeur, False, f"Remarque numéro {rang}")
@@ -355,6 +416,7 @@ class ConstatRemisAuVendeur(_Socle):
         tete = boite(b"ftyp", b"mp42" + b"\x00\x00\x00\x00" + b"mp42")
         debut = len(tete) + 8
         donnees = boite(b"mdat", b"I" * 40 + b"S" * 30)
+        trop_de_blocs = boite(b"mdat", b"") * 40 + boite(b"moov", _piste(b"soun", [debut]))
         sans_table = boite(b"trak", boite(b"mdia", boite(b"hdlr", b"\x00" * 8 + b"soun" + b"\x00" * 12)))
         deux_genres = boite(b"trak", boite(b"mdia", boite(b"hdlr", b"\x00" * 8 + b"soun" + b"\x00" * 12)
                                            + boite(b"hdlr", b"\x00" * 8 + b"vide" + b"\x00" * 12)
@@ -362,7 +424,7 @@ class ConstatRemisAuVendeur(_Socle):
                                                                                  + struct.pack(">II", 1, debut + 40))))))
         enorme = boite(b"stco", b"\x00" * 4 + struct.pack(">I", constats.MORCEAUX_MAXIMUM + 1)
                        + b"\x00" * 4 * (constats.MORCEAUX_MAXIMUM + 1))
-        cas = {"sans table": boite(b"moov", _piste(b"vide", [debut]) + sans_table),
+        cas = {"trop de blocs": trop_de_blocs, "sans table": boite(b"moov", _piste(b"vide", [debut]) + sans_table),
                "même départ": boite(b"moov", _piste(b"vide", [debut]) + _piste(b"soun", [debut])),
                "table énorme": boite(b"moov", boite(b"trak", boite(b"mdia", boite(b"hdlr", b"\x00" * 8 + b"soun" + b"\x00" * 12)
                                                                  + boite(b"minf", boite(b"stbl", enorme)))))}

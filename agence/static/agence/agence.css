@@ -1137,7 +1137,7 @@ button.bouton--lien{width:100%}
 .constat-reponses li{display:grid;gap:2px;padding:12px 0;border-top:1px solid var(--filet);font:400 15px/21px var(--texte)}
 .constat-reponses li:first-child{border-top:0}
 .constat-reponses b{display:flex;justify-content:space-between;gap:10px;align-items:center;font:600 16px/22px var(--texte)}
-.constat-reponses span{color:var(--second)}
+.constat-reponses li > span{color:var(--second)}
 .constat-reponses .pastille{flex:none;color:var(--retard)}
 .constat-reponses__oui,.constat-reponses__remarque,.constat-reponses__suite{color:var(--encre) !important}
 .constat-reponses__remarque,.constat-reponses__suite{margin-top:6px}
@@ -1148,10 +1148,11 @@ button.bouton--lien{width:100%}
 .constat-autrement summary::-webkit-details-marker{display:none}
 .constat-autrement form{margin:6px 0 8px}
 .constat-suite-donnee{display:grid;gap:10px}
-.constat-suite-donnee__puis{justify-self:center;color:var(--action);margin-top:0}
+.constat-suite-donnee{margin-top:8px}
+.constat-suite-donnee__puis{justify-self:start;text-align:left;line-height:21px;color:var(--action);margin-top:0}
 .constat-remise__mot{margin:12px 0 0}
 .constat-sorties{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;margin:14px 0 0;font:600 15px/21px var(--texte)}
-.constat-sorties a{display:inline-flex;align-items:center;min-height:44px;color:var(--action)}
+.constat-sorties a{display:inline-flex;align-items:center;min-height:44px;color:var(--action);text-decoration:underline;text-underline-offset:3px}
 .constat-sorties .lien-discret{margin-top:0;color:var(--action)}
 .constat-suite{margin-top:20px;padding-top:12px;border-top:1px solid var(--filet)}
 .constat-suite > summary{list-style:none;cursor:pointer}
@@ -1165,7 +1166,7 @@ button.bouton--lien{width:100%}
 .preuve__gestes a{font-weight:600;color:var(--action)}
 .preuve__gestes .bouton{padding:0 18px}
 .preuve h1{margin:4px 0 10px}
-.preuve__chapeau{margin:0 0 8px;color:var(--second)}
+.preuve__chapeau{margin:0 0 8px;color:var(--second);text-wrap:pretty}
 .preuve__zone{margin-top:22px;break-inside:auto}
 .preuve__zone h2{margin-bottom:6px;break-after:avoid}
 .preuve__zone p{margin:0 0 6px}

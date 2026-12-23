@@ -223,11 +223,11 @@ body.espace:not(.e-seuil) > .e-page:has(> .e-agent) > .e-apercu ~ .e-agent{max-h
 .e-reponse__sans{margin-top:12px !important;font-size:14px !important;line-height:20px !important;color:var(--second)}
 .e-pli summary{align-content:center}
 .e-constat__attendu p,.e-constat-lien span,.e-page .note{text-wrap:pretty}
-.e-reponse__remarque{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:12px 14px;margin:10px 0;font:400 16px/23px var(--texte)}
+.e-reponse__remarque{background:var(--carte);border:1px solid var(--filet);border-radius:16px;padding:12px 14px;margin:10px 0 16px;font:400 16px/23px var(--texte)}
 .e-reponse__remarque .note{margin:6px 0 0}
 .e-reponse__ecrire{display:grid;gap:10px;padding:0 0 14px}
 .e-reponse__ecrire label{font:400 15px/21px var(--texte);color:var(--second)}
 .e-reponse__ecrire textarea{width:100%;box-sizing:border-box;border:1px solid var(--filet);border-radius:12px;padding:10px 12px;font:400 16px/23px var(--texte);background:var(--papier);color:var(--encre);resize:vertical}
 .e-constat__reference{font-variant-numeric:tabular-nums;white-space:nowrap}
-@media (min-width:640px){.e-vues{grid-template-columns:repeat(3,minmax(0,1fr))}.e-constat-page .e-reponse .bouton--large{width:auto;min-width:300px;padding:0 32px}.e-constat-page .e-reponse__pli{max-width:420px}.e-constat-page .retour{margin-top:32px}}
+@media (min-width:640px){.e-vues{grid-template-columns:repeat(3,minmax(0,1fr))}.e-constat-page .e-reponse .bouton--large{width:100%;max-width:420px}.e-constat-page .e-reponse__pli{max-width:420px}.e-constat-page .retour{margin-top:32px}}
 
