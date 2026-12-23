@@ -1227,3 +1227,22 @@ button.bouton--lien{width:100%}
 .ia-journal .ia-recents li{display:block;border:0;padding:4px 0;font:400 13px/18px var(--texte);color:var(--second)}
 .champ.champ--aide-dessous label{flex-wrap:nowrap}
 .champ.champ--aide-dessous label i{flex-basis:auto}
+
+/* Ordinateur (1000 px et plus) : les rubriques restent à gauche sur tous les écrans, le contenu prend la place qui reste. */
+.barre--ordinateur{display:none}
+@media (min-width:1000px) and (min-height:520px){
+  .barre:not(.barre--ordinateur){display:none}
+  body:has(> .barre--ordinateur){padding-left:248px}
+  body:has(> .barre--ordinateur) > .page{max-width:640px;padding:48px 40px 56px}
+  body.sans-barre:has(> .barre--ordinateur) > .page{padding-bottom:0}
+  .barre--ordinateur{display:flex;left:0;top:0;bottom:0;right:auto;transform:none;width:248px;height:auto;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:4px;padding:44px 16px 24px;border:0;border-right:1px solid var(--filet);border-radius:0;background:var(--papier)}
+  .barre--ordinateur .barre__onglet{flex:none;max-width:none;height:48px;flex-direction:row;justify-content:flex-start;gap:12px;padding:0 14px;border-radius:12px;font:600 16px/1 var(--texte)}
+  .barre--ordinateur .barre__onglet:hover{background:var(--champ)}
+  .barre--ordinateur .barre__onglet[aria-current]{background:var(--carte);box-shadow:0 0 0 1px var(--filet)}
+  .barre--ordinateur .compte{position:static;margin-left:auto}
+  .barre--ordinateur .plus{order:-1;justify-content:center;height:48px;margin:0 0 20px;padding:0 18px}
+  .barre--ordinateur .plus span{display:inline}
+  body:has(> .barre--ordinateur) .annonce--bas{left:calc(50% + 124px - 220px);right:auto;width:440px;bottom:24px}
+  body:has(> .barre--ordinateur) .actions--collees{margin-left:-40px;margin-right:-40px;padding-left:40px;padding-right:40px}
+}
+@media print{.barre--ordinateur{display:none !important}}
