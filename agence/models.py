@@ -865,7 +865,9 @@ class Constat(models.Model):
     commence_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     # Après un premier constat scellé, le suivant ne reprend que ce qui a changé : le reste renvoie à celui-ci.
     suite_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="suites")
-    avant_l_acte = models.BooleanField(default=False)  # le passage fait juste avant la signature chez le notaire
+    # Le moment de la vente où ce constat est fait : la prise de mandat, le compromis, ou juste avant l'acte.
+    moment = models.CharField(max_length=10, default="mandat", choices=[
+        ("mandat", "prise de mandat"), ("compromis", "avant le compromis"), ("acte", "avant l’acte")])
     sans_objet = models.CharField(max_length=300, blank=True)  # les zones que la maison n'a pas, séparées par des virgules
     pas_vues = models.JSONField(default=dict, blank=True)  # zone -> pourquoi elle n'a pas pu être vue ce jour-là
     compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là, si on les a lus
@@ -889,6 +891,10 @@ class Constat(models.Model):
         ordering = ["-pk"]
         constraints = [models.UniqueConstraint(fields=["maison"], condition=models.Q(scelle_le__isnull=True),
                                                name="un_seul_constat_ouvert")]
+
+    @property
+    def avant_l_acte(self):
+        return self.moment == "acte"
 
     def delete(self, *args, **kwargs):
         if self.scelle_le:
@@ -961,6 +967,8 @@ class PieceConstat(models.Model):
     rang = models.PositiveSmallIntegerField(default=0)  # l'ordre de la visite
     rien = models.BooleanField(default=False)  # « rien à signaler » pour toute la pièce
     inchangee = models.BooleanField(default=False)  # dans un constat suivant : « rien n'a changé depuis le précédent »
+    # la même pièce dans le constat précédent : la comparaison la suit, même renommée
+    reprise_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     non_vue = models.CharField(max_length=120, blank=True)  # pourquoi elle n'a pas pu être vue
     note = models.CharField(max_length=300, blank=True)
 
@@ -1021,6 +1029,7 @@ class SignatureConstat(models.Model):
     role = models.CharField(max_length=10)
     nom = models.CharField(max_length=80)
     trace = models.TextField()  # les traits, en points : [[[x, y], …], …]
+    reserve = models.CharField(max_length=200, blank=True)  # ce que la personne a tenu à faire écrire en signant
     signee_le = models.DateTimeField()
     recueillie_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     empreinte = models.CharField(max_length=64)  # celle du constat signé

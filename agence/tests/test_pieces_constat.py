@@ -59,11 +59,11 @@ class PieceParPiece(_Socle):
         sejour = pieces_constat.ajouter(constat, "sejour")
         cuisine = pieces_constat.ajouter(constat, "cuisine")
         sol, volets = sejour.elements.get(nom="Sol"), sejour.elements.get(nom="Volets")
-        chauffage = sejour.elements.get(nom="Chauffage et climatisation")
+        chauffage = sejour.elements.get(nom="Chauffage")
         page = self.client.get(self._page(sejour))
-        self.assertContains(page, "Rien à signaler dans cette pièce")
+        self.assertContains(page, "Rien de visible à signaler")
         self.assertContains(page, "Très bon")
-        self.assertContains(page, "Fonctionne")
+        self.assertContains(page, "Marche")
         self.assertNotContains(page, "Neuf")
         # Un état qui n'existe pas dans l'échelle de l'élément : refusé.
         page = self.client.post(self._page(sejour), {"action": "regler", f"etat_{chauffage.pk}": "bon"})
@@ -132,7 +132,7 @@ class PieceParPiece(_Socle):
         page = self.client.get(self._page(sejour))
         self.assertContains(page, "Rayures devant la baie")
         self.assertContains(page, "État d’usage")
-        self.assertNotContains(page, "Rien à signaler dans cette pièce")
+        self.assertNotContains(page, "Rien de visible à signaler")
         self.assertContains(self.client.get(reverse("constat_ancien", args=[self.maison.pk, constat.pk]), follow=True),
                             "Pièce par pièce")
         # Un état changé en base après le scellé : l'empreinte ne correspond plus.
@@ -205,7 +205,7 @@ class CompteursClesSignatures(_Socle):
             page = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": trace})
             self.assertContains(page, refus)
         page = self.client.post(self.ecran, {"action": "signer", "role": "acquereur", "nom": "Marc Jourdan", "trace": _trace()})
-        self.assertContains(page, "L’acquéreur signe le constat fait avant l’acte")
+        self.assertContains(page, "L’acquéreur signe le constat fait avant le compromis ou avant l’acte")
         reponse = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": _trace()})
         self.assertRedirects(reponse, self.ecran + "#signatures", fetch_redirect_response=False)
         page = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "paul castel", "trace": _trace()})
@@ -239,29 +239,29 @@ class CompteursClesSignatures(_Socle):
         releves_constat.relever(constat, "eau", "Regard devant le portail", "D12", "1 204")
         releves_constat.ajouter_des_cles(constat, "Porte d’entrée", "cle", 3, 1)
         constats.sceller(constat, self.titulaire)
-        with self.assertRaises(ValidationError):
-            releves_constat.inchangees(Constat.objects.get(pk=constat.pk))
         self.client.post(self.ecran, {"action": "nouveau"})
         suite = constats.courant(self.maison)
         self.assertEqual(list(suite.pieces.values_list("nom", flat=True)), ["Séjour", "Cuisine"])
         self.assertEqual(suite.releves.get().index, "")  # le compteur est repris, pas son index
         self.assertEqual(suite.trousseau.get().confiees, 1)
-        self.client.post(self.ecran, {"action": "moment", "avant_l_acte": "oui"})
+        self.client.post(self.ecran, {"action": "moment", "moment": "acte"})
         suite.refresh_from_db()
         self.assertIn("Index à lire : eau", [t for t, _ in constats.manques(suite)])
-        page = self.client.get(self.ecran)
-        self.assertContains(page, "Rien n’a changé dans les pièces")
         nouveau_sejour = suite.pieces.get(nom="Séjour")
         nouveau_sol = nouveau_sejour.elements.get(nom="Sol")
         self.assertContains(self.client.get(reverse("constat_piece", args=[self.maison.pk, nouveau_sejour.pk])), "Rien n’a changé depuis le")
         self.client.post(reverse("constat_piece", args=[self.maison.pk, nouveau_sejour.pk]), {
             "action": "regler", f"etat_{nouveau_sol.pk}": "a_reprendre", f"remarque_{nouveau_sol.pk}": "Tache devant la cheminée"})
         self.client.post(reverse("constat_piece", args=[self.maison.pk, nouveau_sejour.pk]), {"action": "photo", "fichier": [self._photo(91)]})
-        self.client.post(self.ecran, {"action": "pieces_inchangees"})
+        cuisine2 = suite.pieces.get(nom="Cuisine")
+        page = self.client.post(reverse("constat_piece", args=[self.maison.pk, cuisine2.pk]), {"action": "inchangee"})
+        self.assertContains(page, "prenez une photo de la pièce aujourd’hui")
+        self.client.post(reverse("constat_piece", args=[self.maison.pk, cuisine2.pk]), {"action": "photo", "fichier": [self._photo(92)]})
+        self.client.post(reverse("constat_piece", args=[self.maison.pk, cuisine2.pk]), {"action": "inchangee"})
         self.assertTrue(suite.pieces.get(nom="Cuisine").inchangee)
         self.assertFalse(suite.pieces.get(nom="Séjour").inchangee)
         self.client.post(self.ecran, {"action": "releve", "genre": "eau", "emplacement": "Regard devant le portail", "index": "1 310"})
-        self.assertEqual(releves_constat.ecarts(suite), [("Séjour", "Sol", "Bon état", "À reprendre", "Tache devant la cheminée")])
+        self.assertEqual(releves_constat.ecarts(suite), [("Séjour", "Sol", "Bon état", "Abîmé, à signaler", "Tache devant la cheminée")])
         self.assertEqual(releves_constat.consommations(suite)[0]["avant"], "1 204")
         self.assertEqual(constats.manques(suite), [])
         constats.sceller(suite, self.titulaire)
@@ -271,7 +271,7 @@ class CompteursClesSignatures(_Socle):
         page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, suite.pk]))
         self.assertContains(page, "Ce qui a changé depuis le constat du")
         self.assertContains(page, "Tache devant la cheminée")
-        self.assertContains(page, "Rien n’a changé depuis le constat précédent.")
+        self.assertContains(page, "rien n’a changé depuis le constat précédent.")
         self.assertContains(page, "1 310 m³")
 
     def test_une_photo_deja_deposee_par_zone_se_rattache_a_la_piece(self):
@@ -283,3 +283,95 @@ class CompteursClesSignatures(_Socle):
         self.assertEqual(constat.vues.get().piece_id, cuisine.pk)
         page = self.client.post(reverse("constat_piece", args=[self.maison.pk, cuisine.pk]), {"action": "photo", "fichier": [self._photo(5)]})
         self.assertContains(page, "Ces photos sont déjà dans le constat.")
+
+
+class CorrectionsDuContradicteur(_Socle):
+    def _suite(self):
+        constat = self._complet()
+        self.sejour, self.cuisine = pieces_constat.ajouter(constat, "sejour"), pieces_constat.ajouter(constat, "cuisine")
+        volets = self.sejour.elements.get(nom="Volets")
+        pieces_constat.regler(constat, self.sejour.pk, {volets.pk: "a_reprendre"}, {volets.pk: "Lame cassée"})
+        pieces_constat.photographier(constat, self.titulaire, self.sejour.pk, [self._photo(60)])
+        pieces_constat.regler(constat, self.cuisine.pk, rien=True)
+        constats.sceller(constat, self.titulaire)
+        self.client.post(self.ecran, {"action": "nouveau"})
+        return constats.courant(self.maison)
+
+    def _page(self, piece):
+        return reverse("constat_piece", args=[self.maison.pk, piece.pk])
+
+    def test_rien_n_a_change_ne_masque_jamais_un_etat_coche(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        sol = sejour.elements.get(nom="Sol")
+        self.client.post(self._page(sejour), {"action": "photo", "fichier": [self._photo(61)]})
+        # Sans script, le bouton du bas vaut « inchangée » : ce qui est coché l'emporte.
+        self.client.post(self._page(sejour), {"action": "inchangee", f"etat_{sol.pk}": "a_reprendre", f"remarque_{sol.pk}": "Tache"})
+        sejour.refresh_from_db()
+        self.assertFalse(sejour.inchangee)
+        self.assertEqual(sol.__class__.objects.get(pk=sol.pk).etat, "a_reprendre")
+        with self.assertRaises(ValidationError):
+            releves_constat.inchangee(suite, sejour.pk)  # des éléments sont décrits
+
+    def test_la_comparaison_suit_la_piece_meme_renommee_et_dit_tout_ce_qui_bouge(self):
+        suite = self._suite()
+        sejour, cuisine = suite.pieces.get(nom="Séjour"), suite.pieces.get(nom="Cuisine")
+        pieces_constat.renommer(suite, sejour.pk, "Salon")
+        volets = sejour.elements.get(nom="Volets")
+        sol = sejour.elements.get(nom="Sol")
+        # Le volet n'est plus signalé, le sol passe de rien à « bon » : seul le volet est un écart.
+        pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon"})
+        self.assertEqual(releves_constat.ecarts(suite)[0], ("Salon", "Volets", "Abîmé, à signaler", "Plus signalé ce jour", ""))
+        self.assertEqual(len([e for e in releves_constat.ecarts(suite) if e[1] == "Sol"]), 0)
+        pieces_constat.retirer(suite, cuisine.pk)
+        self.assertIn(("Cuisine", "", "Dans la liste", "Retirée de la liste ce jour", ""), releves_constat.ecarts(suite))
+        # Une pièce neuve qui prend le nom d'une ancienne n'est pas « la même » : rien à quoi la dire inchangée.
+        neuve = pieces_constat.ajouter(suite, "cuisine")
+        self.assertEqual(neuve.nom, "Cuisine")
+        pieces_constat.photographier(suite, self.titulaire, neuve.pk, [self._photo(62)])
+        with self.assertRaises(ValidationError):
+            releves_constat.inchangee(suite, neuve.pk)
+
+    def test_une_piece_decrite_ne_se_dit_pas_non_vue_et_un_etat_decoche_s_efface(self):
+        constat = self._commencer()
+        sejour = pieces_constat.ajouter(constat, "sejour")
+        sol = sejour.elements.get(nom="Sol")
+        self.client.post(self._page(sejour), {"action": "brouillon", f"etat_{sol.pk}": "a_reprendre"}, headers={"X-Requested-With": "fetch"})
+        page = self.client.post(self._page(sejour), {"action": "non_vue", "motif": "Fermée"})
+        self.assertContains(page, "la pièce a donc été vue")
+        self.client.post(self._page(sejour), {"action": "brouillon", f"etat_{sol.pk}": ""}, headers={"X-Requested-With": "fetch"})
+        self.assertEqual(sol.__class__.objects.get(pk=sol.pk).etat, "")
+        self.assertContains(self.client.get(self._page(sejour)), f'<input type="hidden" name="etat_{sol.pk}" value="">')
+
+    def test_toiture_et_chaufferie_demandent_une_reponse_par_point_technique(self):
+        constat = self._commencer()
+        toit = pieces_constat.ajouter(constat, "facades")
+        page = self.client.get(self._page(toit))
+        self.assertNotContains(page, 'name="action" value="rien"')
+        self.assertContains(page, "répondez à chaque point technique")
+        page = self.client.post(self._page(toit), {"action": "rien"})
+        self.assertContains(page, "Ici, un geste ne suffit pas")
+        enduit = toit.elements.get(nom="Enduit")
+        pieces_constat.regler(constat, toit.pk, {enduit.pk: "bon"})
+        self.assertEqual(_situation(toit)[0], "technique")
+        pieces_constat.regler(constat, toit.pk, {e.pk: "rien" for e in toit.elements.filter(echelle="technique")})
+        self.assertEqual(_situation(toit)[0], "dite")
+
+    def test_selon_le_vendeur_demande_ce_qu_il_dit_et_la_reserve_s_imprime(self):
+        constat = self._complet()
+        local = pieces_constat.ajouter(constat, "sejour")
+        chauffage = local.elements.get(nom="Chauffage")
+        with self.assertRaises(ValidationError):
+            pieces_constat.regler(constat, local.pk, {chauffage.pk: "declare"})
+        pieces_constat.regler(constat, local.pk, {chauffage.pk: "declare"}, {chauffage.pk: "Chaudière révisée en 2025"})
+        page = self.client.post(self.ecran, {"action": "releve", "genre": "eau", "emplacement": "Regard, code 4589"})
+        self.assertContains(page, "N’écrivez jamais un code ici")
+        constats.sceller(constat, self.titulaire)
+        self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": _trace(),
+                                      "reserve": "Le portail est en cours de réparation."})
+        page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk]))
+        self.assertContains(page, "Selon le vendeur : Chaudière révisée en 2025")
+        self.assertContains(page, "Le portail est en cours de réparation.")
+        self.assertTrue(releves_constat.signatures(Constat.objects.get(pk=constat.pk))[0]["intacte"])
+        SignatureConstat.objects.update(reserve="Aucune")
+        self.assertFalse(releves_constat.signatures(Constat.objects.get(pk=constat.pk))[0]["intacte"])

@@ -648,8 +648,8 @@ def zones(constat):
 def _a_change(constat):
     """Un constat suivant dit quelque chose de neuf : une vue, une remarque, ou une ligne qui a bougé."""
     avant = sorted((o.nom, o.sort) for o in constat.suite_de.objets.all())
-    return (constat.vues.exists() or bool(_propre(constat.remarques)) or constat.avant_l_acte
-            or constat.pieces.filter(Q(rien=True) | Q(elements__etat__gt="")).exists()
+    return (constat.vues.exists() or bool(_propre(constat.remarques)) or constat.moment != "mandat"
+            or constat.pieces.filter(Q(rien=True) | Q(inchangee=True) | Q(elements__etat__gt="")).exists()
             or sorted((o.nom, o.sort) for o in constat.objets.all()) != avant)
 
 

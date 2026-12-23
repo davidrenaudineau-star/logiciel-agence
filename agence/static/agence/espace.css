@@ -103,7 +103,7 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 .edl__signale b{color:var(--retard)}
 .edl__petit{font-size:13px;line-height:19px;color:var(--second)}
 .edl__signatures{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px}
-.edl__signatures li{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;align-items:center}
+.edl__signatures li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:start}
 .edl__signatures svg{border:1px solid var(--filet)}
 .edl__piece{break-inside:avoid}
 .edl__photos{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}

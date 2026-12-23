@@ -15,26 +15,30 @@ ELEMENTS_MAXIMUM = 20  # par pièce
 VISIBLE, TECHNIQUE, EQUIPEMENT = "visible", "technique", "equipement"
 ECHELLES = {
     VISIBLE: (("tres_bon", "Très bon état"), ("bon", "Bon état"), ("usage", "État d’usage"),
-              ("a_reprendre", "À reprendre"), ("non_vu", "Non vu")),
+              ("a_reprendre", "Abîmé, à signaler"), ("non_vu", "Non vu")),
     TECHNIQUE: (("rien", "Rien de visible"), ("defaut", "Défaut visible"), ("non_accessible", "Non accessible"),
                 ("non_verifie", "Non vérifié")),
-    EQUIPEMENT: (("fonctionne", "Fonctionne"), ("hs", "Ne fonctionne pas"), ("non_essaye", "Non essayé"),
-                 ("declare", "Dit par le vendeur")),
+    EQUIPEMENT: (("fonctionne", "Mis en marche ce jour"), ("hs", "Ne fonctionne pas"), ("non_essaye", "Non essayé"),
+                 ("declare", "Selon le vendeur")),
 }
-COURTS = {"tres_bon": "Très bon", "bon": "Bon", "usage": "D’usage"}  # sur les boutons ; le rapport écrit l'état entier
+COURTS = {"tres_bon": "Très bon", "bon": "Bon", "usage": "D’usage", "a_reprendre": "Abîmé", "fonctionne": "Marche",
+          "hs": "En panne", "non_essaye": "Pas essayé", "declare": "Selon vendeur"}  # sur les boutons ; le rapport écrit l'état entier
 LIBELLES = {cle: nom for echelle in ECHELLES.values() for cle, nom in echelle}
 A_SIGNALER = {"a_reprendre", "defaut", "hs"}  # une remarque, et une photo dans la pièce
-A_EXPLIQUER = A_SIGNALER | {"non_accessible"}  # une remarque au moins
+A_EXPLIQUER = A_SIGNALER | {"non_accessible", "declare"}  # une remarque au moins : ce qu'on voit, ou ce qu'il dit
+# Dans ces pièces, « rien à signaler » d'un geste ne suffit pas : chaque point technique reçoit sa réponse.
+EXIGEANTES = {"toiture", "assainissement", "technique", "piscine", "combles"}
 
 _V, _T, _E = VISIBLE, TECHNIQUE, EQUIPEMENT
 FAMILLES = {
-    "vie": (("Sol", _V), ("Murs", _V), ("Plafond", _V), ("Fenêtres et baies", _V), ("Volets", _V), ("Portes", _V),
-            ("Chauffage et climatisation", _E), ("Prises et éclairage", _T), ("Cheminée ou poêle", _E)),
+    "vie": (("Sol", _V), ("Murs et plafond", _V), ("Fenêtres et baies", _V), ("Volets", _V),
+            ("Volets roulants et stores motorisés", _E), ("Portes", _V), ("Chauffage", _E),
+            ("Climatisation réversible", _E), ("Prises et éclairage", _T), ("Cheminée ou poêle", _T)),
     "cuisine": (("Sol", _V), ("Murs et crédence", _V), ("Plafond", _V), ("Meubles et plan de travail", _V),
                 ("Évier et robinetterie", _E), ("Électroménager encastré", _E), ("Hotte", _E),
                 ("Fenêtres et volets", _V), ("Prises", _T)),
     "chambre": (("Sol", _V), ("Murs", _V), ("Plafond", _V), ("Fenêtres", _V), ("Volets", _V), ("Porte", _V),
-                ("Placards ou dressing", _V), ("Chauffage et climatisation", _E)),
+                ("Placards ou dressing", _V), ("Chauffage", _E), ("Climatisation réversible", _E)),
     "bains": (("Sol", _V), ("Murs et faïence", _V), ("Plafond", _V), ("Douche ou baignoire", _V),
               ("Vasque et meuble", _V), ("Robinetterie", _E), ("Joints et traces d’humidité", _T),
               ("Ventilation", _E), ("Sèche-serviettes", _E)),
@@ -45,20 +49,21 @@ FAMILLES = {
                 ("Traces d’infiltration", _T)),
     "cave": (("Sol", _V), ("Murs", _V), ("Traces d’humidité", _T), ("Ventilation", _T), ("Porte", _V)),
     "technique": (("Chaudière ou pompe à chaleur", _E), ("Ballon d’eau chaude", _E), ("Tableau électrique", _T),
-                  ("Adoucisseur", _E), ("Cuve fioul ou gaz", _T), ("Ventilation", _T)),
+                  ("Adoucisseur", _E), ("Cuve fioul ou gaz", _T), ("Ventilation", _T), ("Alarme", _E)),
     "garage": (("Sol", _V), ("Murs", _V), ("Porte et motorisation", _E), ("Électricité", _T),
                ("Borne de recharge", _E)),
     "toiture": (("Couverture", _T), ("Gouttières et descentes", _T), ("Souches de cheminée", _T), ("Enduit", _V),
-                ("Fissures visibles", _T), ("Génoises et débords", _T)),
+                ("Fissures visibles", _T), ("Génoises et débords", _T), ("Panneaux et chauffe-eau solaires", _T)),
     "acces": (("Portail et motorisation", _E), ("Portillon", _V), ("Interphone ou visiophone", _E), ("Allée", _V),
               ("Éclairage extérieur", _E), ("Boîte aux lettres", _V)),
     "terrasse": (("Revêtement", _V), ("Garde-corps", _V), ("Pergola ou store", _V), ("Évacuation des eaux", _T),
                  ("Éclairage et prises", _T)),
     "piscine": (("Bassin et revêtement", _V), ("Margelles et plage", _V), ("Filtration et pompe", _E),
-                ("Traitement", _E), ("Chauffage", _E), ("Sécurité (volet, alarme, barrière)", _T), ("Local", _V)),
+                ("Traitement", _E), ("Chauffage", _E), ("Volet roulant ou couverture", _E), ("Robot", _E),
+                ("Sécurité (alarme, barrière)", _T), ("Local", _V)),
     "jardin": (("Arrosage automatique", _E), ("Plantations et arbres", _V), ("Clôture et haies", _V),
-               ("Murs de soutènement et restanques", _T), ("Abri", _V), ("Éclairage", _E)),
-    "assainissement": (("Tout-à-l’égout ou fosse", _T), ("Regards", _T)),
+               ("Murs de soutènement et restanques", _T), ("Abri", _V), ("Éclairage", _E), ("Débroussaillement", _E)),
+    "assainissement": (("Raccordement (tout-à-l’égout ou fosse)", _E), ("Regards", _T)),
     "forage": (("Pompe", _E), ("Programmateur d’arrosage", _E)),
 }
 # clé, nom, moment de la visite, famille d'éléments, zone du constat où vont ses photos
@@ -158,7 +163,8 @@ def proposer(constat):
     constat = _ouvert(constat)
     if constat.pieces.exists():
         raise ValidationError("Ce constat a déjà ses pièces : ajoutez celles qui manquent.")
-    return [_creer(constat, genre) for genre in MAISON_TYPE]
+    genres = MAISON_TYPE + (("piscine",) if constat.maison.piscine else ())
+    return [_creer(constat, genre) for genre in genres]
 
 
 def _la_piece(constat, piece_pk):
@@ -194,7 +200,7 @@ def dupliquer(constat, piece_pk):
                                         rang=(constat.pieces.order_by("-rang").first().rang + 1))
     ElementConstat.objects.bulk_create([ElementConstat(piece=piece, nom=e.nom, echelle=e.echelle, rang=e.rang)
                                         for e in modele.elements.all()])
-    return piece
+    return piece  # une pièce de plus : elle ne reprend aucune pièce du constat précédent
 
 
 @transaction.atomic
@@ -245,8 +251,14 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
         element.etat, element.remarque = etat, remarque
     if rien and any(e.etat in A_SIGNALER for e in elements):
         if strict and not piece.rien:
-            raise ValidationError("Un élément est à signaler : la pièce ne peut pas être « rien à signaler ».")
+            raise ValidationError("Un élément est à signaler : la pièce ne peut pas être « rien de visible à signaler ».")
         rien = False
+    if non_vue and not piece.non_vue and any(e.etat for e in elements):
+        raise ValidationError("Des éléments sont décrits : la pièce a donc été vue. Effacez-les, ou enregistrez-la.")
+    if rien and not piece.rien and strict:
+        muets = _techniques_muets(piece, elements)
+        if muets:
+            raise ValidationError("Ici, un geste ne suffit pas. Répondez pour : " + ", ".join(muets).lower() + ".")
     for element in elements:
         element.save(update_fields=["etat", "remarque"])
     piece.rien, piece.non_vue, piece.note = rien and not non_vue, non_vue, note
@@ -256,7 +268,16 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
     return piece
 
 
-BLOQUE = ("a_faire", "photo", "remarque")  # ces situations empêchent de sceller
+BLOQUE = ("a_faire", "photo", "remarque", "technique")  # ces situations empêchent de sceller
+
+
+def exigeante(piece):
+    return piece.genre in PAR_CLE and PAR_CLE[piece.genre][3] in EXIGEANTES
+
+
+def _techniques_muets(piece, elements):
+    """Dans une pièce exigeante (toiture, chaufferie, piscine…), les points techniques restés sans réponse."""
+    return [e.nom for e in elements if e.echelle == TECHNIQUE and not e.etat] if exigeante(piece) else []
 
 
 def situation(piece, elements=None, vues=None):
@@ -274,10 +295,14 @@ def situation(piece, elements=None, vues=None):
     if signales:
         return "signale", f"{len(signales)} point{'s' if len(signales) > 1 else ''} à signaler"
     if piece.inchangee:
-        return "inchangee", "Rien n’a changé depuis le constat précédent"
-    if piece.rien:
-        return "rien", "Rien à signaler"
+        return "inchangee", "Inchangé"
     dits = sum(1 for e in elements if e.etat)
+    if piece.rien or dits:
+        muets = _techniques_muets(piece, elements)
+        if muets:
+            return "technique", "Reste à dire : " + ", ".join(muets).lower()
+    if piece.rien:
+        return "rien", "Rien de visible à signaler"
     if dits:
         return "dite", f"{dits} élément{'s' if dits > 1 else ''} sur {len(elements)} décrit{'s' if dits > 1 else ''}"
     return "a_faire", "À faire"
@@ -296,6 +321,7 @@ def pieces(constat):
         cle, phrase = situation(piece, elements, len(vues))
         lignes.append({"piece": piece, "elements": elements, "vues": vues, "situation": cle, "phrase": phrase,
                        "zone": PAR_CLE[piece.genre][4] if piece.genre in PAR_CLE else "sejour",
+                       "exigeante": exigeante(piece),
                        "signales": [e for e in elements if e.a_signaler],
                        "decrits": [e for e in elements if e.etat]})
     return lignes
@@ -316,11 +342,13 @@ def resume(constat):
 def lignes_d_empreinte(constat):
     """Ce que le scellé protège des pièces : leur nom, leur situation, chaque élément, les vues qui s'y rattachent."""
     lignes = []
-    for piece in constat.pieces.order_by("pk").prefetch_related("elements", "vues"):
-        lignes.append("|".join(("pièce", str(piece.pk), piece.genre, piece.nom, str(piece.rang), str(int(piece.rien)) + ("i" if piece.inchangee else ""),
-                                piece.non_vue, piece.note, ",".join(str(v.pk) for v in piece.vues.order_by("pk")))))
+    par_pk = lambda objets: sorted(objets, key=lambda o: o.pk)  # noqa: E731 (trié ici : un tri en base relirait tout)
+    for piece in par_pk(constat.pieces.prefetch_related("elements", "vues")):
+        marque = str(int(piece.rien)) + ("i" if piece.inchangee else "") + (f"r{piece.reprise_de_id}" if piece.reprise_de_id else "")
+        lignes.append("|".join(("pièce", str(piece.pk), piece.genre, piece.nom, str(piece.rang), marque,
+                                piece.non_vue, piece.note, ",".join(str(v.pk) for v in par_pk(piece.vues.all())))))
         lignes += ["|".join(("élément", str(e.pk), str(piece.pk), e.nom, e.echelle, e.etat, e.remarque))
-                   for e in piece.elements.order_by("pk")]
+                   for e in par_pk(piece.elements.all())]
     return lignes
 
 

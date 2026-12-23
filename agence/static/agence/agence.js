@@ -201,12 +201,14 @@ document.querySelectorAll(".js-piece").forEach(function (formulaire) {
     radio.addEventListener("change", function () {
       garder();
       if (radio.hasAttribute("data-dire")) {
-        var remarque = radio.closest(".element").querySelector(".element__remarque input");
+        var remarque = radio.closest(".element").querySelector(".element__remarque textarea");
+        var libelle = radio.closest(".element").querySelector(".element__remarque label");
+        if (libelle) { libelle.textContent = radio.value === "declare" ? "Ce que dit le vendeur" : "Ce que vous voyez, et où"; }
         if (remarque && !remarque.value) { remarque.focus(); }
       }
     });
   });
-  formulaire.querySelectorAll(".element__remarque input, textarea").forEach(function (texte) {
+  formulaire.querySelectorAll("textarea").forEach(function (texte) {
     texte.addEventListener("change", garder);
   });
 });
@@ -227,6 +229,7 @@ document.querySelectorAll(".js-signer").forEach(function (formulaire) {
   }
   toile.addEventListener("pointerdown", function (evenement) {
     evenement.preventDefault(); toile.setPointerCapture(evenement.pointerId);
+    if (traits.length >= 80) { return; }  // au-delà, le tracé n'est plus une signature
     trait = [ou(evenement)]; traits.push(trait); formulaire.classList.add("signer--trace");
   });
   toile.addEventListener("pointermove", function (evenement) {
@@ -246,5 +249,5 @@ document.querySelectorAll(".js-signer").forEach(function (formulaire) {
   }
   formulaire.querySelectorAll('input[name="role"]').forEach(function (role) { role.addEventListener("change", dire); });
   dire();
-  formulaire.addEventListener("submit", function () { champ.value = JSON.stringify(traits.slice(0, 80)); });
+  formulaire.addEventListener("submit", function () { champ.value = JSON.stringify(traits); });
 });

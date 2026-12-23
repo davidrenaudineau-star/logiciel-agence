@@ -1,31 +1,32 @@
 {% if synthese.pieces %}<section class="{{ boite }} edl" aria-labelledby="edl-bref"><h2 id="edl-bref">En bref</h2>
-<p>{{ synthese.pieces }} pièce{{ synthese.pieces|pluralize }} décrite{{ synthese.pieces|pluralize }}{% if synthese.signales %}, {{ synthese.signales|length }} point{{ synthese.signales|length|pluralize }} à signaler{% else %}, aucun point à signaler{% endif %}{% if synthese.non_vues %}, {{ synthese.non_vues|length }} pièce{{ synthese.non_vues|length|pluralize }} pas vue{{ synthese.non_vues|length|pluralize }}{% endif %}.</p>
+<p>{{ synthese.pieces }} pièce{{ synthese.pieces|pluralize }} vue{{ synthese.pieces|pluralize }}{% if synthese.signales %}, {{ synthese.signales|length }} point{{ synthese.signales|length|pluralize }} à signaler{% else %}, aucun point à signaler{% endif %}{% if synthese.non_vues %}, {{ synthese.non_vues|length }} pièce{{ synthese.non_vues|length|pluralize }} pas vue{{ synthese.non_vues|length|pluralize }}{% endif %}.</p>
 {% if synthese.signales %}<table class="edl__table"><tbody>{% for piece, element, etat, remarque in synthese.signales %}<tr class="edl__signale"><td><b>{{ piece }}</b><br>{{ element }}</td><td><b>{{ etat }}</b><br><i>{{ remarque }}</i></td></tr>{% endfor %}</tbody></table>{% endif %}
 {% for piece, motif in synthese.non_vues %}<p>{{ piece }}, pas vue : {{ motif }}.</p>{% endfor %}
 </section>{% endif %}
-{% if ecarts or consommations %}<section class="{{ boite }} edl" aria-labelledby="edl-ecarts"><h2 id="edl-ecarts">Ce qui a changé depuis le constat du {{ constat.suite_de.scelle_le|date:"j F Y" }}</h2>
+{% if ecarts or consommations %}<section class="{{ boite }} edl" aria-labelledby="edl-ecarts"><h2 id="edl-ecarts">Ce qui a changé depuis le constat du {{ constat.suite_de.scelle_le|date:"j F Y" }} ({{ constat.suite_de.get_moment_display }})</h2>
 {% if ecarts %}<table class="edl__table"><thead><tr><th>Pièce, élément</th><th>Avant</th><th>Ce jour</th></tr></thead><tbody>{% for piece, element, avant, apres, remarque in ecarts %}<tr><td><b>{{ piece }}</b>{% if element %}<br>{{ element }}{% endif %}</td><td>{{ avant }}</td><td>{{ apres }}{% if remarque %}<br><i>{{ remarque }}</i>{% endif %}</td></tr>{% endfor %}</tbody></table>
-{% else %}<p>Aucun élément n’a changé d’état.</p>{% endif %}
+<p class="edl__petit">Ce tableau ne retient que ce qui est devenu, ou a cessé d’être, un point à signaler.</p>
+{% else %}<p>Aucun écart relevé sur les points à signaler.</p>{% endif %}
 {% if consommations %}<table class="edl__table"><thead><tr><th>Compteur</th><th>Avant</th><th>Ce jour</th></tr></thead><tbody>{% for c in consommations %}<tr><td><b>{{ c.nom }}</b></td><td>{{ c.avant|default:"non relevé" }}</td><td>{{ c.apres }}{% if c.unite %} {{ c.unite }}{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
 </section>{% endif %}
 {% if pieces %}<section class="{{ boite }} edl" aria-labelledby="edl-pieces"><h2 id="edl-pieces">Pièce par pièce</h2>
 {% for p in pieces %}<div class="edl__piece"><h3>{{ p.piece.nom }}</h3>
 {% if p.piece.non_vue %}<p>Pas vue ce jour&#8209;là : {{ p.piece.non_vue }}.</p>
-{% elif p.piece.inchangee %}<p>Rien n’a changé depuis le constat précédent.</p>
-{% elif p.decrits %}<table class="edl__table edl__table--etats"><tbody>{% for e in p.decrits %}<tr{% if e.a_signaler %} class="edl__signale"{% endif %}><td>{{ e.nom }}</td><td><b>{{ e.libelle }}</b>{% if e.remarque %}<br><i>{{ e.remarque }}</i>{% endif %}</td></tr>{% endfor %}</tbody></table>
-{% if p.piece.rien %}<p>Le reste de la pièce : rien à signaler.</p>{% endif %}
-{% elif p.piece.rien %}<p>Rien à signaler.</p>{% endif %}
+{% elif p.piece.inchangee %}<p>Revue ce jour&#8209;là : rien n’a changé depuis le constat précédent.</p>
+{% elif p.decrits %}<table class="edl__table edl__table--etats"><tbody>{% for e in p.decrits %}<tr{% if e.a_signaler %} class="edl__signale"{% endif %}><td>{{ e.nom }}</td><td><b>{{ e.libelle }}</b>{% if e.remarque %}<br><i>{% if e.etat == "declare" %}Selon le vendeur : {% endif %}{{ e.remarque }}</i>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% if p.piece.rien %}<p>Le reste de la pièce : rien de visible à signaler.</p>{% endif %}
+{% elif p.piece.rien %}<p>Rien de visible à signaler.</p>{% endif %}
 {% if p.piece.note %}<p>{{ p.piece.note }}</p>{% endif %}
 {% if p.vues and photos_ici %}<ul class="edl__photos">{% for vue in p.vues %}{% if vue.genre != "video" %}<li><img src="{% url 'constat_vue' maison.pk vue.pk %}" alt=""></li>{% endif %}{% endfor %}</ul>{% endif %}
 {% if p.vues %}<p class="edl__petit">{{ p.vues|length }} photo{{ p.vues|length|pluralize }} dans cette pièce : {{ lieu_des_photos }}.</p>{% endif %}</div>{% endfor %}
-<p class="edl__petit">Constat visuel fait par l’agent. « Fonctionne » veut dire : mis en marche ce jour-là, devant le vendeur. « Rien de visible » ne dit rien de ce qui ne se voit pas. Ce constat ne remplace ni les diagnostics, ni l’avis d’un professionnel du bâtiment.</p>
+<p class="edl__petit">Constat visuel fait par l’agent. « Mis en marche ce jour » veut dire : essayé ce jour-là, devant le vendeur, rien de plus. « Selon le vendeur » : dit par lui, non vérifié par l’agent. « Rien de visible » ne dit rien de ce qui ne se voit pas. Ce constat ne remplace ni les diagnostics, ni l’avis d’un professionnel du bâtiment.</p>
 </section>{% endif %}
 {% if releves or trousseau %}<section class="{{ boite }} edl" aria-labelledby="edl-compteurs"><h2 id="edl-compteurs">Compteurs et clés</h2>
-{% if releves %}<table class="edl__table"><tbody>{% for l in releves %}<tr><td><b>{{ l.nom }}</b>{% if l.releve.emplacement %}<br>{{ l.releve.emplacement }}{% endif %}{% if l.releve.numero %}<br>N° {{ l.releve.numero }}{% endif %}</td><td>{% if l.releve.index %}{{ l.releve.index }}{% if l.unite %} {{ l.unite }}{% endif %}{% if l.releve.index2 %}<br>Heures creuses : {{ l.releve.index2 }} {{ l.unite }}{% endif %}{% else %}Index non relevé ce jour{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if releves %}<table class="edl__table"><tbody>{% for l in releves %}<tr><td><b>{{ l.nom }}</b>{% if l.releve.emplacement %}<br>{{ l.releve.emplacement }}{% endif %}{% if l.releve.numero %}<br>N° {{ l.releve.numero }}{% endif %}</td><td>{% if l.releve.index %}{{ l.releve.index }}{% if l.unite %} {{ l.unite }}{% endif %}{% if l.releve.index2 %}<br>Heures creuses : {{ l.releve.index2 }} {{ l.unite }}{% endif %}{% else %}Chiffre du compteur non noté ce jour-là{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if trousseau %}<table class="edl__table"><tbody>{% for l in trousseau %}<tr><td><b>{{ l.cle.acces }}</b></td><td>{{ l.texte }}, dont {{ l.cle.confiees }} confiée{{ l.cle.confiees|pluralize }} à l’agence</td></tr>{% endfor %}</tbody></table>{% endif %}
 </section>{% endif %}
 {% if signatures %}<section class="{{ boite }} edl" aria-labelledby="edl-signatures"><h2 id="edl-signatures">Signatures</h2>
 <ul class="edl__signatures">{% for s in signatures %}<li><svg viewBox="0 0 1000 400" role="img" aria-label="Signature de {{ s.signature.nom }}"><path d="{{ s.chemin }}"/></svg>
-<p><b>{{ s.signature.nom }}</b>, {{ s.role|lower }}<br>{{ s.phrase }}<br>Tracée sur l’écran de l’agent le <span class="insecable">{{ s.signature.signee_le|date:"j F Y" }}</span> <span class="insecable">à {{ s.signature.signee_le|date:"H \h i" }}</span>{% if not s.intacte %}<br><b>Attention : cette signature ne correspond plus au constat scellé.</b>{% endif %}</p></li>{% endfor %}</ul>
+<p><b>{{ s.signature.nom }}</b>, {{ s.role|lower }}<br>{{ s.phrase }}<br>Tracée sur l’écran de l’agent le <span class="insecable">{{ s.signature.signee_le|date:"j F Y" }}</span> <span class="insecable">à {{ s.signature.signee_le|date:"H \h i" }}</span>{% if s.signature.reserve %}<br>Réserve écrite à la signature : «&nbsp;{{ s.signature.reserve }}&nbsp;»{% endif %}{% if not s.intacte %}<br><b>Attention : cette signature ne correspond plus au constat scellé.</b>{% endif %}</p></li>{% endfor %}</ul>
 <p class="edl__petit">Une signature tracée au doigt est gardée avec sa date et l’empreinte du constat. Ce n’est pas une signature électronique certifiée.</p>
 </section>{% endif %}

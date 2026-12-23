@@ -28,7 +28,7 @@ def _avec_le_vendeur(request, maison, fiche):
     action = request.POST.get("action", "")
     if action == "signer":
         releves_constat.signer(fiche, request.user, request.POST.get("role", ""), request.POST.get("nom", ""),
-                               request.POST.get("trace", ""))
+                               request.POST.get("trace", ""), request.POST.get("reserve", ""))
         return "#signatures"
     if action == "signature_effacer":
         releves_constat.effacer_une_signature(fiche, request.user, _entier(request.POST.get("signature")))
@@ -103,11 +103,8 @@ def _geste(request, maison, fiche):
     elif action == "piece":
         pieces_constat.ajouter(fiche, request.POST.get("genre", ""))
         return "#pieces"
-    elif action == "pieces_inchangees":
-        releves_constat.inchangees(fiche)
-        return "#pieces"
     elif action == "moment":
-        releves_constat.dire_le_moment(fiche, request.POST.get("avant_l_acte") == "oui")
+        releves_constat.dire_le_moment(fiche, request.POST.get("moment", ""))
         return "#compteurs"
     elif action == "releve":
         releves_constat.relever(fiche, request.POST.get("genre", ""), request.POST.get("emplacement", ""),
@@ -198,7 +195,7 @@ def constat(request, pk, numero=None):
             ancre = ("signatures" if request.POST.get("action") in ("signer", "signature_effacer") else
                      "remise" if request.POST.get("action") in AVEC_LE_VENDEUR else
                      "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes", "piece": "pieces", "pieces_proposer": "pieces",
-                                                              "pieces_inchangees": "pieces", "releve": "compteurs", "moment": "compteurs",
+                                                              "releve": "compteurs", "moment": "compteurs",
                                                               "releve_retirer": "compteurs", "cles": "cles", "cles_retirer": "cles"}.get(
                          request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else "")))
         else:
@@ -267,7 +264,7 @@ def _releves(fiche):
             "consommations": releves_constat.consommations(fiche), "synthese": releves_constat.synthese(fiche),
             "signatures": releves_constat.signatures(fiche) if fiche.scelle_le else [],
             "a_signer": releves_constat.attendues(fiche) if fiche.scelle_le else [],
-            "pieces_a_faire": sum(1 for p in pieces_constat.pieces(fiche) if p["situation"] == "a_faire")}
+            "moments": [m for m in Constat._meta.get_field("moment").choices if m[0] != "mandat"]}
 
 
 def _saisie(request, piece):
@@ -287,6 +284,8 @@ def _geste_de_piece(request, maison, fiche, piece):
     ici = reverse("constat_piece", args=[maison.pk, piece.pk])
     etats, remarques = _saisie(request, piece)
     note = request.POST.get("note") if "note" in request.POST else None
+    if action == "inchangee" and any(etats.values()):
+        action = "regler"  # des états sont cochés : la pièce se décrit, elle n'est pas « inchangée »
     if action == "photo":
         pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)  # rien de coché n'est perdu
         if not pieces_constat.photographier(fiche, request.user, piece.pk, request.FILES.getlist("fichier")):
@@ -302,7 +301,7 @@ def _geste_de_piece(request, maison, fiche, piece):
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
                 else reverse("constat", args=[maison.pk]) + "#pieces")
     if action == "inchangee":
-        releves_constat.inchangees(fiche, piece.pk)
+        releves_constat.inchangee(fiche, piece.pk)
         suivante = pieces_constat.voisines(fiche, piece)[1]
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
                 else reverse("constat", args=[maison.pk]) + "#pieces")
@@ -350,7 +349,7 @@ def constat_piece(request, pk, piece):
                 return JsonResponse({"erreur": erreur}, status=400)
             if not PieceConstat.objects.filter(pk=la_piece.pk).exists() or Constat.objects.get(pk=fiche.pk).scelle_le:
                 return redirect("constat", maison.pk)
-            if request.POST.get("action") in ("regler", "rien", "non_vue"):  # ce qui est coché se garde malgré le refus
+            if request.POST.get("action") in ("regler", "rien", "inchangee"):  # ce qui est coché se garde malgré le refus
                 etats, remarques = _saisie(request, la_piece)
                 try:
                     pieces_constat.regler(fiche, la_piece.pk, etats, remarques, strict=False,
@@ -364,10 +363,18 @@ def constat_piece(request, pk, piece):
     fiche.refresh_from_db()
     ligne = next(p for p in pieces_constat.pieces(fiche) if p["piece"].pk == la_piece.pk)
     avant, apres, rang, total = pieces_constat.voisines(fiche, la_piece)
+    decrite = releves_constat._decrite(la_piece) if fiche.suite_de_id else None
+    if decrite:  # au second passage, chaque élément rappelle ce qui en avait été dit
+        anciens = {e.nom: e for e in decrite.elements.all()}
+        for element in ligne["elements"]:
+            ancien = anciens.get(element.nom)
+            element.avant = (pieces_constat.LIBELLES.get(ancien.etat, "") if ancien else "") or (
+                "Rien à signaler" if decrite.rien else "")
+            element.avant_remarque = ancien.remarque if ancien else ""
     courant = constats.courant(maison)
     return render(request, "agence/constat_piece.html", {
         "onglet": "dossiers", "maison": maison, "constat": fiche, "p": ligne, "piece": ligne["piece"], "erreur": erreur,
-        "saisie": saisie, "avant": avant, "apres": apres, "rang": rang, "total": total,
+        "saisie": saisie, "decrite": decrite, "avant": avant, "apres": apres, "rang": rang, "total": total,
         "ancien": courant is None or courant.pk != fiche.pk, "echelles": (
             ("visible", "Ce qui se voit (sol, murs…)"), ("equipement", "Un équipement (fonctionne ou non)"),
             ("technique", "Un point technique (défaut visible ou non)"))})

@@ -45,6 +45,7 @@
 </section>{% endif %}
 
 <section class="e-reponse" id="reponse" aria-labelledby="t-reponse"><h2 id="t-reponse">Votre réponse</h2>
+{% if signatures and repondable and not reponse.exact %}<p>Ce constat a été signé sur place, sur le téléphone de {{ agent_prenom }}. Ici, vous le relisez au calme : dites si tout est exact, ou ce qui ne l’est pas.</p>{% endif %}
 {% for a in reponse.remarques %}<div class="e-reponse__remarque"><p class="e-retours__quand">Votre remarque du <span class="insecable">{{ a.quand|date:"j F Y" }}</span> <span class="insecable">à {{ a.quand|date:"H \h i" }}</span></p><p>{{ a.remarque|linebreaksbr }}</p>
 {% if a.lu_le %}<p class="e-retours__quand e-reponse__suite">Réponse de {{ a.lu_par.first_name|default:agent_prenom }}, le <span class="insecable">{{ a.lu_le|date:"j F" }}</span></p><p>{{ a.suite|linebreaksbr }}</p>
 <p class="note">Rien ne presse. Si un nouveau constat est fait, il vous est remis ici, et c’est à lui que vous répondez.</p>{% else %}<p class="note">{{ agent_prenom|capfirst }} la lit et revient vers vous.</p>{% endif %}</div>{% endfor %}

@@ -121,7 +121,9 @@ def _page_du_constat(personne, maison, fiche, apercu=False):
             "videos": sum(1 for z in lignes for v in z["vues"] if v.genre == "video"),
             "objets": list(fiche.objets.all()), "pieces": pieces_constat.pieces(fiche),
             "releves": releves_constat.releves(fiche), "trousseau": releves_constat.trousseau(fiche),
-            "ecarts": releves_constat.ecarts(fiche), "consommations": releves_constat.consommations(fiche),
+            # la comparaison cite le constat précédent : le vendeur ne la lit que si celui-là lui a été remis
+            "ecarts": releves_constat.ecarts(fiche) if fiche.suite_de_id and fiche.suite_de.remis_le else [],
+            "consommations": releves_constat.consommations(fiche) if fiche.suite_de_id and fiche.suite_de.remis_le else [],
             "signatures": releves_constat.signatures(fiche), "synthese": releves_constat.synthese(fiche),
             "reponse": reponse, "a_repondre": not reponse["exact"],
             "derniere_remarque": reponse["remarques"][-1] if reponse["remarques"] else None,
