@@ -646,7 +646,7 @@ class CompteRendu(models.Model):
     semaine_du = models.DateField()
     chiffres = models.JSONField(default=dict)
     texte = models.TextField()
-    ecrit_par_ia = models.BooleanField(default=True)
+    ecrit_par_ia = models.BooleanField(default=False)  # vrai seulement quand l'IA a rédigé le texte
     valide_par = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -835,6 +835,24 @@ class Reglage(models.Model):
     def valeur_de(cls, cle, defaut=None):
         reglage = cls.objects.filter(cle=cle).first()
         return reglage.valeur if reglage else defaut
+
+
+class AppelIA(models.Model):
+    """Chaque demande faite à l'IA, aboutie ou non : l'usage, l'issue, les tailles, le coût estimé. Jamais le texte."""
+
+    quand = models.DateTimeField(default=timezone.now, db_index=True)
+    usage = models.CharField(max_length=40)
+    issue = models.CharField(max_length=20)
+    auteur = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    objet = models.CharField(max_length=120, blank=True)  # par exemple « Mandat 12 », jamais un nom
+    jetons_lus = models.PositiveIntegerField(default=0)
+    jetons_ecrits = models.PositiveIntegerField(default=0)
+    cout = models.DecimalField(max_digits=9, decimal_places=4, default=0)  # euros, estimation
+    masques = models.PositiveIntegerField(default=0)  # combien de coordonnées ont été masquées
+    duree_ms = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-quand", "-pk"]
 
 
 class Constat(models.Model):

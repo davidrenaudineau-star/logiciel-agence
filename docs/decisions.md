@@ -346,3 +346,20 @@ Ajouts du troisième passage des relecteurs (décision n° 35) :
 - Restes ajoutés : dernière visite de l'espace affichée sous « n'a pas répondu » ; tâche pour obtenir le « exact » après une suite notée.
 - Quatrième passage : une relance fermée par le logiciel (le vendeur a répondu, compromis signé, mandat fini) change de titre (« relance sans objet ») et ne compte jamais comme un rappel de l'agent. La page de preuve n'écrit que les relances cochées par l'agent entre la remise de ce constat et celle du suivant, une seule fois, sous les réponses. Le plafond de trois se compte par constat remis. La relance se ferme dès qu'un compromis ou un mandat est enregistré (signal à l'enregistrement d'une vente ou d'un mandat). Un compromis tombé (rétractation, prêt refusé) ne bloque plus les relances.
 - Cinquième passage : enregistrer un mandat ou une vente ne déplace jamais la relance ouverte (il ne peut que la fermer, ou la faire revenir quand un compromis tombe ou qu'un mandat reprend). Une relance décochée garde sa date. Une relance « sans objet » ne se rouvre pas. La page de preuve nomme les personnes que chaque relance visait : « Relance de X notée par l'agent le… ».
+
+## Décision n° 36 : un seul point de passage vers l'IA, éteint au départ (23 décembre 2026)
+
+Demande du fondateur (22 décembre) : l'IA au maximum partout, et plus tard un écran pour la piloter. Avant de brancher le moindre usage, le logiciel reçoit son socle, sans aucune dépense.
+
+- `agence/ia.py` est le seul fichier qui a le droit d'appeler un service d'IA. Tout passe par `ia.demander(usage, consigne, texte, repli, …)`, qui rend toujours un texte utilisable : celui de l'IA si tout est permis, sinon le texte de repli, avec la raison.
+- Ordre des gardes : pièce d'identité ou justificatif de fonds (ne part jamais), interrupteur général, interrupteur de l'usage, plafond du mois, service relié ou non, masquage, appel, contrôle de la réponse.
+- Tout est éteint au départ. Aucun service d'IA n'est relié : rien ne part, rien ne coûte. Relier un service est une dépense, donc une décision du fondateur.
+- Registre des usages (quatre pour commencer : point du lundi, texte de l'annonce, messages aux clients, résumé d'un dossier). Un usage absent du registre n'existe pas.
+- Plafond du mois : 30 € au départ, réglable de 0 à 500 €. Le coût est une estimation du logiciel (2,20 € et 11 € le million de jetons, traitement en Europe compris), pas la facture.
+- Masquage : courriels, téléphones, IBAN et noms donnés sont remplacés par des jetons avant l'envoi, puis remis dans la réponse.
+- Contrôle : une réponse qui contient un nombre absent de ce qui a été fourni est écartée (l'IA n'écrit ni prix, ni date, ni montant de son cru).
+- Journal (`AppelIA`) : usage, issue, tailles, coût estimé, objet (« Mandat 12 », jamais un nom). Jamais le texte.
+- Écran `/agence/reglages/ia/`, réservé au titulaire de la carte : dépense du mois, interrupteurs, plafond, ce qui ne se règle pas, dernières demandes. Chaque changement est écrit au journal du logiciel.
+- `CompteRendu.ecrit_par_ia` vaut maintenant faux par défaut : un texte n'est dit « rédigé par l'IA » que si elle l'a rédigé.
+
+Restes : relier un service (dépense à décider), brancher le premier usage sur `ia.demander`, les deux refus du client (« un humain uniquement », « mes pièces ne passent pas par l'IA »), masquage des adresses postales, alerte à 80 % du plafond.

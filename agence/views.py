@@ -118,6 +118,7 @@ def aujourd_hui(request):
             get_user_model().objects.filter(is_active=True).exclude(role="client").exclude(pk=request.user.pk))
         if request.user.role == "titulaire" else [],
         "a_surveiller": sum(a["nombre"] for a in chiffres.alertes(request.user, maintenant=maintenant)),
+        "ia_resume": _ia_resume() if request.user.role == request.user.Role.TITULAIRE else "",
     })
 
 
@@ -1286,6 +1287,39 @@ def reglage_termites(request):
     return render(request, "agence/reglage_termites.html", {
         "onglet": "dossiers", "erreur": erreur, "retour": retour,
         "zones": request.POST.get("zones", "") if erreur else dossier.zones_termites()})
+
+
+def _ia_resume():
+    from . import ia
+    if not ia.allumee():
+        return "Éteinte"
+    etat = ia.etat()
+    if etat["atteint"]:
+        return "Plafond du mois atteint"
+    allumes = sum(1 for u in etat["usages"] if u["allume"])
+    return f"Allumée · {allumes} usage{'s' if allumes > 1 else ''} · {etat['depense']:.2f} € ce mois".replace(".", ",")
+
+
+@reserve_a_l_agence
+def pilotage_ia(request):
+    """Le tableau de bord de l'IA : allumée ou non, usage par usage, plafond du mois, journal. Réservé au titulaire."""
+    from . import ia
+    if request.user.role != request.user.Role.TITULAIRE:
+        raise PermissionDenied
+    erreur = ""
+    if request.method == "POST":
+        try:
+            changements = ia.regler(request.user, request.POST)
+        except ValidationError as refus:
+            erreur = refus.messages[0]
+        else:
+            messages.success(request, "Enregistré : " + " ; ".join(changements) + "." if changements else "Rien n’a changé.")
+            return redirect("pilotage_ia")
+    etat = ia.etat()
+    return render(request, "agence/pilotage_ia.html", {
+        "onglet": "dossiers", "erreur": erreur, "etat": etat, "journal": ia.journal(),
+        "saisie_plafond": request.POST.get("plafond") if erreur else f"{etat['plafond']:.2f}".rstrip("0").rstrip("."),
+        "plafond_depart": ia.PLAFOND_DEPART})
 
 
 @reserve_a_l_agence

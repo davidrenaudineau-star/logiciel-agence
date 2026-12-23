@@ -1,0 +1,46 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}Pilotage de l’IA · Réglage{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% url 'aujourd_hui' %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Aujourd’hui</a>
+<header class="tete">
+<p class="etiquette">Réglage de l’agence</p>
+<h1>Pilotage de l’IA</h1>
+<p class="guide guide--petit">Vous décidez ici de ce que l’IA a le droit de faire, et pour combien. Vous seul voyez cet écran.</p>
+</header>
+{% if not etat.branchee %}<p class="note note--bloc ia-etat">Aucun service d’IA n’est relié au logiciel pour l’instant : rien ne part, rien ne coûte. Vos réglages sont gardés pour le jour où il le sera.</p>
+{% elif etat.atteint and etat.allumee %}<p class="note note--alerte note--bloc ia-etat">Le plafond du mois est atteint : l’IA s’est arrêtée seule. Le logiciel continue sans elle jusqu’au 1<sup>er</sup> du mois, ou jusqu’à ce que vous releviez le plafond.</p>{% endif %}
+<section class="ia-mois" aria-label="Ce mois-ci">
+<p class="ia-mois__chiffre"><b>{{ etat.depense|floatformat:2 }} €</b><span>dépensés ce mois, sur {{ etat.plafond|floatformat:"-2" }} €</span></p>
+<p class="ia-mois__jauge" aria-hidden="true"><span style="width:{% widthratio etat.depense etat.plafond|default:1 100 %}%"></span></p>
+<p class="ia-mois__suite">{{ etat.appels }} demande{{ etat.appels|pluralize }} ce mois. Le coût est une estimation du logiciel, pas la facture du fournisseur.</p>
+</section>
+<form method="post" class="saisie" novalidate>{% csrf_token %}
+{% if erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+<label class="case ia-general"><input type="checkbox" name="allumee" value="oui"{% if etat.allumee %} checked{% endif %}><span><b>L’IA est allumée</b><i>Décochée, plus rien ne part vers l’IA, quel que soit l’usage.</i></span></label>
+<h2 class="ia-titre">Ce qu’elle a le droit de faire</h2>
+<div class="ia-usages">
+{% for u in etat.usages %}<label class="case ia-usage"><input type="checkbox" name="usage_{{ u.usage.cle }}" value="oui"{% if u.allume %} checked{% endif %}><span><b>{{ u.usage.nom }}</b><i>{{ u.usage.quoi }} {{ u.usage.garde }}</i></span></label>
+{% endfor %}</div>
+<h2 class="ia-titre">Plafond du mois</h2>
+<div class="groupe"><p class="champ champ--aide-dessous"><label for="id_plafond"><span>Dépense au plus, en euros</span><i>Arrivée à ce montant, l’IA s’arrête seule jusqu’au mois suivant. Au départ : {{ plafond_depart|floatformat:"-2" }} €.</i></label><input id="id_plafond" name="plafond" inputmode="decimal" value="{{ saisie_plafond }}" maxlength="8"></p></div>
+<div class="actions actions--collees"><button type="submit" class="bouton bouton--plein">Enregistrer</button></div>
+</form>
+<section class="ia-regles" aria-label="Ce qui ne se règle pas">
+<h2 class="ia-titre">Ce qui ne se règle pas</h2>
+<ul>
+<li>L’IA n’écrit ni prix, ni date, ni montant de son cru : une réponse qui en contient est écartée.</li>
+<li>Les pièces d’identité et les justificatifs de fonds ne partent jamais vers l’IA.</li>
+<li>Courriels, téléphones et IBAN sont masqués avant l’envoi, puis remis dans la réponse.</li>
+<li>Rien de ce que l’IA écrit ne part chez un client sans qu’un agent l’ait relu.</li>
+<li>Quand l’IA ne répond pas, le logiciel continue sans elle.</li>
+</ul>
+</section>
+<section class="ia-journal" aria-label="Dernières demandes">
+<h2 class="ia-titre">Dernières demandes</h2>
+{% if journal %}<ul>{% for l in journal %}<li><span class="ia-journal__quoi"><b>{{ l.usage }}</b><span>{{ l.issue }}{% if l.appel.objet %} · {{ l.appel.objet }}{% endif %}</span></span><span class="ia-journal__quand"><span class="insecable">{{ l.appel.quand|jour_mois }}, {{ l.appel.quand|date:"H \h i" }}</span>{% if l.appel.cout %}<span class="insecable">{% if l.appel.cout < 0.01 %}moins de 0,01 €{% else %}{{ l.appel.cout|floatformat:2 }} €{% endif %}</span>{% endif %}</span></li>{% endfor %}</ul>
+<p class="note">Le journal garde l’usage, l’issue et le coût. Il ne garde jamais le texte.</p>
+{% else %}<p class="note">Aucune demande pour l’instant.</p>{% endif %}
+</section>
+{% endblock %}
