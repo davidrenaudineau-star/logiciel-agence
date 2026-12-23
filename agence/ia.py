@@ -318,7 +318,12 @@ def demasquer(texte, table):
 
 # --- Contrôle de la réponse -----------------------------------------------------------------------------------------
 
-_NOMBRE = re.compile(r"(?<![^\W_])(?<!\u27e6)(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|eur\b|%|m²|m2\b|km\b|minutes?\b|min\b|mn\b|mètres?\b|m\b|hectares?\b|ha\b)?", re.I)
+_NOMBRE = re.compile(r"(?<![^\W_])(?<!\u27e6)(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|eur\b|%|m²|m2\b|mètres? carrés?\b|km\b|minutes?\b|min\b|mn\b|mètres?\b|m\b|hectares?\b|ha\b)?", re.I)
+_M = r"(?:\s?(?:m|mètres?)\b)"
+_PAIRE = re.compile(rf"(?<![^\W_])(\d{{1,3}}(?:,\d{{1,2}})?)(?:{_M}?\s?[x×]\s?|{_M}\s(?:sur|par)\s|\s(?:sur|par)\s(?=\d+(?:,\d+)?{_M}))"
+                    rf"(\d{{1,3}}(?:,\d{{1,2}})?){_M}?(?!,?\d|\s?[€%])", re.I)  # « piscine de 10 x 5 m »
+_TOURNURE = re.compile(r"\b(?:deux|trois|quatre|cinq)\s+((?:(?:grandes?|autres|bonnes|seules)\s+)?(?:options?|pistes?|points?|"
+                       r"possibilités?|solutions?|étapes?|choix|scénarios?|raisons?|questions?|axes?|temps|remarques?)\b)", re.I)
 _POINT = re.compile(r"(?<![\d.,])(\d+)\.(\d{1,2})(?![\d.])")  # « 1.5 % » est une décimale
 _ABREGE = re.compile(r"(?<![\w,.])(\d+)(?:,(\d{1,3}))?\s?(k|K|M)\s?(?:€|euros?\b|eur\b)", re.I)
 _DATE = re.compile(r"(?<![\d/])(?<!\d\.)(?:(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?![\d/])(?!\.\d)")
@@ -372,7 +377,7 @@ def _unite(brute):
     brute = (brute or "").lower()
     if brute.startswith(("€", "eur")):
         return "€"
-    if brute in ("m²", "m2"):
+    if brute in ("m²", "m2") or "carré" in brute:
         return "m²"
     if brute.startswith(("min", "mn")):
         return "min"
@@ -493,7 +498,8 @@ def _mesures(texte):
     texte = _JETON_RESTANT.sub(" ", re.sub(r"\u27e6[^\u27e7]*\u27e7", " ", texte))
     dates = {(int(j or j2), int(m or m2), int(a or a2) % 100) for j, m, a, j2, m2, a2 in _DATE.findall(texte)}
     texte = _ABREGE.sub(_en_entier, _POINT.sub(r"\1,\2", _DATE.sub(f" {_ICI} ", texte)))
-    nombres = set()
+    nombres = {(f"{a} x {b}", "m") for a, b in _PAIRE.findall(texte)}  # deux dimensions vont ensemble
+    texte = _PAIRE.sub(" ", texte)
     for entier, decimales, unite in _NOMBRE.findall(texte):
         valeur = re.sub(r"\D", "", entier).lstrip("0") or "0"
         decimales = (decimales or "").rstrip("0")
@@ -507,6 +513,8 @@ def _mots(texte):
 
 def _lisible(valeur):
     entier, _, decimales = valeur.partition(",")
+    if not entier.isdigit():
+        return valeur
     if len(entier) > 15:
         return entier[:15] + "…"
     return f"{int(entier):,}".replace(",", "\u00a0") + ("," + decimales if decimales else "")
@@ -529,7 +537,7 @@ def inventions(reponse, source):
     dits = {" ".join(m.group(0).lower().split()) for m in _PROCHAIN.finditer(_apostrophes(source))}
     trouve += sorted({" ".join(m.group(0).lower().split()) for m in _PROCHAIN.finditer(reponse)} - dits)
     reponse = re.sub(r"\b\d{1,3}(?:er|re|e|ème|eme|nde?|d)\b|\bà neuf\b|\bmille mercis\b", " ", reponse, flags=re.I)
-    reponse = _LISTE.sub("", reponse)
+    reponse = _LISTE.sub("", _TOURNURE.sub(r"\1", reponse))  # « trois options s'offrent à vous » n'est pas un chiffre du dossier
     nombres, _ = _mesures(reponse)
     connus, _ = _mesures(source_nue)
     nus = {valeur for valeur, _ in connus}
