@@ -340,7 +340,7 @@ def nouvelle_demande(request):
             deja = f" Ce numéro est déjà celui de {demande.personne} : la demande est rangée dans sa fiche."
         messages.success(request, f"Demande enregistrée. À rappeler{jour} avant {heure(quand)}.{deja}")
         return redirect("aujourd_hui")
-    return render(request, "agence/nouvelle_demande.html", {"formulaire": formulaire, "onglet": "aujourd_hui"})
+    return render(request, "agence/nouvelle_demande.html", {"formulaire": formulaire, "onglet": "nouvelle_demande"})
 
 
 def _visites_regles():
@@ -1324,7 +1324,7 @@ def pilotage_ia(request):
         for u in etat["usages"]:
             u["saisi"] = u["allume"]
     return render(request, "agence/pilotage_ia.html", {
-        "onglet": "dossiers", "erreur": erreur, "etat": etat, "journal": ia.journal(), "recents": ia.reglages_recents(),
+        "onglet": "aujourd_hui", "erreur": erreur, "etat": etat, "journal": ia.journal(), "recents": ia.reglages_recents(),
         "saisie_plafond": request.POST.get("plafond", "") if erreur else f"{etat['plafond']:.2f}".replace(".00", "").replace(".", ","),
         "plafond_depart": ia.PLAFOND_DEPART})
 

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="{% static 'agence/agence.css' %}">
 </head>
 <body class="{% block classe %}{% endblock %}">
+{% block menu %}{# Sur ordinateur, les rubriques restent à gauche sur tous les écrans. #}{% include "agence/_barre.html" with large=True %}{% endblock %}
 <main class="page">
 {% if messages %}{% for message in messages %}<p class="annonce" role="status">
 <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/></svg>
@@ -18,7 +19,6 @@
 {% block barre %}
 {% include "agence/_barre.html" %}
 {% endblock %}
-{% block menu %}{# Sur ordinateur, les rubriques restent à gauche sur tous les écrans. #}{% include "agence/_barre.html" with large=True %}{% endblock %}
 <script src="{% static 'agence/agence.js' %}" defer></script>
 </body>
 </html>
