@@ -844,8 +844,12 @@ class Constat(models.Model):
     maison = models.ForeignKey(Maison, on_delete=models.PROTECT, related_name="constats")
     commence_le = models.DateTimeField(default=timezone.now)
     commence_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    # Après un premier constat scellé, le suivant ne reprend que ce qui a changé : le reste renvoie à celui-ci.
+    suite_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="suites")
     sans_objet = models.CharField(max_length=300, blank=True)  # les zones que la maison n'a pas, séparées par des virgules
-    compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là
+    pas_vues = models.JSONField(default=dict, blank=True)  # zone -> pourquoi elle n'a pas pu être vue ce jour-là
+    compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là, si on les a lus
+    cles = models.CharField(max_length=120, blank=True)  # les clés et télécommandes confiées à l'agence
     remarques = models.TextField(blank=True)  # les défauts visibles, dits par écrit
     scelle_le = models.DateTimeField(null=True, blank=True)
     scelle_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
@@ -854,6 +858,8 @@ class Constat(models.Model):
 
     class Meta:
         ordering = ["-pk"]
+        constraints = [models.UniqueConstraint(fields=["maison"], condition=models.Q(scelle_le__isnull=True),
+                                               name="un_seul_constat_ouvert")]
 
 
 class VueConstat(models.Model):
@@ -867,6 +873,8 @@ class VueConstat(models.Model):
     fichier = models.CharField(max_length=300)
     nom = models.CharField(max_length=120, blank=True)
     empreinte = models.CharField(max_length=64)  # du fichier tel qu'il a été déposé
+    rangee = models.CharField(max_length=64)  # du fichier tel qu'il est gardé : c'est elle que le scellé vérifie
+    legende = models.CharField(max_length=60, blank=True)  # où c'est dans la maison : pignon nord, chambre 2
     deposee_le = models.DateTimeField(default=timezone.now)
     prise_le = models.DateTimeField(null=True, blank=True)  # la date écrite par l'appareil, quand il en donne une
     alertes = models.CharField(max_length=60, blank=True)  # sombre, petite, floue : à refaire peut-être
@@ -880,7 +888,7 @@ class ObjetConstat(models.Model):
     class Sort(models.TextChoices):
         RESTE = "reste", "Reste dans la maison"
         PART = "part", "Part avec le vendeur"
-        A_VOIR = "a_voir", "À décider"
+        A_VOIR = "a_voir", "À décider plus tard"
 
     constat = models.ForeignKey(Constat, on_delete=models.CASCADE, related_name="objets")
     nom = models.CharField(max_length=80)
