@@ -9,7 +9,7 @@ from django.db.models import ProtectedError
 from django.urls import reverse
 
 from agence import constats, espace
-from agence.models import AvisConstat, Constat, Journal, Personne, Proprietaire, Tache
+from agence.models import AvisConstat, Constat, Journal, Mandat, Personne, Proprietaire, Tache
 
 from . import test_constat
 from .test_constat import boite
@@ -331,7 +331,7 @@ class ConstatRemisAuVendeur(_Socle):
         self.assertIsNotNone(Tache.objects.get(pk=tache.pk).faite_le)
         tache = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)
         self.assertContains(self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk])),
-                            "Relancé par l’agent le")
+                            "Relance notée par l’agent le")
         self.client.post(reverse("tache_rouverte", args=[tache.pk]))  # décochée : pas deux relances ouvertes
         self.assertEqual(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True).count(), 1)
         # Trois rappels cochés sans réponse : le logiciel n'en recrée plus.
@@ -340,7 +340,8 @@ class ConstatRemisAuVendeur(_Socle):
             if ouverte:
                 self.client.post(reverse("tache_faite", args=[ouverte.pk]))
         self.assertFalse(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True).exists())
-        self.assertEqual(len(constats.relances_faites(self.maison)), 3)
+        self.assertEqual(len(constats.relances_faites(self.maison, remis)), 3)
+        self.assertContains(self.client.get(self.ecran), "relancé trois fois")
         tache = Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE).first()
         self.assertIn(f"{self.vendeur} n’a pas dit le constat exact", constats.a_rappeler_pour_la_vente(self.maison))
         self.assertIn("une ligne reste à décider (luminaires)", constats.a_rappeler_pour_la_vente(self.maison))
@@ -468,3 +469,26 @@ class ConstatRemisAuVendeur(_Socle):
             b"moov", _piste(b"vide", [debut]) + deux_genres))])
         with default_storage.open(constat.vues.get().fichier) as garde:
             self.assertNotIn(b"S" * 30, garde.read())
+
+    def test_la_preuve_n_ecrit_que_les_relances_cochees_pour_ce_constat(self):
+        constat = self._scelle()
+        constats.remettre(constat, self.titulaire)
+        constats.repondre(constat, self.vendeur, False, "L’abri de jardin reste.")  # la relance se ferme d'office
+        self.assertFalse(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE).exists())
+        self.assertEqual(constats.relances_faites(self.maison, constat), [])
+        suivant = constats.commencer(self.maison, self.titulaire)
+        constats.ajouter(suivant, self.titulaire, "facade", [self._photo(40)])
+        suivant = constats.remettre(constats.sceller(suivant, self.titulaire), self.titulaire)
+        preuve = reverse("constat_preuve", args=[self.maison.pk, suivant.pk])
+        self.client.force_login(self.titulaire)
+        self.assertNotContains(self.client.get(preuve), "Relance notée")
+        relance = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)  # elle revient
+        self.client.post(reverse("tache_faite", args=[relance.pk]))
+        self.assertContains(self.client.get(preuve), "Relance notée par l’agent le")
+        self.assertEqual(constats.relances_faites(self.maison, constat), [])  # pas sur la preuve du premier
+        # Le mandat finit : la relance revenue se ferme d'office, sans passer pour un rappel de plus.
+        for mandat in self.maison.mandats.all():
+            mandat.etat = Mandat.Etat.TERMINE
+            mandat.save()
+        self.assertFalse(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True).exists())
+        self.assertEqual(len(constats.relances_faites(self.maison, suivant)), 1)

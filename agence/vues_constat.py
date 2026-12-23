@@ -135,7 +135,8 @@ def constat_preuve(request, pk, numero):
         "maison": maison, "constat": fiche, "zones": lignes, "objets": list(fiche.objets.all()),
         "reponses": constats.reponses(fiche) if fiche.remis_le else [], "intact": constats.intact(fiche),
         "maintenant": timezone.now(), "nombre": sum(len(z["vues"]) for z in lignes),
-        "complete_par": constats.complete_par(fiche), "relances": constats.relances_faites(maison),
+        "complete_par": constats.complete_par(fiche), "relances": constats.relances_faites(maison, fiche),
+        "sans_reponse": [r for r in constats.reponses(fiche) if r["inscrit"] and not r["exact"] and not r["remarques"]],
         "meme_jour": timezone.localdate(fiche.commence_le) == timezone.localdate(fiche.scelle_le)})
 
 
@@ -191,6 +192,8 @@ def constat(request, pk, numero=None):
         "a_lire": bool(montre and montre.remis_le and montre.avis.filter(exact=False, lu_le__isnull=True).exists()),
         "dernier_remis": bool(montre and montre.remis_le and constats.remis(maison)[0].pk == montre.pk),
         "ailleurs": [a for a in constats.a_lire(maison) if montre is None or a.constat_id != montre.pk][:1],
+        "relances_finies": bool(montre and montre.remis_le) and len(
+            constats.relances_faites(maison, montre)) >= constats.RELANCES_MAXIMUM,
         "en_attente": bool(montre and montre.remis_le and any(
             not r["exact"] and not r["remarques"] for r in constats.reponses(montre))),
         "courant_pk": fiche.pk if fiche else None,

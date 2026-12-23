@@ -24,6 +24,8 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 from django.utils import timezone
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 
@@ -751,6 +753,7 @@ def vers_l_annonce(constat, auteur, vue_pk):
 
 REMARQUES_MAXIMUM = 10  # par personne et par constat : au-delà, c'est un appel qu'il faut
 A_LIRE = "Remarque du vendeur à\u00a0lire"
+TITRE_RELANCE_CLOSE = "Constat de la maison : relance sans objet ("
 RELANCE_JOURS = 7
 RELANCES_MAXIMUM = 3  # au-delà, ce n'est plus un rappel qu'il faut : la fiche continue de dire « sans réponse »
 TITRE_REMARQUE = "Constat de la maison : lire la remarque du vendeur"
@@ -796,53 +799,95 @@ def remettre(constat, auteur, maintenant=None):
     return constat
 
 
+def _titre_de_relance(muets):
+    noms = " et ".join(str(p) for p in muets[:3])
+    if len(TITRE_RELANCE + noms) > 180:  # jamais un nom coupé au milieu
+        noms = f"{muets[0]} et {len(muets) - 1} autre{'s' if len(muets) > 2 else ''}" if len(muets) > 1 else str(muets[0])[:140]
+    return (TITRE_RELANCE + noms + ", sans réponse")[:200]
+
+
+def _fermer_d_office(taches, quand):
+    """Le logiciel ferme une relance devenue sans objet : elle change de titre, pour ne jamais passer pour un rappel
+    que l'agent aurait fait au vendeur."""
+    for tache in taches:
+        tache.titre = (TITRE_RELANCE_CLOSE + tache.titre[len(TITRE_RELANCE):])[:200]
+        tache.faite_le = tache.faite_le or quand
+        tache.save(update_fields=["titre", "faite_le"])
+
+
 def _relancer(maison, quand, auteur=None):
     """Une seule relance ouverte par maison : elle nomme ceux qui n'ont pas répondu, sept jours après."""
     muets = _sans_reponse(maison)
     ouvertes = maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE)
     if not muets or not _encore_utile(maison):
-        ouvertes.update(faite_le=quand)
+        _fermer_d_office(ouvertes, quand)
         return
-    if not ouvertes.exists() and len(relances_faites(maison)) >= RELANCES_MAXIMUM:
+    dernier = remis(maison)[0]
+    if not ouvertes.exists() and len(relances_faites(maison, dernier)) >= RELANCES_MAXIMUM:
         return
-    noms = " et ".join(str(p) for p in muets[:3])
-    if len(TITRE_RELANCE + noms) > 180:  # jamais un nom coupé au milieu
-        noms = f"{muets[0]} et {len(muets) - 1} autre{'s' if len(muets) > 2 else ''}" if len(muets) > 1 else str(muets[0])[:140]
-    titre = (TITRE_RELANCE + noms + ", sans réponse")[:200]
+    titre = _titre_de_relance(muets)
     if ouvertes.exists():
         ouvertes.update(titre=titre, pour_le=quand + timedelta(days=RELANCE_JOURS))
     else:
-        dernier = remis(maison)[0]
         Tache.objects.create(titre=titre, maison=maison, pour_le=quand + timedelta(days=RELANCE_JOURS),
                              responsable=maison.responsable or auteur or dernier.remis_par)
 
 
 def _encore_utile(maison):
-    """Relancer n'a de sens que tant que la maison est en mandat et que le compromis n'est pas signé."""
+    """Relancer n'a de sens que tant que la maison est en mandat et qu'aucun compromis ne tient."""
     from .models import Mandat, Vente
     mandats = list(maison.mandats.all())  # avant le premier mandat, le constat vient d'être fait : on relance
     finis = (Mandat.Etat.TERMINE, Mandat.Etat.RETRACTE, Mandat.Etat.VENDU, Mandat.Etat.HORS_SEGMENT)
     if mandats and all(mandat.etat in finis for mandat in mandats):
         return False
-    return not Vente.objects.filter(mandat__maison=maison, compromis_le__isnull=False).exists()
+    return not Vente.objects.filter(mandat__maison=maison, compromis_le__isnull=False,
+                                    etat__in=(Vente.Etat.COMPROMIS, Vente.Etat.ACTE)).exists()
 
 
-def relances_faites(maison):
-    """Les jours où l'agent a coché une relance : c'est la trace de ses rappels au vendeur."""
-    return [timezone.localdate(t.faite_le) for t in maison.taches.filter(
-        faite_le__isnull=False, annulee_le__isnull=True, titre__startswith=TITRE_RELANCE).order_by("faite_le")]
+def relances_faites(maison, constat):
+    """Les jours où l'agent a coché une relance pour ce constat : entre sa remise et celle du constat suivant.
+    Une relance fermée par le logiciel n'en est pas une."""
+    if constat is None or not constat.remis_le:
+        return []
+    suivant = (maison.constats.filter(remis_le__gt=constat.remis_le).order_by("remis_le")
+               .values_list("remis_le", flat=True).first())
+    faites = maison.taches.filter(faite_le__gte=constat.remis_le, annulee_le__isnull=True,
+                                  titre__startswith=TITRE_RELANCE)
+    if suivant:
+        faites = faites.filter(faite_le__lt=suivant)
+    return [timezone.localdate(t.faite_le) for t in faites.order_by("faite_le")]
 
 
-def relance_rouverte(tache):
-    """Une relance décochée redevient la seule ouverte : celle qui était revenue entre-temps s'efface."""
-    if tache.maison_id and tache.titre.startswith(TITRE_RELANCE):
-        tache.maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE).exclude(pk=tache.pk).delete()
+def relance_rouverte(tache, auteur=None):
+    """Une relance décochée redevient la seule ouverte, au nom de qui suit la maison ; sans personne à relancer,
+    elle se referme d'office."""
+    if not (tache.maison_id and tache.titre.startswith(TITRE_RELANCE)):
+        return
+    maison = tache.maison
+    autres = maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE).exclude(pk=tache.pk)
+    if autres.exists():
+        Journal.objects.create(auteur=auteur, par_ia=False, objet=f"Maison {maison.pk}",
+                               action="relance du constat rouverte, celle revenue entre-temps retirée")
+        autres.delete()
+    if maison.responsable_id and tache.responsable_id != maison.responsable_id:
+        tache.responsable = maison.responsable
+        tache.save(update_fields=["responsable"])
+    _relancer(maison, timezone.now())
 
 
 def apres_une_relance(tache, maintenant=None):
-    """L'agent coche la relance alors qu'une réponse manque encore : elle reviendra dans sept jours."""
+    """L'agent coche la relance alors qu'une réponse manque encore : elle reviendra dans sept jours. Cochée alors
+    qu'il n'y a plus personne à relancer, elle ne compte pas comme un rappel."""
     if tache.maison_id and tache.titre.startswith(TITRE_RELANCE) and tache.faite_le:
+        if not _sans_reponse(tache.maison) or not _encore_utile(tache.maison):
+            _fermer_d_office([tache], tache.faite_le)
         _relancer(tache.maison, maintenant or timezone.now())
+
+
+def plus_rien_a_relancer(maison):
+    """Appelée quand un compromis se signe ou qu'un mandat finit : la relance ouverte se ferme d'office."""
+    if maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE).exists():
+        _relancer(maison, timezone.now())
 
 
 def message_de_remise(agent, personne=None):
@@ -887,9 +932,9 @@ def _clore_la_relance(maison, quand):
     ouvertes = maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE)
     muets = _sans_reponse(maison)
     if not muets:
-        ouvertes.update(faite_le=quand)
+        _fermer_d_office(ouvertes, quand)
     else:
-        ouvertes.update(titre=(TITRE_RELANCE + " et ".join(str(p) for p in muets[:3]) + ", sans réponse")[:200])
+        ouvertes.update(titre=_titre_de_relance(muets))
 
 
 @transaction.atomic
@@ -1089,3 +1134,13 @@ def resume(maison):
     if constat.suite_de_id and etat == A_LIRE:
         return f"{etat} · constat suivant en cours"
     return f"En cours · {nombre} vue{'s' if nombre > 1 else ''}" + suite
+
+
+@receiver(post_save, sender="agence.Vente")
+def _vente_enregistree(sender, instance, **_):
+    plus_rien_a_relancer(instance.mandat.maison)
+
+
+@receiver(post_save, sender="agence.Mandat")
+def _mandat_enregistre(sender, instance, **_):
+    plus_rien_a_relancer(instance.maison)

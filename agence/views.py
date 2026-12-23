@@ -152,7 +152,7 @@ def tache_rouverte(request, pk):
         messages.error(request, "Ce rendez-vous a été annulé : il ne se rouvre pas. Posez-en un nouveau.")
         return _retour(request)
     decocher_tache(tache, request.user)
-    constats.relance_rouverte(tache)
+    constats.relance_rouverte(tache, request.user)
     return _retour(request)
 
 
