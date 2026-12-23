@@ -219,9 +219,19 @@ def ecarts(constat):
         if pas_vue:
             avant = pieces_constat.derniere(piece)
         anciens = {e.nom: e for e in avant.elements.all()} if avant is not None else {}
+        connus = pieces_constat.signales_avant(piece)
         for element in piece.elements.all():
             ancien = anciens.get(element.nom)
             etat_avant = ancien.etat if ancien else ""
+            if etat_avant in pieces_constat.SANS_REPONSE and element.nom in connus:
+                # pas revu la dernière fois : la comparaison se fait avec le défaut connu, daté
+                connu = connus[element.nom]
+                if element.etat and element.etat != connu.etat:
+                    lignes.append((piece.nom, element.nom,
+                                   f"{pieces_constat.LIBELLES.get(connu.etat, connu.etat)} le "
+                                   f"{connu.piece.constat.scelle_le:%d/%m/%Y}, pas revu depuis",
+                                   pieces_constat.LIBELLES.get(element.etat, element.etat), element.remarque))
+                continue
             # « plus signalé » ne s'écrit jamais sans une réponse du jour sur l'élément
             if element.etat and element.etat != etat_avant and (_signale(element.etat) or _signale(etat_avant)):
                 dit_avant = pieces_constat.LIBELLES.get(etat_avant) or "Rien de signalé"
@@ -277,10 +287,10 @@ def synthese(constat):
     """Le constat en bref : ce qui est à signaler (y compris relevé avant et revu inchangé) et ce qui n'a pas été vu."""
     lignes = pieces(constat)
     return {"pieces": sum(1 for l in lignes if not l["piece"].non_vue),
-            "signales": [(l["piece"].nom, e.nom, e.libelle, e.remarque, None) for l in lignes for e in l["signales"]]
-            + [(l["piece"].nom, e.nom, e.libelle, e.remarque, l["repris_le"]) for l in lignes for e in l["repris"]
+            "signales": [(l["piece"].nom, e.nom, e.libelle, e.remarque, None, False) for l in lignes for e in l["signales"]]
+            + [(l["piece"].nom, e.nom, e.libelle, e.remarque, l["repris_le"], False) for l in lignes for e in l["repris"]
                if e.a_signaler]
-            + [(l["piece"].nom, e.nom, e.libelle, e.remarque, e.releve_le) for l in lignes for e in l["connus"]],
+            + [(l["piece"].nom, e.nom, e.libelle, e.remarque, e.releve_le, True) for l in lignes for e in l["connus"]],
             "non_vues": [(l["piece"].nom, l["piece"].non_vue, l["jamais_vue"]) for l in lignes if l["piece"].non_vue]}
 
 

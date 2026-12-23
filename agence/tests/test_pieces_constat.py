@@ -317,7 +317,9 @@ class CorrectionsDuContradicteur(_Socle):
     def test_la_comparaison_suit_la_piece_meme_renommee_et_dit_tout_ce_qui_bouge(self):
         suite = self._suite()
         sejour, cuisine = suite.pieces.get(nom="Séjour"), suite.pieces.get(nom="Cuisine")
-        pieces_constat.renommer(suite, sejour.pk, "Salon")
+        with self.assertRaisesMessage(ValidationError, "elle garde son nom"):  # un défaut connu y est attaché
+            pieces_constat.renommer(suite, sejour.pk, "Salon")
+        pieces_constat.renommer(suite, cuisine.pk, "Cuisine ouverte")
         volets = sejour.elements.get(nom="Volets")
         sol = sejour.elements.get(nom="Sol")
         # Sans réponse du jour sur le volet, rien ne s'écrit « plus signalé » : la pièce attend sa réponse.
@@ -330,7 +332,7 @@ class CorrectionsDuContradicteur(_Socle):
         with self.assertRaisesMessage(ValidationError, "dites ce qui a été fait"):
             pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon", volets.pk: "bon"})
         pieces_constat.regler(suite, sejour.pk, {sol.pk: "bon", volets.pk: "bon"}, {volets.pk: "Lame remplacée"})
-        self.assertEqual(releves_constat.ecarts(suite)[0], ("Salon", "Volets", "Abîmé, à signaler", "Bon état", "Lame remplacée"))
+        self.assertEqual(releves_constat.ecarts(suite)[0], ("Séjour", "Volets", "Abîmé, à signaler", "Bon état", "Lame remplacée"))
         self.assertEqual(len([e for e in releves_constat.ecarts(suite) if e[1] == "Sol"]), 0)
         pieces_constat.retirer(suite, cuisine.pk)
         self.assertIn(("Cuisine", "", "Dans la liste", "Retirée de la liste ce jour", ""), releves_constat.ecarts(suite))
@@ -635,4 +637,26 @@ class CorrectionsDuContradicteur(_Socle):
         page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, suite.pk]))
         self.assertContains(page, "Déjà signalé, pas revu ce jour")
         self.assertContains(page, "Lame cassée")
+
+    def test_le_rapport_ne_se_contredit_pas_sur_un_defaut_pas_revu(self):
+        suite = self._suite()
+        sejour = suite.pieces.get(nom="Séjour")
+        volets = sejour.elements.get(nom="Volets")
+        pieces_constat.regler(suite, sejour.pk, {volets.pk: "non_vu"})  # « non vu » se note sans exiger un mot de réparation
+        self.assertTrue(all(s[5] for s in releves_constat.synthese(suite)["signales"] if s[1] == "Volets"))
+        troisieme = self._clore(suite, sauf=(sejour.pk,))
+        page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, suite.pk]))
+        self.assertContains(page, "pas revu ce jour")
+        self.assertNotContains(page, "revu inchangé ce jour")
+        # Réparé au troisième : l'écart se compare au défaut connu, pas au « non vu » de la veille.
+        sejour3 = troisieme.pieces.get(nom="Séjour")
+        volets3 = sejour3.elements.get(nom="Volets")
+        pieces_constat.regler(troisieme, sejour3.pk, {volets3.pk: "bon"}, {volets3.pk: "Lame remplacée"})
+        ecart = [e for e in releves_constat.ecarts(troisieme) if e[1] == "Volets"]
+        self.assertEqual(len(ecart), 1)
+        self.assertIn("pas revu depuis", ecart[0][2])
+        self.assertEqual(ecart[0][3:], ("Bon état", "Lame remplacée"))
+        # Toujours là : ce n'est pas une panne nouvelle, donc pas un écart.
+        pieces_constat.regler(troisieme, sejour3.pk, {volets3.pk: "a_reprendre"}, {volets3.pk: "Lame cassée"})
+        self.assertEqual([e for e in releves_constat.ecarts(troisieme) if e[1] == "Volets"], [])
 

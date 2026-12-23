@@ -185,6 +185,8 @@ def renommer(constat, piece_pk, nom):
     if not nom:
         raise ValidationError("Donnez un nom à la pièce.")
     if nom != piece.nom:
+        if signales_avant(piece):  # le nom est celui sous lequel le défaut a été signé
+            raise ValidationError(f"{piece.nom} porte un point signalé au constat précédent : elle garde son nom.")
         if constat.pieces.filter(nom=nom).exists():
             raise ValidationError("Une autre pièce porte déjà ce nom.")
         piece.nom = nom
@@ -261,7 +263,7 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
             quoi = {"declare": "écrivez ce que dit le vendeur", "justifie": "écrivez quel justificatif, et sa date"}.get(
                 etat, "dites en quelques mots ce que vous voyez, et où")
             raise ValidationError(f"« {element.nom} » : {quoi}.")
-        if etat and etat not in A_SIGNALER and element.nom in connus and not remarque:
+        if etat not in SANS_REPONSE and etat not in A_SIGNALER and element.nom in connus and not remarque:
             # un défaut connu qui disparaît : c'est la ligne que l'acheteur lira
             raise ValidationError(f"« {element.nom} » était signalé au dernier constat : dites ce qui a été fait "
                                   "(réparé, remplacé, par qui).")

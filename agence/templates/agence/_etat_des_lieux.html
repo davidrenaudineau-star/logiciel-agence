@@ -1,6 +1,6 @@
 {% if synthese.pieces %}<section class="{{ boite }} edl" aria-labelledby="edl-bref"><h2 id="edl-bref">En bref</h2>
 <p>{{ synthese.pieces }} pièce{{ synthese.pieces|pluralize }} vue{{ synthese.pieces|pluralize }}{% if synthese.signales %}, {{ synthese.signales|length }} point{{ synthese.signales|length|pluralize }} à signaler{% else %}, aucun point à signaler{% endif %}{% if synthese.non_vues %}, {{ synthese.non_vues|length }} pièce{{ synthese.non_vues|length|pluralize }} pas vue{{ synthese.non_vues|length|pluralize }}{% endif %}.</p>
-{% if synthese.signales %}<table class="edl__table edl__table--etats"><tbody>{% for piece, element, etat, remarque, releve_le in synthese.signales %}<tr class="edl__signale"><td><b>{{ piece }}</b><br>{{ element }}</td><td><b>{{ etat }}</b><br><i>{{ remarque }}</i>{% if releve_le %}<br><i>Relevé le {{ releve_le|date:"j F Y" }}, revu inchangé ce jour.</i>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if synthese.signales %}<table class="edl__table edl__table--etats"><tbody>{% for piece, element, etat, remarque, releve_le, pas_revu in synthese.signales %}<tr class="edl__signale"><td><b>{{ piece }}</b><br>{{ element }}</td><td><b>{{ etat }}</b><br><i>{{ remarque }}</i>{% if releve_le %}<br><i>Relevé le {{ releve_le|date:"j F Y" }}, {% if pas_revu %}pas revu ce jour{% else %}revu inchangé ce jour{% endif %}.</i>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% for piece, motif, jamais in synthese.non_vues %}<p>{{ piece }}, pas vue{% if jamais %} (déjà pas vue au constat précédent){% endif %} : {{ motif }}.</p>{% endfor %}
 </section>{% endif %}
 {% if ecarts or consommations %}<section class="{{ boite }} edl" aria-labelledby="edl-ecarts"><h2 id="edl-ecarts">Ce qui a changé depuis le constat du {{ constat.suite_de.scelle_le|date:"j F Y" }} ({{ constat.suite_de.get_moment_display }})</h2>
@@ -17,7 +17,7 @@
 <table class="edl__table edl__table--etats"><tbody>{% for e in p.repris %}<tr{% if e.a_signaler %} class="edl__signale"{% endif %}><td>{{ e.nom }}</td><td><b>{{ e.libelle|default:"Remarque" }}</b>{% if e.remarque %}<br><i>{{ e.remarque }}</i>{% endif %}</td></tr>{% endfor %}</tbody></table>
 {% elif p.repris_rien %}<p class="edl__petit">Relevé le {{ p.repris_le|date:"j F Y" }} : rien de visible à signaler.</p>{% endif %}
 {% elif p.decrits %}<table class="edl__table edl__table--etats"><tbody>{% for e in p.decrits %}<tr{% if e.a_signaler %} class="edl__signale"{% endif %}><td>{{ e.nom }}</td><td><b>{{ e.libelle|default:"Remarque" }}</b>{% if e.remarque %}<br><i>{{ e.remarque }}</i>{% endif %}</td></tr>{% endfor %}</tbody></table>
-{% if p.piece.rien %}<p>Le reste de la pièce : rien de visible à signaler.</p>{% endif %}
+{% if p.piece.rien %}<p>Le reste de la pièce : rien de visible à signaler{% if p.connus %} ce jour, hors les points déjà signalés ci-dessous{% endif %}.</p>{% endif %}
 {% elif p.piece.rien %}<p>Rien de visible à signaler.</p>
 {% elif p.vide %}<p>La maison n’en a pas.</p>{% endif %}
 {% if p.connus %}<p class="edl__petit">Déjà signalé, pas revu ce jour&#8209;là :</p>
