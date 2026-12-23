@@ -331,7 +331,7 @@ class ConstatRemisAuVendeur(_Socle):
         self.assertIsNotNone(Tache.objects.get(pk=tache.pk).faite_le)
         tache = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)
         self.assertContains(self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk])),
-                            "Relance notée par l’agent le")
+                            "notée par l’agent le")
         self.client.post(reverse("tache_rouverte", args=[tache.pk]))  # décochée : pas deux relances ouvertes
         self.assertEqual(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True).count(), 1)
         # Trois rappels cochés sans réponse : le logiciel n'en recrée plus.
@@ -481,10 +481,19 @@ class ConstatRemisAuVendeur(_Socle):
         suivant = constats.remettre(constats.sceller(suivant, self.titulaire), self.titulaire)
         preuve = reverse("constat_preuve", args=[self.maison.pk, suivant.pk])
         self.client.force_login(self.titulaire)
-        self.assertNotContains(self.client.get(preuve), "Relance notée")
+        self.assertNotContains(self.client.get(preuve), "notée par l’agent le")
         relance = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)  # elle revient
+        # Enregistrer le mandat ne déplace pas le rappel ; cochée par erreur puis décochée, la relance garde sa date.
+        prevue = relance.pour_le
+        for mandat in self.maison.mandats.all():
+            mandat.save()
         self.client.post(reverse("tache_faite", args=[relance.pk]))
-        self.assertContains(self.client.get(preuve), "Relance notée par l’agent le")
+        self.client.post(reverse("tache_rouverte", args=[relance.pk]))
+        relance = Tache.objects.get(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True)
+        self.assertEqual(relance.pour_le, prevue)
+        self.assertNotContains(self.client.get(preuve), "notée par l’agent le")
+        self.client.post(reverse("tache_faite", args=[relance.pk]))
+        self.assertContains(self.client.get(preuve), f"Relance de {self.vendeur} notée par l’agent le")
         self.assertEqual(constats.relances_faites(self.maison, constat), [])  # pas sur la preuve du premier
         # Le mandat finit : la relance revenue se ferme d'office, sans passer pour un rappel de plus.
         for mandat in self.maison.mandats.all():
@@ -492,3 +501,10 @@ class ConstatRemisAuVendeur(_Socle):
             mandat.save()
         self.assertFalse(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True).exists())
         self.assertEqual(len(constats.relances_faites(self.maison, suivant)), 1)
+        close = Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE_CLOSE).latest("pk")
+        self.client.post(reverse("tache_rouverte", args=[close.pk]))  # une relance sans objet ne se rouvre pas
+        self.assertIsNotNone(Tache.objects.get(pk=close.pk).faite_le)
+        for mandat in self.maison.mandats.all():  # le mandat reprend : la relance revient d'elle-même
+            mandat.etat = Mandat.Etat.SIGNE
+            mandat.save()
+        self.assertTrue(Tache.objects.filter(titre__startswith=constats.TITRE_RELANCE, faite_le__isnull=True).exists())

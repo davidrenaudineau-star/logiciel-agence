@@ -151,6 +151,9 @@ def tache_rouverte(request, pk):
     if tache.annulee_le:
         messages.error(request, "Ce rendez-vous a été annulé : il ne se rouvre pas. Posez-en un nouveau.")
         return _retour(request)
+    if constats.sans_objet(tache):
+        messages.error(request, "Cette relance n’a plus d’objet : le logiciel l’a fermée. Elle ne se rouvre pas.")
+        return _retour(request)
     decocher_tache(tache, request.user)
     constats.relance_rouverte(tache, request.user)
     return _retour(request)

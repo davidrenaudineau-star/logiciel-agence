@@ -810,7 +810,9 @@ def _fermer_d_office(taches, quand):
     """Le logiciel ferme une relance devenue sans objet : elle change de titre, pour ne jamais passer pour un rappel
     que l'agent aurait fait au vendeur."""
     for tache in taches:
-        tache.titre = (TITRE_RELANCE_CLOSE + tache.titre[len(TITRE_RELANCE):])[:200]
+        if tache.annulee_le:
+            continue
+        tache.titre = TITRE_RELANCE_CLOSE + tache.titre[len(TITRE_RELANCE):][:198 - len(TITRE_RELANCE_CLOSE)] + ")"
         tache.faite_le = tache.faite_le or quand
         tache.save(update_fields=["titre", "faite_le"])
 
@@ -845,8 +847,8 @@ def _encore_utile(maison):
 
 
 def relances_faites(maison, constat):
-    """Les jours où l'agent a coché une relance pour ce constat : entre sa remise et celle du constat suivant.
-    Une relance fermée par le logiciel n'en est pas une."""
+    """Les relances que l'agent a cochées pour ce constat, entre sa remise et celle du constat suivant : le jour,
+    et les personnes que la relance nommait. Une relance fermée par le logiciel n'en est pas une."""
     if constat is None or not constat.remis_le:
         return []
     suivant = (maison.constats.filter(remis_le__gt=constat.remis_le).order_by("remis_le")
@@ -855,7 +857,8 @@ def relances_faites(maison, constat):
                                   titre__startswith=TITRE_RELANCE)
     if suivant:
         faites = faites.filter(faite_le__lt=suivant)
-    return [timezone.localdate(t.faite_le) for t in faites.order_by("faite_le")]
+    return [(timezone.localdate(t.faite_le), t.titre[len(TITRE_RELANCE):].removesuffix(", sans réponse"))
+            for t in faites.order_by("faite_le")]
 
 
 def relance_rouverte(tache, auteur=None):
@@ -872,7 +875,15 @@ def relance_rouverte(tache, auteur=None):
     if maison.responsable_id and tache.responsable_id != maison.responsable_id:
         tache.responsable = maison.responsable
         tache.save(update_fields=["responsable"])
-    _relancer(maison, timezone.now())
+    muets = _sans_reponse(maison)
+    if not muets or not _encore_utile(maison):
+        _fermer_d_office([tache], timezone.now())
+    else:  # elle garde sa date : l'agent n'a pas fait le rappel
+        Tache.objects.filter(pk=tache.pk).update(titre=_titre_de_relance(muets))
+
+
+def sans_objet(tache):
+    return tache.titre.startswith(TITRE_RELANCE_CLOSE)
 
 
 def apres_une_relance(tache, maintenant=None):
@@ -885,9 +896,20 @@ def apres_une_relance(tache, maintenant=None):
 
 
 def plus_rien_a_relancer(maison):
-    """Appelée quand un compromis se signe ou qu'un mandat finit : la relance ouverte se ferme d'office."""
-    if maison.taches.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE).exists():
-        _relancer(maison, timezone.now())
+    """Appelée quand une vente ou un mandat s'enregistre. La relance ouverte se ferme d'office si relancer n'a plus
+    de sens ; elle ne bouge pas sinon. Un compromis tombé : la relance fermée pour lui revient."""
+    relances = maison.taches.filter(titre__startswith=TITRE_RELANCE[:-len("relancer ")] + "relance")
+    if not relances.exists():
+        return
+    ouvertes = relances.filter(faite_le__isnull=True, titre__startswith=TITRE_RELANCE)
+    utile = bool(_sans_reponse(maison)) and _encore_utile(maison)
+    if ouvertes.exists():
+        if not utile:
+            _fermer_d_office(ouvertes, timezone.now())
+    elif utile:
+        derniere = relances.filter(annulee_le__isnull=True).order_by("-faite_le").first()
+        if derniere is not None and sans_objet(derniere):
+            _relancer(maison, timezone.now())
 
 
 def message_de_remise(agent, personne=None):
@@ -1137,10 +1159,12 @@ def resume(maison):
 
 
 @receiver(post_save, sender="agence.Vente")
-def _vente_enregistree(sender, instance, **_):
-    plus_rien_a_relancer(instance.mandat.maison)
+def _vente_enregistree(sender, instance, raw=False, **_):
+    if not raw:
+        plus_rien_a_relancer(instance.mandat.maison)
 
 
 @receiver(post_save, sender="agence.Mandat")
-def _mandat_enregistre(sender, instance, **_):
-    plus_rien_a_relancer(instance.maison)
+def _mandat_enregistre(sender, instance, raw=False, **_):
+    if not raw:
+        plus_rien_a_relancer(instance.maison)
