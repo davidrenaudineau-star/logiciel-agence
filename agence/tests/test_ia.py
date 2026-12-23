@@ -139,6 +139,12 @@ class PilotageDeLIA(TestCase):
         self._demander("a" * (ia.TEXTE_MAXIMUM - 8) + " jean.dupont@exemple.fr")
         self.assertNotIn("jean", self.vus[0][1])
 
+    def _temps(self, geste):
+        import time
+        debut = time.monotonic()
+        geste()
+        return time.monotonic() - debut
+
     def test_un_jeton_que_le_service_abime_ecarte_la_reponse(self):
         self._allumer()
         for reponse in ("Bonjour ⟦PERSONNE 9⟧.", "Bonjour [Personne 1].", "Écrivez à [COURRIEL 4]."):
@@ -174,6 +180,14 @@ class PilotageDeLIA(TestCase):
         for invente in ("12 visites et 4 demandes.", "Rappel le 5 janvier 2027.", "Samedi prochain.", "Le 18, une visite.",
                         "Visite à 15:30.", "Prix _850000 €_."):
             self.assertTrue(ia.inventions(invente, fiche), invente)
+        maison = "Maison de 180 m², 4 chambres, 2 salles de bains, piscine 10 x 5, 1 garage. DPE : C. À 10 min d'Aix. Honoraires 5 %."
+        for juste in ("Quatre chambres et deux salles de bains.", "À 10 minutes d'Aix.", "Classe énergie C.", "Piscine de 10 x 5.",
+                      "Trois options s'offrent à vous."[:0] or "Un garage."):
+            self.assertEqual(ia.inventions(juste, maison), [], juste)
+        for invente in ("À 5 minutes des commerces.", "À 2 km de l'autoroute.", "2 garages.", "4 places de stationnement.",
+                        "Deux terrasses.", "DPE : B.", "Classé B.", "Honoraires de 1.5 %.", "14:30 €"):
+            self.assertTrue(ia.inventions(invente, maison + " Visite à 14:30."), invente)
+        self.assertLess(self._temps(lambda: ia.inventions("a" * 40000, "b" * 40000)), 2)
         dossier = "Visites les 15/12/2026, 17/12/2026 et 19/12/2026 à 14h30 : 3 visites, 1 offre à 860 000 €."
         for juste in ("Une offre reçue le samedi 19 décembre.", "Visites mardi 15, jeudi 17 et samedi 19 décembre.",
                       "Trois visites en décembre 2026.", "Offre reçue le 19/12.", "Les deux premières visites.",

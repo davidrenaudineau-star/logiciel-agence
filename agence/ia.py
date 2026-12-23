@@ -318,7 +318,8 @@ def demasquer(texte, table):
 
 # --- Contrôle de la réponse -----------------------------------------------------------------------------------------
 
-_NOMBRE = re.compile(r"(?<![^\W_])(?<!\u27e6)(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|eur\b|%|m²|m2\b)?", re.I)
+_NOMBRE = re.compile(r"(?<![^\W_])(?<!\u27e6)(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d+))?\s*(€|euros?\b|eur\b|%|m²|m2\b|km\b|minutes?\b|min\b|mn\b|mètres?\b|m\b|hectares?\b|ha\b)?", re.I)
+_POINT = re.compile(r"(?<![\d.,])(\d+)\.(\d{1,2})(?![\d.])")  # « 1.5 % » est une décimale
 _ABREGE = re.compile(r"(?<![\w,.])(\d+)(?:,(\d{1,3}))?\s?(k|K|M)\s?(?:€|euros?\b|eur\b)", re.I)
 _DATE = re.compile(r"(?<![\d/])(?<!\d\.)(?:(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?![\d/])(?!\.\d)")
 _LISTE = re.compile(r"(?m)^\s*\d{1,2}[.)]\s")
@@ -345,14 +346,19 @@ _UN_JOUR = rf"(?:(?:{_J})\s+)?(?:1er|\d{{1,2}})"
 _DATE_ECRITE = re.compile(rf"(?<![\w/,.])({_UN_JOUR}(?:\s*(?:,|\bet\b|\bau\b)\s*{_UN_JOUR}){{0,10}})\s+({'|'.join(_MOIS)})\b(?:\s+(\d{{4}})\b)?", re.I)
 _DATE_COURTE = re.compile(r"(?<![\w/,.])(\d{1,2})/(\d{1,2})(?![\d/])")
 _JOUR_NUMERO = re.compile(rf"\b({_J})\s+(1er|\d{{1,2}})\b(?!\s*(?:h\b|[/€%]|\d|[a-zà-öø-ÿœ]{{3,}}))", re.I)
-_HEURE = re.compile(r"(?<![\w,.:])(\d{1,2})(?:\s?(?:heures?|h)\s?(\d{2})?|:(\d{2}))(?![\w:])", re.I)
+_HEURE = re.compile(r"(?<![\w,.:])(\d{1,2})(?:\s?(?:heures?|h)\s?(\d{2})?|:(\d{2}))(?![\w:])(?!\s*[€%])", re.I)
 _LE_JOUR = re.compile(r"\b(le|du|au|les)\s+(1er|\d{1,2})\b(?=\s*(?:[,.;:!?)]|$|(?:et|puis|à|au|ou)\b|\u00a7D\u00a7))", re.I | re.M)
 _ICI = "\u00a7D\u00a7"
 _REPERE = rf"(?:{_J}|{'|'.join(_MOIS)}|semaines?|mois|années?|ans?|week-ends?|trimestres?)"
 _PROCHAIN = re.compile(rf"\b{_REPERE}\s+prochaine?s?\b|\bprochaine?s?\s+{_REPERE}\b", re.I)  # « samedi prochain » est une date
 _SIECLE = re.compile(r"\b([XVI]{2,6})(?:e|ème|eme)\b")
 _COMPTE = re.compile(r"(?<![\w,.\u27e6])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+|" + "|".join(_CHIFFRE_DE) + r")" + _BLANC + r"([a-zà-öø-ÿœ]{3,})(?=(?:" + _BLANC + r"([a-zà-öø-ÿœ]{3,}))?)", re.I)
-_LIBELLE = re.compile(r"([a-zà-öø-ÿœ]{3,})[ \t\u00a0]*:[ \t\u00a0]*(\d+)(?![\d \u00a0\u202f.,/]*[\d€%])", re.I)
+_COMPOSITION = {"garage", "parking", "place", "terrasse", "cheminée", "dépendance", "étage", "niveau", "pièce", "suite",
+                "cave", "bureau", "chambre", "salle", "piscine", "balcon", "cellier", "dressing", "véranda", "studio",
+                "annexe", "grenier", "jardin", "lot", "box", "toilette", "sanitaire", "appartement", "logement", "gîte"}
+_DPE = re.compile(r"\b(?:DPE|GES|classe(?:ment)?(?: énergie| climat| énergétique)?|class[ée]e?|étiquette(?: énergie| climat)?)"
+                  r"\s*:?\s*(?:en\s+)?([A-G])\b(?!['’])")
+_LIBELLE = re.compile(r"(?<![a-zà-öø-ÿœ])([a-zà-öø-ÿœ]{3,})[ \t\u00a0]*:[ \t\u00a0]*(\d+)(?![\d \u00a0\u202f.,/]*[\d€%])", re.I)
 _DONT = re.compile(r"(?:\bdont" + _BLANC + r"|\()(\d+|" + "|".join(_CHIFFRE_DE) + r")\b", re.I)
 _PAS_UN_NOM = {"des", "sur", "pour", "est", "ont", "qui", "que", "par", "dans", "avec", "sont", "ans", "fois", "les", "aux",
                "depuis", "avant", "après", "mais", "puis", "dont", "ainsi", "chez", "entre", "vers", "sous", "ont", "été",
@@ -364,7 +370,15 @@ _ADJECTIFS = {"premier", "premiers", "première", "premières", "dernier", "dern
 
 def _unite(brute):
     brute = (brute or "").lower()
-    return "€" if brute.startswith(("€", "eur")) else "m²" if brute.startswith("m") else brute
+    if brute.startswith(("€", "eur")):
+        return "€"
+    if brute in ("m²", "m2"):
+        return "m²"
+    if brute.startswith(("min", "mn")):
+        return "min"
+    if brute.startswith(("h")):
+        return "ha"
+    return "m" if brute.startswith("m") else brute
 
 
 def _en_entier(trouve):
@@ -478,7 +492,7 @@ def _mesures(texte):
     """Les nombres d'un texte, chacun avec son unité, et les dates écrites en chiffres."""
     texte = _JETON_RESTANT.sub(" ", re.sub(r"\u27e6[^\u27e7]*\u27e7", " ", texte))
     dates = {(int(j or j2), int(m or m2), int(a or a2) % 100) for j, m, a, j2, m2, a2 in _DATE.findall(texte)}
-    texte = _ABREGE.sub(_en_entier, _DATE.sub(f" {_ICI} ", texte))
+    texte = _ABREGE.sub(_en_entier, _POINT.sub(r"\1,\2", _DATE.sub(f" {_ICI} ", texte)))
     nombres = set()
     for entier, decimales, unite in _NOMBRE.findall(texte):
         valeur = re.sub(r"\D", "", entier).lstrip("0") or "0"
@@ -535,6 +549,8 @@ def inventions(reponse, source):
     nombres, _ = _mesures(reponse)
     # Un nombre juste collé au mauvais mot : « 14 visites » quand le dossier dit « 3 visites, 14 contacts ».
     for nom, cites in sorted(_comptes(reponse).items()):
+        if nom in _COMPOSITION and nom not in au_dossier:  # « 2 garages » : le dossier ne compte aucun garage
+            trouve += [f"{_lisible(n)} {nom}" for n in sorted(cites)]
         if nom in au_dossier:
             plafond = max((int(n) for n in au_dossier[nom] if len(n) <= 15), default=0)  # moins que le dossier : une partie
             trouve += [f"{_lisible(n)} {nom}" for n in sorted(cites - au_dossier[nom]) if len(n) > 15 or int(n) > plafond]
@@ -552,6 +568,9 @@ def inventions(reponse, source):
             pass
     trouve += sorted((morceaux & (_EN_LETTRES | _CALENDRIER)) - permis)
     trouve += sorted(set(_SIECLE.findall(reponse)) - set(_SIECLE.findall(source)))
+    lettres = {m.group(1) for m in re.finditer(_DPE.pattern, source, flags=re.I)}  # la classe d'énergie est celle du dossier
+    trouve += [f"classe {lettre}" for lettre in sorted({m.group(1).upper() for m in re.finditer(_DPE.pattern, reponse, flags=re.I)
+                                                        if m.group(1).isupper()} - {x.upper() for x in lettres})]
     droit = {m.group(0).lower() for m in _DROIT.finditer(reponse)} - {m.group(0).lower() for m in _DROIT.finditer(source)}
     return list(dict.fromkeys(trouve)) + sorted(droit)
 
