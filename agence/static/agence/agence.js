@@ -148,3 +148,65 @@ document.querySelectorAll(".js-lieu").forEach(function (formulaire) {
   champ.addEventListener("input", function () { bouton.textContent = "OK"; bouton.classList.remove("fait"); });
   formulaire.addEventListener("submit", noter);
 });
+
+// État des lieux : dans une pièce, chaque état touché s'enregistre seul, et les photos partent dès qu'elles sont choisies.
+document.querySelectorAll(".js-piece").forEach(function (formulaire) {
+  var champ = formulaire.querySelector('input[type="file"]');
+  var etat = formulaire.querySelector(".js-piece-etat");
+  var bouton = formulaire.querySelector(".js-piece-rien");
+  formulaire.classList.add("zone--js");
+  function geste(valeur) {
+    var donnees = new FormData(formulaire);
+    donnees.delete("fichier");
+    donnees.set("action", valeur);
+    return donnees;
+  }
+  if (champ) {
+    champ.addEventListener("change", function () {
+      if (!champ.files || !champ.files.length) { return; }
+      var cache = document.createElement("input");
+      cache.type = "hidden"; cache.name = "action"; cache.value = "photo";
+      formulaire.appendChild(cache);
+      var libelle = document.querySelector(".piece-ajout");
+      if (libelle) { libelle.textContent = "Envoi de " + champ.files.length + (champ.files.length > 1 ? " fichiers…" : " fichier…"); }
+      formulaire.submit();
+    });
+  }
+  if (!window.fetch) { return; }
+  var attente = null;
+  function garder() {
+    if (bouton && formulaire.querySelector(".etats input:checked")) {  // un état est dit : le bouton enregistre, il n'affirme plus « rien »
+      bouton.value = "regler"; bouton.textContent = bouton.getAttribute("data-dit");
+    }
+    clearTimeout(attente);
+    attente = setTimeout(function () {
+      if (etat) { etat.textContent = "Enregistrement…"; }
+      fetch(window.location.href.split("#")[0], {method: "POST", body: geste("brouillon"),
+        headers: {"X-Requested-With": "fetch"}, credentials: "same-origin"})
+        .then(function (reponse) {
+          if (!reponse.ok || reponse.redirected) { throw new Error("refus"); }
+          if (etat) { etat.textContent = "Enregistré"; }
+        })
+        .catch(function () { if (etat) { etat.textContent = "Pas enregistré : touchez le bouton en bas avant de quitter la pièce."; } });
+    }, 500);
+  }
+  formulaire.querySelectorAll(".etats input").forEach(function (radio) {
+    var coche = radio.checked;  // toucher de nouveau un état déjà choisi l'efface
+    radio.addEventListener("click", function () {
+      if (coche) { radio.checked = false; coche = false; garder(); return; }
+      formulaire.querySelectorAll('input[name="' + radio.name + '"]').forEach(function (autre) { autre.dispatchEvent(new Event("autre")); });
+      coche = true;
+    });
+    radio.addEventListener("autre", function () { coche = false; });
+    radio.addEventListener("change", function () {
+      garder();
+      if (radio.hasAttribute("data-dire")) {
+        var remarque = radio.closest(".element").querySelector(".element__remarque input");
+        if (remarque && !remarque.value) { remarque.focus(); }
+      }
+    });
+  });
+  formulaire.querySelectorAll(".element__remarque input, textarea").forEach(function (texte) {
+    texte.addEventListener("change", garder);
+  });
+});

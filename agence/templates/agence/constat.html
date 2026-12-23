@@ -31,6 +31,18 @@
 <div class="actions actions--collees"><button type="submit" name="action" value="commencer" class="bouton bouton--plein">Commencer le constat</button></div></form>
 
 {% else %}
+{% if pieces or not constat.scelle_le %}
+<section class="zone zone--pieces" id="pieces" aria-labelledby="t-pieces">
+<div class="zone__tete"><h2 id="t-pieces">Pièce par pièce</h2>{% if pieces %}<span class="zone__compte">{{ pieces|length }}</span>{% endif %}</div>
+{% if not pieces %}<p class="zone__quoi">L’état de chaque pièce, élément par élément : sol, murs, volets, équipements. Partez de la liste d’une maison familiale, puis ajoutez ou retirez.</p>
+<form method="post" class="zone__gestes">{% csrf_token %}<button type="submit" name="action" value="pieces_proposer" class="bouton bouton--doux zone__ajout">Proposer les pièces</button></form>
+{% else %}{% if not constat.scelle_le %}<p class="zone__quoi">Ouvrez chaque pièce dans l’ordre de la visite. Les photos prises dans une pièce se rangent seules dans la liste plus bas.</p>{% endif %}
+<ul class="pieces">{% for p in pieces %}
+<li><a href="{% url 'constat_piece' maison.pk p.piece.pk %}" class="pieces__une pieces__une--{{ p.situation }}"><span class="pieces__nom">{{ p.piece.nom }}</span><span class="pieces__etat">{{ p.phrase }}{% if p.vues %} · {{ p.vues|length }} photo{{ p.vues|length|pluralize }}{% endif %}</span><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a></li>{% endfor %}</ul>{% endif %}
+{% if not constat.scelle_le %}<details class="replie pieces__ajout"{% if ancre_erreur == "pieces" %} open{% endif %}><summary>Ajouter une pièce</summary>
+<form method="post" class="zone__motif">{% csrf_token %}<select name="genre" aria-label="Quelle pièce ?">{% for moment, types in types_de_pieces %}<optgroup label="{{ moment }}">{% for cle, nom in types %}<option value="{{ cle }}">{{ nom }}</option>{% endfor %}</optgroup>{% endfor %}</select><button type="submit" name="action" value="piece" class="bouton bouton--doux">Ajouter</button></form>
+<p class="note">Une deuxième chambre s’appelle « Chambre 2 » : vous la renommez dans sa page.</p></details>{% endif %}
+</section>{% endif %}
 {% for z in zones %}{% if not constat.scelle_le or z.vues or z.absente or z.pas_vue or z.pas_reprise %}
 <section class="zone{% if not z.vues %}{% if z.absente or z.pas_vue or z.pas_reprise %} zone--reglee{% endif %}{% endif %}" id="zone-{{ z.cle }}" aria-labelledby="t-{{ z.cle }}">
 <div class="zone__tete"><h2 id="t-{{ z.cle }}">{{ z.nom }}</h2>{% if z.vues %}<span class="zone__compte">{{ z.vues|length }}</span>{% endif %}</div>

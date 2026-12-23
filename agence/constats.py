@@ -657,6 +657,12 @@ def manques(constat):
             lignes.append(("Dire ce qui a changé : une vue, une ligne ou une remarque", "zone-" + ZONES[0][0]))
     elif not lignes and not constat.vues.exists():
         lignes.append(("Au moins une vue de la maison", "zone-" + ZONES[0][0]))
+    from . import pieces_constat
+    a_regler = pieces_constat.manques(constat)
+    if len(a_regler) == 1:
+        lignes.append((a_regler[0][0], "pieces"))
+    elif a_regler:
+        lignes.append((f"{len(a_regler)} pièces à régler dans « Pièce par pièce »", "pieces"))
     sans_lieu = constat.vues.filter(zone="defauts", legende="").count()
     if sans_lieu:
         lignes.append((f"Dire où se trouve {'chaque défaut' if sans_lieu > 1 else 'le défaut'} photographié", "zone-defauts"))
@@ -678,6 +684,8 @@ def _empreinte(constat):
     morceaux += ["|".join((str(v.pk), v.zone, v.genre, v.empreinte, v.rangee, v.fichier, _instant(v.deposee_le),
                            _instant(v.prise_le), v.legende, v.nom, v.alertes)) for v in constat.vues.order_by("pk")]
     morceaux += [f"{o.nom}|{o.sort}" for o in constat.objets.order_by("pk")]
+    from . import pieces_constat  # les pièces et leurs éléments : absents des premiers constats, sans effet sur eux
+    morceaux += pieces_constat.lignes_d_empreinte(constat)
     if constat.relue_qualite:  # ajouté après les premiers constats : leur empreinte ne doit pas bouger
         morceaux.append(f"relue en qualité de {constat.relue_qualite}")
     for morceau in morceaux:

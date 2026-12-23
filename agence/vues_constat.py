@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from . import constats
+from . import constats, pieces_constat
 from .models import Constat, Maison, ObjetConstat
 from .parcours import a_lui
 from .views import _propre, reserve_a_l_agence
@@ -90,6 +90,12 @@ def _geste(request, maison, fiche):
         constats.changer_un_objet(fiche, _entier(request.POST.get("objet")), sort=request.POST.get("sort", ""),
                                   retirer=action == "objet_retirer")
         return "#objets"
+    elif action == "pieces_proposer":
+        pieces_constat.proposer(fiche)
+        return "#pieces"
+    elif action == "piece":
+        pieces_constat.ajouter(fiche, request.POST.get("genre", ""))
+        return "#pieces"
     elif action == "sceller":
         if "remarques" in request.POST:  # les notes encore à l'écran partent avec le scellé : rien de tapé n'est perdu
             constats.noter(fiche, request.POST.get("compteurs", ""), request.POST.get("remarques", ""),
@@ -162,7 +168,7 @@ def constat(request, pk, numero=None):
                 return JsonResponse({"erreur": erreur}, status=400)
             fiche = constats.courant(maison)
             ancre = ("remise" if request.POST.get("action") in AVEC_LE_VENDEUR else
-                     "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes"}.get(
+                     "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes", "piece": "pieces", "pieces_proposer": "pieces"}.get(
                          request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else "")))
         else:
             if discret:
@@ -180,6 +186,7 @@ def constat(request, pk, numero=None):
         "reste": sum(1 for z in lignes if z["manque"]), "a_refaire": a_refaire,
         "zone_a_refaire": next((z["cle"] for z in lignes if z["a_refaire"]), ""),
         "zone_a_faire": next((z["cle"] for z in lignes if z["manque"]), ""),
+        "pieces": pieces_constat.pieces(montre) if montre else [], "types_de_pieces": pieces_constat.groupes(),
         "objets": list(montre.objets.all()) if montre else [], "sorts": ObjetConstat.Sort.choices,
         "propositions": constats.propositions(montre) if montre and not montre.scelle_le else [],
         "intact": constats.intact(montre, relire=False) if montre and montre.scelle_le else None,
@@ -217,3 +224,101 @@ def constat_vue(request, pk, vue):
     reponse["X-Content-Type-Options"] = "nosniff"
     reponse["Cache-Control"] = "private, max-age=300"
     return reponse
+
+
+def _saisie(request, piece):
+    """Ce que l'écran d'une pièce envoie : l'état et la remarque de chaque élément."""
+    etats, remarques = {}, {}
+    for element in piece.elements.all():
+        if f"etat_{element.pk}" in request.POST:
+            etats[element.pk] = request.POST.get(f"etat_{element.pk}", "")
+        if f"remarque_{element.pk}" in request.POST:
+            remarques[element.pk] = request.POST.get(f"remarque_{element.pk}", "")
+    return etats, remarques
+
+
+def _geste_de_piece(request, maison, fiche, piece):
+    """Un geste de l'écran d'une pièce. Rend l'adresse où aller ensuite."""
+    action = request.POST.get("action", "")
+    ici = reverse("constat_piece", args=[maison.pk, piece.pk])
+    etats, remarques = _saisie(request, piece)
+    note = request.POST.get("note") if "note" in request.POST else None
+    if action == "photo":
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)  # rien de coché n'est perdu
+        if not pieces_constat.photographier(fiche, request.user, piece.pk, request.FILES.getlist("fichier")):
+            raise ValidationError("Ces photos sont déjà dans le constat.")
+        return ici + "#photos"
+    if action == "brouillon":
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)
+        return ici
+    if action in ("regler", "rien"):
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, rien=True if action == "rien" else None, non_vue="",
+                              note=note)
+        suivante = pieces_constat.voisines(fiche, piece)[1]
+        return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
+                else reverse("constat", args=[maison.pk]) + "#pieces")
+    if action == "non_vue":
+        motif = " ".join(request.POST.get("motif", "").split())
+        if not motif:
+            raise ValidationError("Dites pourquoi vous n’avez pas pu voir cette pièce.")
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, rien=False, non_vue=motif, note=note, strict=False)
+        return reverse("constat", args=[maison.pk]) + "#pieces"
+    if action == "vue":
+        pieces_constat.regler(fiche, piece.pk, non_vue="", strict=False)
+        return ici
+    if action == "renommer":
+        pieces_constat.renommer(fiche, piece.pk, request.POST.get("nom", ""))
+        return ici
+    if action == "dupliquer":
+        copie = pieces_constat.dupliquer(fiche, piece.pk)
+        return reverse("constat_piece", args=[maison.pk, copie.pk])
+    if action == "retirer":
+        pieces_constat.retirer(fiche, piece.pk)
+        return reverse("constat", args=[maison.pk]) + "#pieces"
+    if action == "element":
+        pieces_constat.regler(fiche, piece.pk, etats, remarques, note=note, strict=False)
+        pieces_constat.ajouter_un_element(fiche, piece.pk, request.POST.get("nom", ""), request.POST.get("echelle", ""))
+        return ici + "#elements"
+    raise ValidationError("Ce geste n’existe pas.")
+
+
+@reserve_a_l_agence
+def constat_piece(request, pk, piece):
+    """Une pièce de la maison dans le constat : ses photos, ses éléments et leur état."""
+    from .models import PieceConstat
+    _propre(request)
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    la_piece = get_object_or_404(PieceConstat.objects.select_related("constat"), pk=piece, constat__maison=maison)
+    fiche = la_piece.constat
+    erreur, saisie = "", {}
+    discret = request.headers.get("X-Requested-With") == "fetch"
+    if request.method == "POST":
+        try:
+            suite = _geste_de_piece(request, maison, fiche, la_piece)
+        except ValidationError as refus:
+            erreur, saisie = refus.messages[0], request.POST
+            if discret:
+                return JsonResponse({"erreur": erreur}, status=400)
+            if not PieceConstat.objects.filter(pk=la_piece.pk).exists() or Constat.objects.get(pk=fiche.pk).scelle_le:
+                return redirect("constat", maison.pk)
+            if request.POST.get("action") in ("regler", "rien", "non_vue"):  # ce qui est coché se garde malgré le refus
+                etats, remarques = _saisie(request, la_piece)
+                try:
+                    pieces_constat.regler(fiche, la_piece.pk, etats, remarques, strict=False,
+                                          note=request.POST.get("note") if "note" in request.POST else None)
+                except ValidationError:
+                    pass
+        else:
+            if discret:
+                return JsonResponse({"fait": True})
+            return redirect(suite)
+    fiche.refresh_from_db()
+    ligne = next(p for p in pieces_constat.pieces(fiche) if p["piece"].pk == la_piece.pk)
+    avant, apres, rang, total = pieces_constat.voisines(fiche, la_piece)
+    courant = constats.courant(maison)
+    return render(request, "agence/constat_piece.html", {
+        "onglet": "dossiers", "maison": maison, "constat": fiche, "p": ligne, "piece": ligne["piece"], "erreur": erreur,
+        "saisie": saisie, "avant": avant, "apres": apres, "rang": rang, "total": total,
+        "ancien": courant is None or courant.pk != fiche.pk, "echelles": (
+            ("visible", "Ce qui se voit (sol, murs…)"), ("equipement", "Un équipement (fonctionne ou non)"),
+            ("technique", "Un point technique (défaut visible ou non)"))})

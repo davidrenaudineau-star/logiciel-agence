@@ -935,6 +935,7 @@ class VueConstat(models.Model):
 
     constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="vues")
     zone = models.CharField(max_length=30)
+    piece = models.ForeignKey("PieceConstat", null=True, blank=True, on_delete=models.SET_NULL, related_name="vues")
     genre = models.CharField(max_length=10, choices=Genre.choices, default=Genre.PHOTO)
     fichier = models.CharField(max_length=300)
     nom = models.CharField(max_length=120, blank=True)
@@ -948,6 +949,39 @@ class VueConstat(models.Model):
     class Meta:
         ordering = ["pk"]
         constraints = [models.UniqueConstraint(fields=["constat", "empreinte"], name="une_fois_chaque_vue")]
+
+
+class PieceConstat(models.Model):
+    """Une pièce réelle de la maison dans un constat : « Chambre 2 », « Terrasse sud »."""
+
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="pieces")
+    genre = models.CharField(max_length=30)  # le type choisi : il donne ses éléments et la zone de ses photos
+    nom = models.CharField(max_length=60)
+    rang = models.PositiveSmallIntegerField(default=0)  # l'ordre de la visite
+    rien = models.BooleanField(default=False)  # « rien à signaler » pour toute la pièce
+    non_vue = models.CharField(max_length=120, blank=True)  # pourquoi elle n'a pas pu être vue
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["rang", "pk"]
+        constraints = [models.UniqueConstraint(fields=["constat", "nom"], name="un_nom_par_piece")]
+
+    def __str__(self):
+        return self.nom
+
+
+class ElementConstat(models.Model):
+    """Un élément d'une pièce (sol, murs, volets, chaudière) et l'état que l'agent lui a vu."""
+
+    piece = models.ForeignKey(PieceConstat, on_delete=models.PROTECT, related_name="elements")
+    nom = models.CharField(max_length=60)
+    echelle = models.CharField(max_length=12)  # visible, technique ou équipement : ce qu'on a le droit d'en dire
+    etat = models.CharField(max_length=20, blank=True)
+    remarque = models.CharField(max_length=200, blank=True)
+    rang = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["rang", "pk"]
 
 
 class ObjetConstat(models.Model):

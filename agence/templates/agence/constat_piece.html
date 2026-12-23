@@ -1,0 +1,73 @@
+{% extends "agence/base.html" %}{% load static affichage %}
+{% block titre %}{{ piece.nom }} · Constat · {{ maison.adresse }}{% endblock %}
+{% block classe %}sans-barre{% endblock %}
+{% block barre %}{% endblock %}
+{% block contenu %}
+<a class="retour" href="{% if ancien %}{% url 'constat_ancien' maison.pk constat.pk %}{% else %}{% url 'constat' maison.pk %}{% endif %}#pieces"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Le constat</a>
+<header class="tete">
+<p class="etiquette">Pièce {{ rang }} sur {{ total }}{% if constat.scelle_le %} · <b class="constat-etat">Scellé</b>{% endif %}</p>
+<h1>{{ piece.nom }}</h1>
+{% if constat.scelle_le %}<p class="guide guide--petit">{{ p.phrase }}.</p>
+{% elif piece.non_vue %}<p class="guide guide--petit">Notée « pas pu la voir » : {{ piece.non_vue }}.</p>
+{% else %}<p class="guide guide--petit">Photographiez la pièce, puis ne touchez que ce qui mérite d’être dit. Si tout va bien, un seul geste suffit, en bas.</p>{% endif %}
+</header>
+{% if erreur %}<p class="erreur erreur--bloc" role="alert" id="refus">{{ erreur }}</p>{% endif %}
+
+<section class="zone" id="photos" aria-labelledby="t-photos">
+<div class="zone__tete"><h2 id="t-photos">Photos</h2>{% if p.vues %}<span class="zone__compte">{{ p.vues|length }}</span>{% endif %}</div>
+{% if p.vues %}<ul class="piece-photos">{% for vue in p.vues %}
+<li><a href="{% url 'constat_vue' maison.pk vue.pk %}" aria-label="Ouvrir la {{ vue.get_genre_display|lower }} {{ forloop.counter }}">{% if vue.genre == "video" %}<span class="vues__video"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.500v9l7.500-4.500Z"/></svg>Vidéo</span>{% else %}<img src="{% url 'constat_vue' maison.pk vue.pk %}" alt="" loading="lazy">{% endif %}</a></li>{% endfor %}</ul>
+{% elif constat.scelle_le %}<p class="zone__etat">Aucune photo prise dans cette pièce.</p>{% endif %}
+{% if not constat.scelle_le %}<label class="bouton bouton--doux zone__ajout piece-ajout" for="id_fichier">{% if p.vues %}Ajouter des photos{% else %}Prendre les photos{% endif %}</label>
+<p class="note">Une vue d’ensemble, puis chaque point à signaler de près.</p>{% endif %}
+</section>
+
+{% if constat.scelle_le %}
+<section class="zone" id="elements" aria-labelledby="t-elements">
+<div class="zone__tete"><h2 id="t-elements">Ce qui a été relevé</h2></div>
+{% if piece.non_vue %}<p class="zone__etat">Pas pu la voir ce jour : {{ piece.non_vue }}</p>
+{% elif p.decrits %}<ul class="releve">{% for e in p.decrits %}<li{% if e.a_signaler %} class="releve--signale"{% endif %}><span>{{ e.nom }}</span><b>{{ e.libelle }}</b>{% if e.remarque %}<i>{{ e.remarque }}</i>{% endif %}</li>{% endfor %}</ul>
+{% if piece.rien %}<p class="note">Le reste de la pièce : rien à signaler.</p>{% endif %}
+{% elif piece.rien %}<p class="zone__etat">Rien à signaler dans cette pièce.</p>{% endif %}
+{% if piece.note %}<p class="piece-note">{{ piece.note }}</p>{% endif %}
+</section>
+{% else %}
+<form method="post" enctype="multipart/form-data" class="piece js-piece" id="f-piece" novalidate>{% csrf_token %}
+<p class="piece-fichier"><input class="zone__fichier" id="id_fichier" name="fichier" type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime"><button type="submit" name="action" value="photo" class="bouton bouton--doux zone__envoi">Envoyer les photos</button></p>
+<section class="zone" id="elements" aria-labelledby="t-elements">
+<div class="zone__tete"><h2 id="t-elements">Élément par élément</h2></div>
+<p class="zone__quoi">Laissez vide ce qui n’appelle aucune remarque.</p>
+{% for e in p.elements %}
+<fieldset class="element{% if e.a_signaler %} element--signale{% endif %}">
+<legend>{{ e.nom }}</legend>
+<div class="etats etats--{{ e.echelle }}">{% for cle, nom in e.choix %}<label{% if cle == "non_vu" %} class="etats__a-part"{% endif %}><input type="radio" name="etat_{{ e.pk }}" value="{{ cle }}"{% if e.etat == cle %} checked{% endif %}{% if cle == "a_reprendre" or cle == "defaut" or cle == "hs" or cle == "non_accessible" %} data-dire{% endif %}><span>{{ nom }}</span></label>{% endfor %}</div>
+<p class="element__remarque"><label for="id_r_{{ e.pk }}">Ce que vous voyez, et où</label><input id="id_r_{{ e.pk }}" name="remarque_{{ e.pk }}" maxlength="200" value="{{ e.remarque }}" placeholder="{% if e.echelle == 'equipement' %}Ne démarre pas, fuite au raccord…{% elif e.echelle == 'technique' %}Trace sombre en angle, côté nord…{% else %}Lame fendue devant la baie…{% endif %}"></p>
+</fieldset>{% endfor %}
+<details class="replie piece-plus"{% if saisie.action == "element" %} open{% endif %}><summary>Ajouter un élément</summary>
+<p class="champ"><label for="id_element"><span>Quel élément ?</span></label><input id="id_element" name="nom" maxlength="60" placeholder="Verrière, poêle à granulés…"></p>
+<p class="champ"><label for="id_echelle"><span>C’est</span></label><select id="id_echelle" name="echelle">{% for cle, nom in echelles %}<option value="{{ cle }}">{{ nom }}</option>{% endfor %}</select></p>
+<button type="submit" name="action" value="element" class="bouton bouton--doux">Ajouter</button></details>
+<p class="champ piece-champ"><label for="id_note"><span>Autre chose à dire de cette pièce</span><i>facultatif</i></label><textarea id="id_note" name="note" rows="2" maxlength="300" class="js-grandit">{{ piece.note }}</textarea></p>
+</section>
+<p class="piece-etat" aria-live="polite"><span class="js-piece-etat">{{ p.phrase }}</span></p>
+<div class="actions actions--collees">
+{% if p.decrits or piece.rien %}<button type="submit" name="action" value="regler" class="bouton bouton--plein">{% if apres %}Enregistrer, pièce suivante{% else %}Enregistrer, retour au constat{% endif %}</button>
+{% else %}<button type="submit" name="action" value="rien" class="bouton bouton--plein js-piece-rien" data-dit="{% if apres %}Enregistrer, pièce suivante{% else %}Enregistrer, retour au constat{% endif %}">Rien à signaler dans cette pièce</button>{% endif %}
+</div>
+</form>
+
+<section class="zone zone--reglee piece-gestes" aria-label="La pièce">
+<details class="replie"{% if saisie.action == "non_vue" %} open{% endif %}><summary>Je n’ai pas pu voir cette pièce</summary>
+<form method="post" class="zone__motif">{% csrf_token %}<input aria-label="Pourquoi ?" name="motif" maxlength="120" placeholder="Fermée à clé, occupée…" value="{{ piece.non_vue }}"><button type="submit" name="action" value="non_vue" class="bouton bouton--doux">Noter</button></form></details>
+<details class="replie"{% if saisie.action == "renommer" %} open{% endif %}><summary>Renommer, dupliquer ou retirer</summary>
+<form method="post" class="zone__motif">{% csrf_token %}<input aria-label="Nom de la pièce" name="nom" maxlength="60" value="{{ piece.nom }}"><button type="submit" name="action" value="renommer" class="bouton bouton--doux">Renommer</button></form>
+<form method="post" class="piece-liens">{% csrf_token %}<button type="submit" name="action" value="dupliquer" class="lien-discret">Ajouter une pièce du même type</button>
+<button type="submit" name="action" value="retirer" class="lien-discret">Retirer cette pièce du constat</button></form>
+<p class="note">Retirée, la pièce quitte la liste ; ses photos restent dans le constat.</p></details>
+</section>
+{% endif %}
+<nav class="piece-voisines" aria-label="Les autres pièces">
+{% if avant %}<a href="{% url 'constat_piece' maison.pk avant.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>{{ avant.nom }}</a>{% else %}<span></span>{% endif %}
+{% if apres %}<a href="{% url 'constat_piece' maison.pk apres.pk %}">{{ apres.nom }}<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a>{% endif %}
+</nav>
+{% endblock %}
