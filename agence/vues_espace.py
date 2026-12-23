@@ -121,9 +121,11 @@ def _page_du_constat(personne, maison, fiche, apercu=False):
             "videos": sum(1 for z in lignes for v in z["vues"] if v.genre == "video"),
             "objets": list(fiche.objets.all()),
             "reponse": reponse, "a_repondre": not reponse["exact"],
+            "derniere_remarque": reponse["remarques"][-1] if reponse["remarques"] else None,
+            "repondable": bool(fiche.remis_le) and constats.remis(maison)[0].pk == fiche.pk or (apercu and not fiche.remis_le),
             "plus_tard": any(o.sort == "a_voir" for o in fiche.objets.all()),
             "autres": [c for c in constats.remis(maison) if c.pk != fiche.pk],
-            "dernier": constats.remis(maison)[0].pk == fiche.pk,
+            "dernier": not fiche.remis_le or constats.remis(maison)[0].pk == fiche.pk,
             "agent": agent, "agent_prenom": (agent.first_name or agent.get_full_name() or "votre agent") if agent else "votre agent",
             "agence": Reglage.valeur_de("agence_nom", "") or "Votre agence"}
 
@@ -260,7 +262,11 @@ def apercu_constat(request, pk, maison, numero=None):
     """« Voir ce qu'il verra » pour le constat remis : la page du vendeur, sans rien y changer."""
     personne = _son_vendeur(request, pk)
     la_maison = next((m for m in espace.maisons_ouvertes(personne) if m.pk == maison), None)
-    fiche = constats.du_vendeur(personne, la_maison, numero) if la_maison else None
+    if la_maison is None or not la_maison.proprietaires.filter(personne=personne).exists():
+        raise Http404
+    # L'agent regarde avant de remettre : tout constat scellé se prévisualise, remis ou non.
+    scelles = la_maison.constats.filter(scelle_le__isnull=False)
+    fiche = scelles.filter(pk=numero).first() if numero else (constats.du_vendeur(personne, la_maison) or scelles.first())
     if fiche is None:
         raise Http404
     contexte = _page_du_constat(personne, la_maison, fiche, apercu=True)

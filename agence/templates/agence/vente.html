@@ -10,6 +10,7 @@
 <p class="etat etat--tete etat--pile"><span class="pastille {% if presse %}pastille--retard{% elif a_faire or vente.etat == "acte" %}pastille--etat{% else %}pastille--attente{% endif %}">{{ statut }}</span>{% if detail %}<span>{{ detail }}</span>{% endif %}</p>
 </header>
 {% if erreur and not avis_erreur %}<p class="erreur erreur--bloc" role="alert">{{ erreur }}</p>{% endif %}
+{% if rappels_constat %}<p class="note rappel-constat">Avant le compromis, côté constat : {{ rappels_constat|join:" ; " }}. La liste de ce qui reste ou part doit y être reprise. <a href="{% url 'constat' maison.pk %}#remise">Ouvrir le constat</a></p>{% endif %}
 {% if copie_manque %}<p class="note note--alerte note--bloc">Il manque la copie de la pièce d’identité de l’acheteur. <a href="{% url 'copies_identite' controle.pk %}">La joindre</a></p>{% endif %}
 
 <div class="contact contact--noms{% if tel_notaire %} contact--trois{% endif %}">

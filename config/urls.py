@@ -59,6 +59,7 @@ urlpatterns = [
     path("agence/reglages/agence/", views.reglage_agence, name="reglage_agence"),
     path("agence/maisons/<int:pk>/constat/", vues_constat.constat, name="constat"),
     path("agence/maisons/<int:pk>/constats/<int:numero>/", vues_constat.constat, name="constat_ancien"),
+    path("agence/maisons/<int:pk>/constats/<int:numero>/preuve/", vues_constat.constat_preuve, name="constat_preuve"),
     path("agence/maisons/<int:pk>/constat/vues/<int:vue>/", vues_constat.constat_vue, name="constat_vue"),
     path("agence/maisons/<int:pk>/annonce/", vues_annonce.annonce, name="annonce"),
     path("agence/maisons/<int:pk>/annonce/photos/", vues_annonce.annonce_photos, name="annonce_photos"),

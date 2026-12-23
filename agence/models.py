@@ -886,9 +886,22 @@ class AvisConstat(models.Model):
     remarque = models.TextField(blank=True)
     empreinte = models.CharField(max_length=64)  # celle du constat qu'il avait sous les yeux
     lu_le = models.DateTimeField(null=True, blank=True)  # une remarque attend que l'agent l'ait lue
+    lu_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                               related_name="+")
+    suite = models.TextField(blank=True)  # ce qui a été convenu après la remarque : le vendeur le lit
+    # Une réponse donnée autrement que dans l'espace : c'est l'agent qui la note, et l'écran le dit.
+    note_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name="+")
+    moyen = models.CharField(max_length=20, blank=True, choices=[
+        ("sur_place", "de vive voix, devant l’agent"), ("courriel", "par courriel"), ("papier", "sur papier signé")])
 
     class Meta:
         ordering = ["pk"]
+
+    def save(self, *args, **kwargs):
+        if self.pk and not kwargs.get("force_insert"):
+            raise models.ProtectedError("La réponse d'un vendeur à un constat ne se réécrit pas.", {self})
+        return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
         raise models.ProtectedError("La réponse d'un vendeur à un constat ne se supprime pas.", {self})

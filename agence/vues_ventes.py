@@ -109,7 +109,9 @@ def vente(request, pk):
                   "piece": controle.piece_type if controle else "",
                   "ne_le": acheteur.ne_le.strftime("%d/%m/%Y") if acheteur.ne_le else "", "ne_a": acheteur.ne_a,
                   "risque": controle.niveau_risque if controle else "", "oui": []}
+    from . import constats
     return render(request, "agence/vente.html", {
+        "rappels_constat": [] if fiche.compromis_le else constats.a_rappeler_pour_la_vente(maison),
         "onglet": "dossiers", "maison": maison, "vente": fiche, "offre": fiche.offre, "erreur": erreur, "saisie": saisie,
         "geste": geste, "sujet": sujet, "detail": detail, "points": [p for p in points if not p["fait"]] if len(faits) >= 3 else points,
         "faits": faits if len(faits) >= 3 else [], "notaire": notaire,

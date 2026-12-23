@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 
 from . import constats
 from .models import Constat, Maison, ObjetConstat
@@ -15,6 +16,31 @@ from .views import _propre, reserve_a_l_agence
 def _entier(brut):
     brut = brut or ""
     return int(brut) if brut.isascii() and brut.isdigit() and len(brut) < 10 else 0
+
+
+AVEC_LE_VENDEUR = ("remettre", "suite", "autrement")  # ces gestes valent aussi sur un constat d'avant
+
+
+def _avec_le_vendeur(request, maison, fiche):
+    """Ce qui se passe entre l'agent et le vendeur autour d'un constat scellé : il ne change pas le constat."""
+    action = request.POST.get("action", "")
+    if action == "remettre":
+        constats.remettre(fiche, request.user)
+        messages.success(request, "Constat remis : le vendeur le lit dans son espace.")
+    elif action == "suite":
+        constats.donner_suite(fiche, request.user, request.POST.get("suite", ""))
+        if request.POST.get("puis") == "suivant":
+            courant = constats.courant(maison)
+            if courant is None or courant.scelle_le:
+                constats.commencer(maison, request.user)
+            return "suivant"
+    elif action == "autrement":
+        personne = next((lien.personne for lien in constats.inscrits(maison)
+                         if lien.personne_id == _entier(request.POST.get("personne"))), None)
+        if personne is None:
+            raise ValidationError("Cette personne n’est pas inscrite sur la maison.")
+        constats.repondre(fiche, personne, True, note_par=request.user, moyen=request.POST.get("moyen", ""))
+    return "#remise"
 
 
 def _geste(request, maison, fiche):
@@ -30,6 +56,8 @@ def _geste(request, maison, fiche):
         return ""
     if fiche is None:
         raise ValidationError("Commencez d’abord le constat.")
+    if action in AVEC_LE_VENDEUR:
+        return _avec_le_vendeur(request, maison, fiche)
     if action == "ajouter":
         if not constats.ajouter(fiche, request.user, zone, request.FILES.getlist("fichier")):
             raise ValidationError("Ces vues sont déjà dans le constat.")
@@ -61,14 +89,7 @@ def _geste(request, maison, fiche):
                            request.POST.get("cles", ""), request.POST.get("relue_avec", ""),
                            request.POST.get("relue_qualite", ""))
         constats.sceller(fiche, request.user)
-        messages.success(request, "Constat scellé : il ne changera plus.")
-        return ""
-    elif action == "remettre":
-        constats.remettre(fiche, request.user)
-        messages.success(request, "Constat remis : le vendeur le lit dans son espace.")
-        return "#remise"
-    elif action == "lu":
-        constats.lire_les_remarques(fiche, request.user)
+        messages.success(request, "Constat scellé : il ne changera plus. Reste à le remettre au vendeur.")
         return "#remise"
     elif action == "annonce":
         constats.vers_l_annonce(fiche, request.user, _entier(request.POST.get("vue")))
@@ -78,13 +99,36 @@ def _geste(request, maison, fiche):
     return ancre
 
 
-def _reponses(fiche):
+def _reponses(fiche, agent):
     from . import espace
     lignes = constats.reponses(fiche)
     for ligne in lignes:
         compte = getattr(ligne["personne"], "compte", None)
         ligne["ouvert"] = bool(compte and espace.ouvert(compte))
+        ligne["sans_reponse"] = not ligne["exact"] and not ligne["remarques"]
+        ligne["message"] = constats.message_de_remise(agent, ligne["personne"])
     return lignes
+
+
+def _apercu(maison, fiche):
+    """L'adresse de « voir ce qu'il verra », pour la première personne inscrite sur la maison."""
+    lien = next(iter(constats.inscrits(maison)), None)
+    if lien is None or fiche is None or not fiche.scelle_le:
+        return ""
+    return reverse("espace_apercu_constat_ancien", args=[lien.personne_id, maison.pk, fiche.pk])
+
+
+@reserve_a_l_agence
+def constat_preuve(request, pk, numero):
+    """Le constat scellé et ce que le vendeur en a répondu, sur une page à imprimer ou à enregistrer en PDF."""
+    maison = get_object_or_404(a_lui(Maison.objects.all(), request.user), pk=pk)
+    fiche = get_object_or_404(maison.constats.filter(scelle_le__isnull=False), pk=numero)
+    lignes = [z for z in constats.zones(fiche) if z["vues"] or z["absente"] or z["pas_vue"] or z["pas_reprise"]]
+    return render(request, "agence/constat_preuve.html", {
+        "maison": maison, "constat": fiche, "zones": lignes, "objets": list(fiche.objets.all()),
+        "reponses": constats.reponses(fiche) if fiche.remis_le else [], "intact": constats.intact(fiche),
+        "maintenant": timezone.now(), "nombre": sum(len(z["vues"]) for z in lignes),
+        "inscrits": constats.inscrits(maison)})
 
 
 @reserve_a_l_agence
@@ -95,24 +139,27 @@ def constat(request, pk, numero=None):
     ancien = None
     if numero is not None:  # un constat d'avant : il se relit, il ne se touche plus
         ancien = get_object_or_404(maison.constats.filter(scelle_le__isnull=False), pk=numero)
-        if request.method == "POST" or ancien == fiche:
+        if ancien == fiche or (request.method == "POST" and request.POST.get("action") not in AVEC_LE_VENDEUR):
             return redirect("constat", maison.pk)
     erreur, ancre = "", ""
     discret = request.headers.get("X-Requested-With") == "fetch"  # un lieu noté sans recharger l'écran
     if request.method == "POST":
         zone = request.POST.get("zone", "")
         try:
-            ancre = _geste(request, maison, fiche)
+            ancre = _avec_le_vendeur(request, maison, ancien) if ancien else _geste(request, maison, fiche)
         except ValidationError as refus:
             erreur = refus.messages[0]
             if discret:
                 return JsonResponse({"erreur": erreur}, status=400)
             fiche = constats.courant(maison)
-            ancre = "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes"}.get(
-                request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else ""))
+            ancre = ("remise" if request.POST.get("action") in AVEC_LE_VENDEUR else
+                     "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes"}.get(
+                         request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else "")))
         else:
             if discret:
                 return JsonResponse({"fait": True})
+            if ancre == "suivant":
+                return redirect("constat", maison.pk)
             return redirect(request.path + ancre)
     montre = ancien or fiche
     lignes = constats.zones(montre) if montre else []
@@ -132,11 +179,14 @@ def constat(request, pk, numero=None):
                      reverse("constat_ancien", args=[maison.pk, c.pk])} for c in maison.constats.all() if c != montre],
         "saisie": request.POST if erreur else {},
         "qualites": Constat._meta.get_field("relue_qualite").choices,
-        "reponses": _reponses(montre) if montre and montre.remis_le else [],
+        "reponses": _reponses(montre, request.user) if montre and montre.remis_le else [],
+        "a_lire": bool(montre and montre.remis_le and montre.avis.filter(exact=False, lu_le__isnull=True).exists()),
+        "dernier_remis": bool(montre and montre.remis_le and constats.remis(maison)[0].pk == montre.pk),
+        "ailleurs": [a for a in constats.a_lire(maison) if montre is None or a.constat_id != montre.pk][:1],
         "en_attente": bool(montre and montre.remis_le and any(
             not r["exact"] and not r["remarques"] for r in constats.reponses(montre))),
-        "message_remise": constats.message_de_remise(request.user) if montre and montre.remis_le else "",
-        "a_lire": bool(montre and montre.remis_le and montre.avis.filter(exact=False, lu_le__isnull=True).exists())})
+        "moyens": constats.MOYENS.items(), "vendeur_apercu": _apercu(maison, montre),
+        "liste_notaire": constats.liste_pour_le_notaire(montre) if montre and montre.scelle_le else ""})
 
 
 @reserve_a_l_agence

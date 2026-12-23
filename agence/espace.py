@@ -506,7 +506,9 @@ def _constat(personne, maison):
     if fiche is None:
         return None
     reponse = constats.reponse_de(fiche, personne)
-    return {"fiche": fiche, "exact": reponse["exact"], "remarque": bool(reponse["remarques"])}
+    remarques = reponse["remarques"]
+    return {"fiche": fiche, "exact": reponse["exact"], "remarque": bool(remarques),
+            "repondu": bool(remarques and remarques[-1].lu_le)}
 
 
 def carnet(personne, maison, maintenant=None):
