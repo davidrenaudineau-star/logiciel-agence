@@ -19,7 +19,8 @@ from django.core.exceptions import ValidationError
 from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 
@@ -66,13 +67,16 @@ ZONES = (
 )
 NOMS = {zone[0]: zone[1] for zone in ZONES}
 FACULTATIVES = {zone[0] for zone in ZONES if zone[3]}
-LOCALISEES = {"defauts", "chambres"}  # chaque vue peut dire où elle a été prise ; pour un défaut, elle le doit
+HEIC = (b"heic", b"heix", b"hevc", b"mif1", b"msf1", b"avif")
+A_TAIRE = (b"udta", b"meta", b"uuid")  # là où un appareil écrit le lieu de prise de vue
+A_OUVRIR = (b"moov", b"trak", b"mdia", b"minf", b"moof", b"traf")
 
 # Ce qu'un vendeur laisse ou emporte le plus souvent : proposé d'un toucher, pour ne rien taper sur place.
 PROPOSES = ("Four", "Plaque de cuisson", "Hotte", "Lave-vaisselle", "Réfrigérateur", "Poêle ou insert", "Luminaires",
             "Rideaux et tringles", "Meubles et miroirs de salle de bains", "Dressings et placards aménagés",
             "Climatiseurs", "Alarme", "Moteur du portail et télécommandes", "Abri de jardin",
-            "Robot et bâche de la piscine", "Bois ou fioul restant")
+            "Robot et bâche de la piscine", "Bois ou fioul restant", "Volets roulants et leurs télécommandes",
+            "Antenne ou parabole", "Cuve de récupération d’eau")
 
 
 def courant(maison):
@@ -94,22 +98,32 @@ def _prendre(constat):
     return frais
 
 
-@transaction.atomic
 def commencer(maison, auteur):
     """Le premier constat, ou le suivant : il part de ce que le précédent disait de la maison."""
-    pieces._verrouiller(maison)
-    dernier = courant(maison)
-    if dernier and not dernier.scelle_le:
-        return dernier
-    constat = Constat.objects.create(maison=maison, commence_par=auteur, suite_de=dernier,
-                                     sans_objet=dernier.sans_objet if dernier else
-                                     ("piscine" if maison.piscine is False else ""),
-                                     cles=dernier.cles if dernier else "")
-    if dernier:
-        ObjetConstat.objects.bulk_create([ObjetConstat(constat=constat, nom=o.nom, sort=o.sort)
-                                          for o in dernier.objets.all()])
-    Journal.objects.create(auteur=auteur, par_ia=False, action="constat de la maison commencé", objet=f"Maison {maison.pk}")
-    return constat
+    try:
+        with transaction.atomic():
+            pieces._verrouiller(maison)
+            dernier = courant(maison)
+            if dernier and not dernier.scelle_le:
+                return dernier
+            constat = Constat.objects.create(
+                maison=maison, commence_par=auteur, suite_de=dernier,
+                sans_objet=dernier.sans_objet if dernier else ("piscine" if maison.piscine is False else ""),
+                pas_vues=_motifs(dernier) if dernier else {}, cles=dernier.cles if dernier else "")
+            if dernier:
+                ObjetConstat.objects.bulk_create([ObjetConstat(constat=constat, nom=o.nom, sort=o.sort)
+                                                  for o in dernier.objets.all()])
+            Journal.objects.create(auteur=auteur, par_ia=False, action="constat de la maison commencé",
+                                   objet=f"Maison {maison.pk}")
+            return constat
+    except IntegrityError:  # deux appuis en même temps : le constat ouvert par l'autre est le bon
+        return courant(maison)
+
+
+def _motifs(constat):
+    """Les zones pas vues et leur motif ; rien si ce champ a été abîmé (le scellé le dira)."""
+    brut = constat.pas_vues
+    return {cle: str(motif) for cle, motif in brut.items() if cle in NOMS and motif} if isinstance(brut, dict) else {}
 
 
 def absentes(constat):
@@ -184,40 +198,46 @@ def _boites(fichier, debut, fin):
         position += taille
 
 
-def _video(fichier):
-    """Une vraie vidéo de téléphone, recopiée sans le lieu de prise de vue que l'appareil y écrit.
+def _taire(copie, debut, fin, profondeur=0):
+    """Efface ce qui peut porter le lieu de prise de vue, où que ce soit dans le film : la boîte devient « free » et
+    son contenu des zéros. Le lecteur la saute, et rien ne se décale dans le fichier."""
+    if profondeur > 8:
+        raise ValueError("trop de boîtes imbriquées")
+    for genre, position, contenu, limite in list(_boites(copie, debut, fin)):
+        if genre in A_TAIRE:
+            copie.seek(position + 4)
+            copie.write(b"free")
+            copie.seek(contenu)
+            reste = limite - contenu
+            while reste > 0:
+                copie.write(b"\x00" * min(reste, 1024 * 1024))
+                reste -= 1024 * 1024
+        elif genre in A_OUVRIR:
+            _taire(copie, contenu, limite, profondeur + 1)
 
-    Les boîtes qui portent le lieu (« udta » et « meta », dans le film et dans chaque piste) sont rebaptisées
-    « free » : le lecteur les saute, et rien ne se décale dans le fichier."""
+
+def _video(fichier):
+    """Une vraie vidéo de téléphone, recopiée sans le lieu de prise de vue que l'appareil y écrit."""
     if fichier.size > VIDEO_TAILLE:
         raise ValidationError("Cette vidéo dépasse 80 Mo : filmez une pièce à la fois, une minute au plus.")
     fichier.seek(0)
     marque = fichier.read(12)[8:12]
-    if marque in (b"heic", b"heix", b"hevc", b"mif1", b"msf1", b"avif"):
-        raise ValidationError("Cette photo est au format HEIC, que le constat ne lit pas : dans les réglages de "
-                              "l’appareil photo, choisissez « le plus compatible », puis reprenez-la.")
     if marque not in VIDEOS:
         raise ValidationError("Cette vidéo n’est pas lue : filmez-la avec l’appareil photo du téléphone (MP4 ou MOV).")
     copie = tempfile.TemporaryFile()
-    fichier.seek(0)
-    for morceau in fichier.chunks():
-        copie.write(morceau)
     try:
-        film = [b for b in _boites(copie, 0, fichier.size) if b[0] == b"moov"]
-        if not film:
+        fichier.seek(0)
+        for morceau in fichier.chunks():
+            copie.write(morceau)
+        if not any(genre == b"moov" for genre, _, _, _ in _boites(copie, 0, fichier.size)):
             raise ValueError("pas de film")
-        a_taire = []
-        for genre, position, contenu, fin in _boites(copie, film[0][2], film[0][3]):
-            if genre in (b"udta", b"meta"):
-                a_taire.append(position)
-            elif genre == b"trak":
-                a_taire += [p for g, p, _, _ in _boites(copie, contenu, fin) if g in (b"udta", b"meta")]
-        for position in a_taire:
-            copie.seek(position + 4)
-            copie.write(b"free")
+        _taire(copie, 0, fichier.size)
     except (ValueError, struct.error):
         copie.close()
         raise ValidationError("Cette vidéo est abîmée ou incomplète : filmez-la de nouveau.")
+    except Exception:
+        copie.close()
+        raise
     copie.seek(0)
     return File(copie), VIDEOS[marque]
 
@@ -236,6 +256,9 @@ def _genre(fichier):
     fichier.seek(0)
     debut = fichier.read(12)
     fichier.seek(0)
+    if debut[4:8] == b"ftyp" and debut[8:12] in HEIC:
+        raise ValidationError("Cette photo est au format HEIC, que le constat ne lit pas : dans les réglages de "
+                              "l’appareil photo, choisissez « le plus compatible », puis reprenez-la.")
     if debut[4:8] == b"ftyp":  # MP4 ou MOV : ce que filme un téléphone
         return "video", _somme(fichier)
     if fichier.size > pieces.TAILLE_MAXIMUM:
@@ -299,16 +322,16 @@ def ajouter(constat, auteur, zone, fichiers, maintenant=None):
         for ouvert in ouverts:
             ouvert.close()
     if ajoutees:
-        _zone_vue(constat, zone)  # une vue dans une zone dite absente ou pas vue : elle l'a donc été
+        _zone_vue(constat, zone, garder_le_motif=True)  # une vue dans une zone dite absente : elle existe donc
         Journal.objects.create(auteur=auteur, par_ia=False, action="vues ajoutées au constat",
                                objet=f"Maison {constat.maison_id}", detail=f"{NOMS[zone]} : {len(ajoutees)}")
     return ajoutees
 
 
-def _zone_vue(constat, zone):
+def _zone_vue(constat, zone, garder_le_motif=False):
     cles = absentes(constat) - {zone}
     constat.sans_objet = ",".join(cle for cle in NOMS if cle in cles)
-    constat.pas_vues = {cle: motif for cle, motif in constat.pas_vues.items() if cle != zone}
+    constat.pas_vues = {cle: motif for cle, motif in _motifs(constat).items() if cle != zone or garder_le_motif}
     constat.save(update_fields=["sans_objet", "pas_vues"])
 
 
@@ -346,18 +369,23 @@ def marquer(constat, zone, absente=True):
 
 @transaction.atomic
 def passer(constat, zone, motif):
-    """« Pas vue ce jour » : la zone existe, mais l'agent n'a pas pu y entrer. Il dit pourquoi, et c'est écrit."""
+    """« Pas vue ce jour » : la zone, ou une partie d'elle, existe mais l'agent n'a pas pu y entrer. Il dit
+    laquelle et pourquoi, et c'est écrit dans le constat."""
     constat = _prendre(constat)
-    if zone not in NOMS:
+    if zone not in NOMS or zone == "defauts":
         raise ValidationError("Choisissez la zone de la maison.")
-    motif = " ".join((motif or "").split())[:80]
-    if not motif:
-        raise ValidationError("Dites en quelques mots pourquoi : cave fermée à clé, combles sans trappe…")
-    if constat.vues.filter(zone=zone).exists():
-        raise ValidationError("Cette zone a déjà des vues : retirez-les d’abord.")
-    _zone_vue(constat, zone)
-    constat.pas_vues = {**constat.pas_vues, zone: motif}
-    constat.save(update_fields=["pas_vues"])
+    motif = _propre(motif)[:80]
+    if sum(1 for lettre in motif if lettre.isalpha()) < 5:
+        raise ValidationError("Dites en quelques mots quoi et pourquoi : cave fermée à clé, combles sans trappe…")
+    cles = absentes(constat) - {zone}
+    constat.sans_objet = ",".join(cle for cle in NOMS if cle in cles)
+    constat.pas_vues = {**_motifs(constat), zone: motif}
+    constat.save(update_fields=["sans_objet", "pas_vues"])
+
+
+def _propre(texte):
+    """Un texte court, sans caractère invisible, aux espaces simples."""
+    return " ".join("".join(c if c.isprintable() else " " for c in (texte or "")).split())
 
 
 @transaction.atomic
@@ -367,7 +395,7 @@ def legender(constat, vue_pk, legende):
     vue = constat.vues.filter(pk=vue_pk).first()
     if vue is None:
         raise ValidationError("Cette vue n’est plus dans le constat.")
-    vue.legende = " ".join((legende or "").split())[:60]
+    vue.legende = _propre(legende)[:60]
     if not vue.legende and vue.zone == "defauts":
         raise ValidationError("Dites où se trouve ce défaut : pignon nord, chambre 2, plafond de la cuisine…")
     vue.save(update_fields=["legende"])
@@ -375,19 +403,20 @@ def legender(constat, vue_pk, legende):
 
 
 @transaction.atomic
-def noter(constat, compteurs, remarques, cles=""):
+def noter(constat, compteurs, remarques, cles="", relue_avec=""):
     constat = _prendre(constat)
-    constat.compteurs = " ".join((compteurs or "").split())[:200]
-    constat.cles = " ".join((cles or "").split())[:120]
+    constat.compteurs = _propre(compteurs)[:200]
+    constat.cles = _propre(cles)[:120]
+    constat.relue_avec = _propre(relue_avec)[:120]
     constat.remarques = (remarques or "").strip()[:2000]
-    constat.save(update_fields=["compteurs", "cles", "remarques"])
+    constat.save(update_fields=["compteurs", "cles", "relue_avec", "remarques"])
 
 
 @transaction.atomic
 def ajouter_un_objet(constat, nom, sort):
     """Une ligne de ce qui reste ou part. La même ligne redite change seulement de sort."""
     constat = _prendre(constat)
-    nom = " ".join((nom or "").split())[:80]
+    nom = _propre(nom)[:80]
     if not nom:
         raise ValidationError("Écrivez ce dont il s’agit : la cuisinière, les rideaux du séjour…")
     if sort not in ObjetConstat.Sort.values:
@@ -425,7 +454,7 @@ def propositions(constat):
 
 def zones(constat):
     """La liste de prises de vue, zone par zone : ses vues, et si elle manque encore."""
-    vues, hors = {}, absentes(constat)
+    vues, hors, motifs = {}, absentes(constat), _motifs(constat)
     for vue in constat.vues.all():
         vues.setdefault(vue.zone, []).append(vue)
     lignes = []
@@ -434,22 +463,31 @@ def zones(constat):
         for vue in siennes:
             vue.doutes = [ALERTES[a] for a in vue.alertes.split(",") if a in ALERTES]
             vue.sans_lieu = cle == "defauts" and not vue.legende
-        motif = constat.pas_vues.get(cle, "")
+        motif = motifs.get(cle, "")
         reglee = bool(siennes) or cle in hors or bool(motif)
         lignes.append({"cle": cle, "nom": nom, "quoi": quoi, "vues": siennes, "absente": cle in hors and not siennes,
-                       "pas_vue": "" if siennes else motif, "facultative": facultative, "publiable": publiable,
-                       "localisee": cle in LOCALISEES,
-                       "inchangee": constat.suite_de if constat.suite_de_id and not reglee else None,
+                       "pas_vue": motif, "facultative": facultative, "publiable": publiable,
+                       "pas_reprise": constat.suite_de if constat.suite_de_id and not reglee else None,
                        "manque": not reglee and not constat.suite_de_id,
                        "a_refaire": sum(1 for vue in siennes if vue.alertes)})
     return lignes
 
 
+def _a_change(constat):
+    """Un constat suivant dit quelque chose de neuf : une vue, une remarque, ou une ligne qui a bougé."""
+    avant = [(o.nom, o.sort) for o in constat.suite_de.objets.all()]
+    return (constat.vues.exists() or bool(constat.remarques)
+            or [(o.nom, o.sort) for o in constat.objets.all()] != avant)
+
+
 def manques(constat):
     """Ce qui empêche de sceller, avec l'endroit de l'écran où le régler : (texte, ancre)."""
     lignes = [(z["nom"], f"zone-{z['cle']}") for z in zones(constat) if z["manque"]]
-    if constat.suite_de_id and not constat.vues.exists():
-        lignes.append(("Au moins une vue de ce qui a changé dans la maison", "zone-" + ZONES[0][0]))
+    if constat.suite_de_id:
+        if not _a_change(constat):
+            lignes.append(("Dire ce qui a changé : une vue, une ligne ou une remarque", "zone-" + ZONES[0][0]))
+    elif not lignes and not constat.vues.exists():
+        lignes.append(("Au moins une vue de la maison", "zone-" + ZONES[0][0]))
     sans_lieu = constat.vues.filter(zone="defauts", legende="").count()
     if sans_lieu:
         lignes.append((f"Dire où se trouve {'chaque défaut' if sans_lieu > 1 else 'le défaut'} photographié", "zone-defauts"))
@@ -464,11 +502,12 @@ def _empreinte(constat):
     """Une seule empreinte pour tout le constat : changer une vue, une date, une ligne ou un mot la changerait."""
     total = hashlib.sha256()
     morceaux = [f"maison {constat.maison_id}", f"constat {constat.pk}", f"suite de {constat.suite_de_id or ''}",
+                constat.suite_de.empreinte if constat.suite_de_id else "", f"commencé par {constat.commence_par_id}",
                 _instant(constat.commence_le), _instant(constat.scelle_le), f"par {constat.scelle_par_id or ''}",
-                constat.compteurs, constat.cles, constat.remarques, constat.sans_objet,
-                json.dumps(constat.pas_vues, sort_keys=True, ensure_ascii=False)]
+                constat.compteurs, constat.cles, constat.relue_avec, constat.remarques, constat.sans_objet,
+                json.dumps(constat.pas_vues, sort_keys=True, ensure_ascii=False, default=str)]
     morceaux += ["|".join((str(v.pk), v.zone, v.genre, v.empreinte, v.rangee, v.fichier, _instant(v.deposee_le),
-                           _instant(v.prise_le), v.legende)) for v in constat.vues.order_by("pk")]
+                           _instant(v.prise_le), v.legende, v.nom, v.alertes)) for v in constat.vues.order_by("pk")]
     morceaux += [f"{o.nom}|{o.sort}" for o in constat.objets.order_by("pk")]
     for morceau in morceaux:
         total.update(morceau.encode() + b"\x00")
@@ -491,10 +530,16 @@ def sceller(constat, auteur, maintenant=None):
     return constat
 
 
-def intact(constat):
-    """Vrai si le constat scellé est tel qu'au jour du scellé : ce qui est écrit, et chaque fichier gardé, relu."""
-    if not constat.scelle_le or constat.empreinte != _empreinte(constat):
+def intact(constat, relire=True):
+    """Vrai si le constat scellé correspond à l'empreinte prise au scellé : ce qui est écrit, et chaque fichier gardé.
+
+    relire=False se contente, pour les fichiers, d'une relecture faite dans les cinq dernières minutes : relire
+    plusieurs vidéos à chaque affichage de l'écran serait lourd."""
+    if not constat.scelle_le or not isinstance(constat.pas_vues, dict) or constat.empreinte != _empreinte(constat):
         return False
+    cle = f"constat-fichiers-{constat.pk}-{constat.empreinte}"
+    if not relire and cache.get(cle):
+        return True
     for vue in constat.vues.all():
         try:
             with default_storage.open(vue.fichier) as contenu:
@@ -502,6 +547,7 @@ def intact(constat):
                     return False
         except OSError:
             return False
+    cache.set(cle, True, 300)
     return True
 
 
@@ -540,5 +586,8 @@ def resume(maison):
     nombre = constat.vues.count()
     if constat.scelle_le:
         return f"Scellé le {jour_mois(timezone.localdate(constat.scelle_le))} · {nombre} vue{'s' if nombre > 1 else ''}"
-    reste = len([z for z in zones(constat) if z["manque"]])
-    return f"En cours · {nombre} vue{'s' if nombre > 1 else ''}" + (f" · {reste} zone{'s' if reste > 1 else ''} à faire" if reste else " · prêt à sceller")
+    zones_a_faire = len([z for z in zones(constat) if z["manque"]])
+    points = len(manques(constat))
+    suite = (f" · {zones_a_faire} zone{'s' if zones_a_faire > 1 else ''} à faire" if zones_a_faire else
+             f" · {points} point{'s' if points > 1 else ''} à régler" if points else " · prêt à sceller")
+    return f"En cours · {nombre} vue{'s' if nombre > 1 else ''}" + suite

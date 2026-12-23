@@ -850,6 +850,7 @@ class Constat(models.Model):
     pas_vues = models.JSONField(default=dict, blank=True)  # zone -> pourquoi elle n'a pas pu être vue ce jour-là
     compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là, si on les a lus
     cles = models.CharField(max_length=120, blank=True)  # les clés et télécommandes confiées à l'agence
+    relue_avec = models.CharField(max_length=120, blank=True)  # avec qui la liste de ce qui reste ou part a été relue
     remarques = models.TextField(blank=True)  # les défauts visibles, dits par écrit
     scelle_le = models.DateTimeField(null=True, blank=True)
     scelle_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
@@ -861,13 +862,18 @@ class Constat(models.Model):
         constraints = [models.UniqueConstraint(fields=["maison"], condition=models.Q(scelle_le__isnull=True),
                                                name="un_seul_constat_ouvert")]
 
+    def delete(self, *args, **kwargs):
+        if self.scelle_le:
+            raise models.ProtectedError("Un constat scellé ne se supprime pas.", {self})
+        return super().delete(*args, **kwargs)
+
 
 class VueConstat(models.Model):
     class Genre(models.TextChoices):
         PHOTO = "photo", "Photo"
         VIDEO = "video", "Vidéo"
 
-    constat = models.ForeignKey(Constat, on_delete=models.CASCADE, related_name="vues")
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="vues")
     zone = models.CharField(max_length=30)
     genre = models.CharField(max_length=10, choices=Genre.choices, default=Genre.PHOTO)
     fichier = models.CharField(max_length=300)
@@ -890,7 +896,7 @@ class ObjetConstat(models.Model):
         PART = "part", "Part avec le vendeur"
         A_VOIR = "a_voir", "À décider plus tard"
 
-    constat = models.ForeignKey(Constat, on_delete=models.CASCADE, related_name="objets")
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="objets")
     nom = models.CharField(max_length=80)
     sort = models.CharField(max_length=10, choices=Sort.choices, default=Sort.A_VOIR)
 

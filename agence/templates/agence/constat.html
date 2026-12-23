@@ -6,15 +6,15 @@
 {% if ancien %}<a class="retour" href="{% url 'constat' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>Le dernier constat</a>
 {% else %}<a class="retour" href="{% url 'fiche_maison' maison.pk %}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>La maison</a>{% endif %}
 <header class="tete">
-<p class="etiquette">{{ maison.adresse }}{% if constat.scelle_le %} · Scellé{% endif %}</p>
+<p class="etiquette">{{ maison.adresse }}{% if constat.scelle_le %} · <b class="constat-etat">Scellé</b>{% endif %}</p>
 <h1>Constat de la maison</h1>
 {% if not constat %}<p class="guide guide--petit">Ce que vous voyez de la maison le jour où vous la prenez en mandat : des photos datées, zone par zone, et ce que le vendeur laisse ou emporte. Comptez quarante minutes sur place.</p>
-{% elif constat.scelle_le %}<p class="guide guide--petit">Scellé le {{ constat.scelle_le|jour_long }} à <span class="insecable">{{ constat.scelle_le|date:"H \h i" }}</span> par {{ constat.scelle_par.get_full_name|default:constat.scelle_par.username }}. {{ nombre }} vue{{ nombre|pluralize }}. Il ne change plus.</p>
-{% elif reste %}<p class="guide guide--petit">Encore {{ reste }} zone{{ reste|pluralize }} sur {{ zones|length }}. Suivez la liste, pièce après pièce : chaque dépôt est daté.</p>
-{% elif manques %}<p class="guide guide--petit">Les photos y sont : {{ nombre }} vue{{ nombre|pluralize }}. Un dernier point à régler avant de sceller, en bas de page.</p>
-{% elif constat.suite_de %}<p class="guide guide--petit">{{ nombre }} vue{{ nombre|pluralize }} de ce qui a changé. Quand tout y est, scellez en bas de page.</p>
-{% else %}<p class="guide guide--petit">Tout y est : {{ nombre }} vue{{ nombre|pluralize }}. Regardez les photos signalées, puis scellez en bas de page.</p>{% endif %}
-{% if constat.suite_de and not constat.scelle_le %}<p class="note note--bloc">Ce constat complète <a href="{% url 'constat_ancien' maison.pk constat.suite_de.pk %}">celui du {{ constat.suite_de.scelle_le|date:"j F Y" }}</a> : ne reprenez que ce qui a changé. Le reste y renvoie.</p>{% endif %}
+{% elif constat.scelle_le %}<p class="guide guide--petit">Scellé le {{ constat.scelle_le|date:"l j F Y" }} à <span class="insecable">{{ constat.scelle_le|date:"H \h i" }}</span> par {{ constat.scelle_par.get_full_name|default:constat.scelle_par.username }}. {{ nombre }} vue{{ nombre|pluralize }}. Il ne change plus.{% if constat.suite_de %} Il complète <a href="{% url 'constat_ancien' maison.pk constat.suite_de.pk %}">celui du {{ constat.suite_de.scelle_le|date:"j F Y" }}</a>.{% endif %}</p>
+{% elif constat.suite_de %}<p class="guide guide--petit">Ce constat complète <a href="{% url 'constat_ancien' maison.pk constat.suite_de.pk %}">celui du {{ constat.suite_de.scelle_le|date:"j F Y" }}</a> : il ne montre que ce que vous reprenez aujourd’hui.</p>
+{% elif reste %}<p class="guide guide--petit"><a href="#zone-{{ zone_a_faire }}">Encore {{ reste }} zone{{ reste|pluralize }} sur {{ zones|length }}.</a> Suivez la liste, pièce après pièce : chaque dépôt est daté.</p>
+{% elif manques %}<p class="guide guide--petit">Il reste un point à régler avant de sceller : il est en bas de page.</p>
+{% elif a_refaire %}<p class="guide guide--petit">Tout y est : {{ nombre }} vue{{ nombre|pluralize }}. Regardez les photos signalées, puis scellez en bas de page.</p>
+{% else %}<p class="guide guide--petit">Tout y est : {{ nombre }} vue{{ nombre|pluralize }}. Scellez en bas de page.</p>{% endif %}
 {% if a_refaire and not constat.scelle_le %}<a class="pastille pastille--retard constat-alerte" href="#zone-{{ zone_a_refaire }}">{{ a_refaire }} photo{{ a_refaire|pluralize }} à refaire ?</a>{% endif %}
 </header>
 {% if erreur %}<p class="erreur erreur--bloc" role="alert" id="refus">{{ erreur }}{% if ancre_erreur %} <a href="#{{ ancre_erreur }}">Y retourner</a>{% endif %}</p>{% endif %}
@@ -23,45 +23,47 @@
 <ul class="constat-promesse">
 <li>Une liste de prises de vue vous guide dans la maison, de la façade aux défauts visibles.</li>
 <li>Une photo sombre, trop petite ou floue est signalée tout de suite, tant que vous êtes sur place.</li>
-<li>Pas de réseau ? Photographiez avec l’appareil du téléphone et déposez au retour : la date de l’appareil est gardée.</li>
+<li>Pas de réseau ? Photographiez avec l’appareil du téléphone, triez par pièce dans la galerie et déposez au retour : la date de prise de vue des photos est gardée.</li>
 <li>Une fois scellé, le constat ne change plus : il garde ce que vous avez vu ce jour-là, à sa date.</li>
 </ul>
 <form method="post" class="saisie">{% csrf_token %}
 <div class="actions actions--collees"><button type="submit" name="action" value="commencer" class="bouton bouton--plein">Commencer le constat</button></div></form>
 
 {% else %}
-{% for z in zones %}{% if not constat.scelle_le or z.vues or z.absente or z.pas_vue or z.inchangee %}
-<section class="zone{% if not z.vues and z.absente or not z.vues and z.pas_vue or z.inchangee %} zone--reglee{% endif %}" id="zone-{{ z.cle }}" aria-labelledby="t-{{ z.cle }}">
+{% for z in zones %}{% if not constat.scelle_le or z.vues or z.absente or z.pas_vue or z.pas_reprise %}
+<section class="zone{% if not z.vues %}{% if z.absente or z.pas_vue or z.pas_reprise %} zone--reglee{% endif %}{% endif %}" id="zone-{{ z.cle }}" aria-labelledby="t-{{ z.cle }}">
 <div class="zone__tete"><h2 id="t-{{ z.cle }}">{{ z.nom }}</h2>{% if z.vues %}<span class="zone__compte">{{ z.vues|length }}</span>{% endif %}</div>
 {% if z.absente %}<p class="zone__etat">{% if z.cle == "defauts" %}Aucun défaut photographié ce jour{% else %}La maison n’en a pas{% endif %}</p>
-{% elif z.pas_vue %}<p class="zone__etat">Pas vue ce jour : {{ z.pas_vue }}</p>
-{% elif z.inchangee %}<p class="zone__etat">Inchangée depuis <a href="{% url 'constat_ancien' maison.pk z.inchangee.pk %}#zone-{{ z.cle }}">le constat du {{ z.inchangee.scelle_le|jour_mois }}</a></p>{% endif %}
-{% if not constat.scelle_le and not z.absente and not z.pas_vue and not z.inchangee %}<p class="zone__quoi">{{ z.quoi }}</p>{% endif %}
-{% if z.vues %}<ul class="vues{% if z.localisee %} vues--lieu{% endif %}">{% for vue in z.vues %}
+{% elif z.pas_vue %}<p class="zone__etat">{% if z.vues %}Pas vu ce jour dans cette zone{% else %}Pas vue ce jour{% endif %} : {{ z.pas_vue }}</p>
+{% elif z.pas_reprise %}<p class="zone__etat zone__etat--renvoi">Pas reprise ce jour : voir <a href="{% url 'constat_ancien' maison.pk z.pas_reprise.pk %}#zone-{{ z.cle }}">le constat du {{ z.pas_reprise.scelle_le|jour_mois }}</a></p>{% endif %}
+{% if not constat.scelle_le and not z.absente and not z.pas_reprise %}{% if z.vues or not z.pas_vue %}<p class="zone__quoi">{{ z.quoi }}</p>{% endif %}{% endif %}
+{% if z.vues %}<ul class="vues">{% for vue in z.vues %}
 <li class="vues__une"><a href="{% url 'constat_vue' maison.pk vue.pk %}" aria-label="Ouvrir la {{ vue.get_genre_display|lower }} {{ forloop.counter }}, {{ z.nom }}">{% if vue.genre == "video" %}<span class="vues__video"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.500v9l7.500-4.500Z"/></svg>Vidéo</span>{% else %}<img src="{% url 'constat_vue' maison.pk vue.pk %}" alt="" loading="lazy">{% endif %}</a>
-<p class="vues__date">Déposée le {{ vue.deposee_le|date:"d/m/y" }}, <span class="insecable">{{ vue.deposee_le|date:"H \h i" }}</span>{% if vue.prise_le %}<br>Date de l’appareil : {{ vue.prise_le|date:"d/m/y" }}, <span class="insecable">{{ vue.prise_le|date:"H \h i" }}</span>{% endif %}</p>
+<p class="vues__date{% if not constat.scelle_le and not ancien %} vues__date--menu{% endif %}">Déposée le <span class="insecable">{{ vue.deposee_le|date:"j N Y" }}</span>, <span class="insecable">{{ vue.deposee_le|date:"H \h i" }}</span>{% if vue.prise_le %}<br>Date de l’appareil : <span class="insecable">{{ vue.prise_le|date:"j N Y" }}</span>, <span class="insecable">{{ vue.prise_le|date:"H \h i" }}</span>{% endif %}</p>
 {% if vue.doutes and not constat.scelle_le %}<p class="vues__doute">À refaire ? {{ vue.doutes|join:", "|capfirst }}</p>{% endif %}
-{% if z.localisee and not constat.scelle_le %}<form method="post" class="vues__lieu">{% csrf_token %}<input type="hidden" name="vue" value="{{ vue.pk }}"><input type="hidden" name="zone" value="{{ z.cle }}"><input type="hidden" name="action" value="legende">
-<input aria-label="Où a-t-elle été prise ?" name="legende" maxlength="60" value="{{ vue.legende }}" placeholder="{% if z.cle == 'defauts' %}Où ? Pignon nord…{% else %}Laquelle ? Chambre 2…{% endif %}"{% if vue.sans_lieu %} class="vues__lieu--attendu"{% endif %}><button type="submit" aria-label="Noter le lieu">OK</button></form>
+{% if not constat.scelle_le %}<form method="post" class="vues__lieu">{% csrf_token %}<input type="hidden" name="vue" value="{{ vue.pk }}"><input type="hidden" name="zone" value="{{ z.cle }}"><input type="hidden" name="action" value="legende">
+<input aria-label="Où a-t-elle été prise ?" name="legende" maxlength="60" value="{{ vue.legende }}" placeholder="{% if z.cle == 'defauts' %}Où ? Pignon nord…{% else %}Où ?{% endif %}"{% if vue.sans_lieu %} class="vues__lieu--attendu"{% endif %}><button type="submit" aria-label="Noter le lieu">OK</button></form>
 {% elif vue.legende %}<p class="vues__legende">{{ vue.legende }}</p>{% endif %}
-{% if not ancien %}{% if not constat.scelle_le or vue.genre == "photo" and z.publiable %}<details class="vues__menu"><summary aria-label="Ce que vous pouvez faire de cette vue"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.500" cy="12" r="1.300"/><circle cx="12" cy="12" r="1.300"/><circle cx="17.500" cy="12" r="1.300"/></svg></summary>
+{% if not ancien %}{% if not constat.scelle_le %}<details class="vues__menu"><summary aria-label="Ce que vous pouvez faire de cette vue"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.500" cy="12" r="1.300"/><circle cx="12" cy="12" r="1.300"/><circle cx="17.500" cy="12" r="1.300"/></svg></summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="vue" value="{{ vue.pk }}"><input type="hidden" name="zone" value="{{ z.cle }}">
 {% if vue.genre == "photo" and z.publiable %}<button type="submit" name="action" value="annonce" class="vues__menu-doux">Mettre dans l’annonce</button>{% endif %}
-{% if not constat.scelle_le %}<button type="submit" name="action" value="retirer">Retirer du constat</button>{% endif %}</form></details>{% endif %}{% endif %}
+<button type="submit" name="action" value="retirer">Retirer du constat</button></form></details>
+{% elif vue.genre == "photo" and z.publiable %}<form method="post" class="vues__annonce">{% csrf_token %}<input type="hidden" name="vue" value="{{ vue.pk }}"><input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="annonce">Mettre dans l’annonce</button></form>{% endif %}{% endif %}
 </li>{% endfor %}</ul>{% endif %}
-{% if not constat.scelle_le %}{% if z.absente or z.pas_vue %}
+{% if not constat.scelle_le %}{% if z.absente or z.pas_vue and not z.vues %}
 <form method="post" class="zone__gestes">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="presente" class="lien-discret">Revenir sur ce choix</button></form>
 {% else %}
 <form method="post" enctype="multipart/form-data" class="zone__gestes js-envoi-direct" id="f-{{ z.cle }}">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><input type="hidden" name="action" value="ajouter">
-<label class="bouton bouton--doux zone__ajout" for="id_fichier_{{ z.cle }}">{% if z.vues %}Ajouter des vues{% elif z.inchangee %}Photographier ce qui a changé{% else %}Prendre les photos{% endif %}</label>
+<label class="{% if z.pas_reprise %}lien-discret{% else %}bouton bouton--doux{% endif %} zone__ajout" for="id_fichier_{{ z.cle }}">{% if z.vues %}Ajouter des vues{% elif z.pas_reprise %}La reprendre en photo{% else %}Prendre les photos{% endif %}</label>
 <input class="zone__fichier" id="id_fichier_{{ z.cle }}" name="fichier" type="file" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime">
 <button type="submit" class="bouton bouton--doux zone__envoi">Envoyer</button>
 </form>
-{% if not z.vues and not z.inchangee %}<div class="zone__autres">{% if z.facultative %}<button type="submit" form="f-{{ z.cle }}" name="action" value="absente" formnovalidate class="lien-discret">{% if z.cle == "defauts" %}Aucun défaut visible{% else %}La maison n’en a pas{% endif %}</button>{% endif %}
-{% if z.cle != "defauts" %}<details class="zone__pas-vue"{% if ancre_erreur == "zone-"|add:z.cle and saisie.action == "pas_vue" %} open{% endif %}><summary>Pas pu la voir</summary>
+{% if not z.pas_reprise %}<div class="zone__autres">{% if z.facultative and not z.vues %}<form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="absente" class="lien-discret">{% if z.cle == "defauts" %}Aucun défaut à photographier ce jour{% else %}La maison n’en a pas{% endif %}</button></form>{% endif %}
+{% if z.pas_vue %}<form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}"><button type="submit" name="action" value="presente" class="lien-discret">Retirer cette mention</button></form>
+{% elif z.cle != "defauts" %}<details class="zone__pas-vue"{% if ancre_erreur == "zone-"|add:z.cle and saisie.action == "pas_vue" %} open{% endif %}><summary>{% if z.vues %}Une partie pas vue{% else %}Pas pu la voir{% endif %}</summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="zone" value="{{ z.cle }}">
-<label for="id_motif_{{ z.cle }}">Pourquoi ? Ce sera écrit dans le constat.</label>
-<div class="zone__motif"><input id="id_motif_{{ z.cle }}" name="motif" maxlength="80" placeholder="Fermé à clé, pas de trappe…"><button type="submit" name="action" value="pas_vue" class="bouton bouton--doux">Noter</button></div></form></details>{% endif %}</div>{% endif %}
+<label for="id_motif_{{ z.cle }}">Quoi, et pourquoi ? Ce sera écrit dans le constat.</label>
+<div class="zone__motif"><input id="id_motif_{{ z.cle }}" name="motif" maxlength="80" placeholder="{% if z.vues %}Combles, pas de trappe…{% else %}Fermé à clé…{% endif %}"><button type="submit" name="action" value="pas_vue" class="bouton bouton--doux">Noter</button></div></form></details>{% endif %}</div>{% endif %}
 {% endif %}{% endif %}
 </section>{% endif %}{% endfor %}
 
@@ -73,12 +75,13 @@
 {% for valeur, nom in sorts %}<button type="submit" name="sort" value="{{ valeur }}"{% if valeur == objet.sort %} aria-pressed="true"{% endif %}>{% if valeur == "reste" %}Reste{% elif valeur == "part" %}Part{% else %}Plus tard{% endif %}</button>{% endfor %}
 <details class="objets__retrait"><summary aria-label="Retirer {{ objet.nom }} de la liste"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></summary><button type="submit" name="action" value="objet_retirer">Retirer la ligne</button></details></form>{% endif %}</li>{% endfor %}</ul>
 {% elif constat.scelle_le %}<p class="zone__quoi">Rien n’a été noté.</p>{% endif %}
+{% if constat.scelle_le %}<p class="zone__etat zone__etat--relue">{% if constat.relue_avec %}Liste relue à voix haute avec {{ constat.relue_avec }}{% else %}Liste non relue avec le vendeur{% endif %}</p>{% endif %}
 {% if propositions %}<ul class="objets objets--proposes" aria-label="Lignes courantes à ajouter">{% for nom in propositions %}<li><span class="objets__nom">{{ nom }}</span>
 <form method="post" class="objets__choix">{% csrf_token %}<input type="hidden" name="nom" value="{{ nom }}"><input type="hidden" name="action" value="objet">
 <button type="submit" name="sort" value="reste" aria-label="{{ nom }} : reste">Reste</button><button type="submit" name="sort" value="part" aria-label="{{ nom }} : part">Part</button></form></li>{% endfor %}</ul>{% endif %}
 {% if not constat.scelle_le %}<form method="post" class="objets__ajout">{% csrf_token %}
 <p class="champ"><label for="id_nom"><span>Autre chose</span></label><input id="id_nom" name="nom" maxlength="80" placeholder="La cuisinière, les rideaux du séjour…" value="{% if ancre_erreur == 'objets' %}{{ saisie.nom }}{% endif %}"></p>
-<div class="objets__sorts"><button type="submit" name="sort" value="reste" class="bouton bouton--doux">Il reste</button><button type="submit" name="sort" value="part" class="bouton bouton--doux">Il part</button><button type="submit" name="sort" value="a_voir" class="lien-discret">Plus tard</button></div>
+<div class="objets__sorts"><button type="submit" name="sort" value="a_voir" class="lien-discret objets__tard">Plus tard</button><button type="submit" name="sort" value="reste" class="bouton bouton--doux">Il reste</button><button type="submit" name="sort" value="part" class="bouton bouton--doux">Il part</button></div>
 <input type="hidden" name="action" value="objet"></form>{% endif %}
 </section>
 
@@ -88,23 +91,28 @@
 {% else %}
 <form method="post" class="saisie saisie--empile constat-notes">{% csrf_token %}
 <div class="groupe">
+<p class="champ"><label for="id_relue"><span>Liste relue à voix haute avec</span><i>le nom du vendeur, si vous avez relu avec lui ce qui reste et ce qui part</i></label><input id="id_relue" name="relue_avec" maxlength="120" value="{{ constat.relue_avec }}"></p>
 <p class="champ"><label for="id_cles"><span>Clés et télécommandes confiées</span><i>combien, et lesquelles</i></label><textarea id="id_cles" name="cles" rows="2" maxlength="120" class="js-grandit">{{ constat.cles }}</textarea></p>
-<p class="champ"><label for="id_remarques"><span>Ce que vous avez remarqué</span><i>ce que le vendeur vous a dit, qui était présent, ce qui ne se photographie pas</i></label><textarea id="id_remarques" name="remarques" rows="3" maxlength="2000" class="js-grandit">{{ constat.remarques }}</textarea></p>
-<p class="champ"><label for="id_compteurs"><span>Relevés des compteurs</span><i>facultatif : ils comptent surtout le jour de l’acte</i></label><textarea id="id_compteurs" name="compteurs" rows="2" maxlength="200" class="js-grandit">{{ constat.compteurs }}</textarea></p>
+<p class="champ"><label for="id_remarques"><span>Ce que vous avez remarqué</span><i>{% if constat.suite_de %}depuis le constat précédent : ce qui a changé, ce que le vendeur vous a dit{% else %}ce que le vendeur vous a dit, ce qui ne se photographie pas{% endif %}</i></label><textarea id="id_remarques" name="remarques" rows="3" maxlength="2000" class="js-grandit">{{ constat.remarques }}</textarea></p>
+<p class="champ"><label for="id_compteurs"><span>Relevés des compteurs</span><i>facultatif : ils comptent surtout le jour de l’acte</i></label><textarea id="id_compteurs" name="compteurs" rows="2" maxlength="200" class="js-grandit" placeholder="Eau 1 204 m³, électricité…">{{ constat.compteurs }}</textarea></p>
 </div>
 <button type="submit" name="action" value="noter" class="bouton bouton--doux bouton--large">Enregistrer ces notes</button></form>{% endif %}
 </section>
 
 {% if constat.scelle_le %}
-<p class="constat-scelle">{% if intact %}Vérifié à l’instant : ce qui est écrit et chaque fichier sont tels qu’au scellé.{% else %}Attention : ce constat ne correspond plus à son scellé. Prévenez le titulaire de la carte.{% endif %} Empreinte : <span class="constat-empreinte">{{ constat.empreinte|slice:":16" }}</span></p>
-{% if not ancien %}<details class="constat-suite"><summary class="bouton bouton--doux bouton--large">La maison a changé depuis</summary>
-<form method="post">{% csrf_token %}<p class="note">Travaux, dégât, mobilier parti : ouvrez un constat qui ne reprend que ce qui a changé. Celui-ci est gardé tel quel et reste consultable.</p>
-<button type="submit" name="action" value="nouveau" class="bouton bouton--doux bouton--large">Ouvrir un constat de ce qui a changé</button></form></details>{% endif %}
+<p class="constat-scelle">{% if intact %}Vérifié : ce qui est écrit et chaque fichier correspondent à l’empreinte prise au scellé.{% else %}Attention : ce constat ne correspond plus à son scellé. Prévenez le titulaire de la carte.{% endif %} Empreinte : <span class="constat-empreinte">{{ constat.empreinte|slice:":16" }}</span></p>
+{% if not ancien %}<details class="constat-suite"><summary class="bouton bouton--doux bouton--large">Compléter ou corriger par un constat suivant</summary>
+<form method="post">{% csrf_token %}<p class="note">Travaux, dégât, mobilier parti, oubli : le constat suivant ne reprend que ce que vous y mettez. Celui-ci est gardé tel quel et reste consultable.</p>
+<button type="submit" name="action" value="nouveau" class="bouton bouton--doux bouton--large">Ouvrir le constat suivant</button></form></details>{% endif %}
 {% else %}
-<form method="post" class="constat-fin" id="sceller">{% csrf_token %}
+<div class="constat-fin" id="sceller">
 {% if manques %}<div class="constat-reste"><p>Avant de sceller, il reste :</p><ul>{% for texte, ancre in manques %}<li><a href="#{{ ancre }}">{{ texte }}</a></li>{% endfor %}</ul></div>
-{% else %}<p class="note note--bloc">Une fois scellé, le constat ne change plus. Avant de quitter la maison, regardez les photos signalées.</p>{% endif %}
-<button type="submit" name="action" value="sceller" class="bouton bouton--plein bouton--large"{% if manques %} disabled{% endif %}>Sceller le constat</button></form>
+<button type="button" class="bouton bouton--plein bouton--large" disabled>Sceller le constat</button>
+{% else %}<details class="constat-sceller"><summary class="bouton bouton--plein bouton--large">Sceller le constat</summary>
+<form method="post">{% csrf_token %}<p class="constat-bilan">{{ nombre }} vue{{ nombre|pluralize }}{% if pas_vues %} · {{ pas_vues }} zone{{ pas_vues|pluralize }} avec une partie pas vue{% endif %}{% if plus_tard %} · {{ plus_tard }} ligne{{ plus_tard|pluralize }} à décider plus tard{% endif %}{% if a_refaire %} · {{ a_refaire }} photo{{ a_refaire|pluralize }} signalée{{ a_refaire|pluralize }}{% endif %}{% if not constat.relue_avec %} · liste non relue avec le vendeur{% endif %}.</p>
+<p class="note">Une fois scellé, le constat ne change plus : pour corriger, il faudra un constat suivant.</p>
+<button type="submit" name="action" value="sceller" class="bouton bouton--plein bouton--large">Oui, sceller définitivement</button></form></details>{% endif %}
+</div>
 {% endif %}
 {% if anciens %}<nav class="constat-anciens" aria-label="Les autres constats de la maison"><h2>Les autres constats de la maison</h2><ul>{% for a in anciens %}<li><a href="{{ a.adresse }}">{% if a.constat.scelle_le %}Scellé le {{ a.constat.scelle_le|date:"j F Y" }}{% else %}En cours, commencé le {{ a.constat.commence_le|date:"j F Y" }}{% endif %}<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a></li>{% endfor %}</ul></nav>{% endif %}
 {% endif %}

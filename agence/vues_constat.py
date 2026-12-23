@@ -24,6 +24,8 @@ def _geste(request, maison, fiche):
     if action in ("commencer", "nouveau"):
         if action == "nouveau" and fiche and not fiche.scelle_le:
             raise ValidationError("Le constat en cours n’est pas scellé : terminez-le d’abord.")
+        if action == "commencer" and fiche and fiche.scelle_le:  # un vieil écran resté ouvert
+            raise ValidationError("Cette maison a déjà un constat scellé. Pour le compléter, ouvrez un constat suivant.")
         constats.commencer(maison, request.user)
         return ""
     if fiche is None:
@@ -41,7 +43,7 @@ def _geste(request, maison, fiche):
         constats.passer(fiche, zone, request.POST.get("motif", ""))
     elif action == "noter":
         constats.noter(fiche, request.POST.get("compteurs", ""), request.POST.get("remarques", ""),
-                       request.POST.get("cles", ""))
+                       request.POST.get("cles", ""), request.POST.get("relue_avec", ""))
         return "#notes"
     elif action == "objet":
         constats.ajouter_un_objet(fiche, request.POST.get("nom", ""), request.POST.get("sort", ""))
@@ -93,9 +95,11 @@ def constat(request, pk, numero=None):
         "ancre_erreur": ancre, "manques": manques, "nombre": sum(len(z["vues"]) for z in lignes),
         "reste": sum(1 for z in lignes if z["manque"]), "a_refaire": a_refaire,
         "zone_a_refaire": next((z["cle"] for z in lignes if z["a_refaire"]), ""),
+        "zone_a_faire": next((z["cle"] for z in lignes if z["manque"]), ""),
         "objets": list(montre.objets.all()) if montre else [], "sorts": ObjetConstat.Sort.choices,
         "propositions": constats.propositions(montre) if montre and not montre.scelle_le else [],
-        "intact": constats.intact(montre) if montre and montre.scelle_le else None,
+        "intact": constats.intact(montre, relire=False) if montre and montre.scelle_le else None,
+        "pas_vues": sum(1 for z in lignes if z["pas_vue"]), "plus_tard": sum(1 for o in (montre.objets.all() if montre else []) if o.sort == "a_voir"),
         "anciens": [{"constat": c, "adresse": reverse("constat", args=[maison.pk]) if c == fiche else
                      reverse("constat_ancien", args=[maison.pk, c.pk])} for c in maison.constats.all() if c != montre],
         "saisie": request.POST if erreur else {}})

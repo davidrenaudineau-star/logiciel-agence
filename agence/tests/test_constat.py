@@ -17,10 +17,12 @@ def boite(genre, contenu=b""):
 
 def video(marque=b"mp42", lieu=True, film=True, rang=0):
     """Une vidéo de téléphone en miniature : son en-tête, son film (avec le lieu de prise de vue), ses images."""
-    piste = boite(b"trak", boite(b"tkhd", b"\x00" * 8) + (boite(b"meta", b"lieu de la piste") if lieu else b""))
-    corps = boite(b"mvhd", b"\x00" * 8) + piste + (boite(b"udta", b"+43.5263+005.4454/") if lieu else b"")
+    ou = b"+43.5263+005.4454/"
+    media = boite(b"mdia", boite(b"mdhd", b"\x00" * 8) + (boite(b"udta", ou) if lieu else b""))
+    piste = boite(b"trak", boite(b"tkhd", b"\x00" * 8) + media + (boite(b"meta", ou) if lieu else b""))
+    corps = boite(b"mvhd", b"\x00" * 8) + piste + (boite(b"udta", ou) if lieu else b"")
     brut = boite(b"ftyp", marque + b"\x00\x00\x00\x00" + marque) + (boite(b"moov", corps) if film else b"") \
-        + boite(b"mdat", bytes([rang]) * 64)
+        + boite(b"mdat", bytes([rang]) * 64) + (boite(b"uuid", ou) + boite(b"udta", ou) if lieu else b"")
     return SimpleUploadedFile("tour.mov", brut, content_type="video/quicktime")
 
 from . import test_ecrans
@@ -116,7 +118,7 @@ class ConstatDeLaMaison(_Socle):
         image = Image.open(io.BytesIO(b"".join(servie.streaming_content)))
         self.assertFalse(image.getexif().get_ifd(0x8825))
         page = self.client.get(self.ecran)
-        self.assertContains(page, 'Date de l’appareil : 21/12/26, <span class="insecable">10 h 42</span>')
+        self.assertContains(page, "Date de l’appareil : <span class=\"insecable\">21 déc. 2026</span>, <span class=\"insecable\">10 h 42</span>")
         self.assertContains(page, "Déposée le")
 
     def test_une_photo_sombre_ou_trop_petite_est_signalee_sur_place(self):
@@ -149,9 +151,9 @@ class ConstatDeLaMaison(_Socle):
         servie = self.client.get(reverse("constat_vue", args=[self.maison.pk, vue.pk]))
         self.assertEqual(servie["Content-Type"], "video/mp4")
         gardee = b"".join(servie.streaming_content)
-        self.assertNotIn(b"udta", gardee)
-        self.assertNotIn(b"meta", gardee)
-        self.assertEqual(gardee.count(b"free"), 2)
+        for trace in (b"udta", b"meta", b"uuid", b"43.5263"):  # où qu'il soit écrit, le lieu est effacé
+            self.assertNotIn(trace, gardee)
+        self.assertEqual(gardee.count(b"free"), 5)
         self.assertEqual(len(gardee), video().size)  # rien ne s'est décalé dans le fichier
         # Un film d'iPhone garde son type.
         self.client.post(self.ecran, {"action": "ajouter", "zone": "jardin", "fichier": video(b"qt  ", rang=1)})
@@ -213,17 +215,57 @@ class ConstatDeLaMaison(_Socle):
 
     def test_une_zone_qu_on_n_a_pas_pu_voir_se_dit_avec_son_motif(self):
         constat = self._commencer()
-        page = self.client.post(self.ecran, {"action": "pas_vue", "zone": "technique", "motif": " "})
-        self.assertContains(page, "Dites en quelques mots pourquoi")
+        for motif in (" ", "x", "\u200b\u200b\u200b\u200b\u200b\u200b"):
+            page = self.client.post(self.ecran, {"action": "pas_vue", "zone": "technique", "motif": motif})
+            self.assertContains(page, "Dites en quelques mots")
+        page = self.client.post(self.ecran, {"action": "pas_vue", "zone": "defauts", "motif": "Pas regardé"})
+        self.assertContains(page, "Choisissez la zone")
         self.client.post(self.ecran, {"action": "pas_vue", "zone": "technique", "motif": "Local fermé à clé"})
         constat.refresh_from_db()
         self.assertEqual(constat.pas_vues, {"technique": "Local fermé à clé"})
         self.assertNotIn("zone-technique", [ancre for _, ancre in constats.manques(constat)])
         self.assertContains(self.client.get(self.ecran), "Pas vue ce jour : Local fermé à clé")
-        # Une photo déposée ensuite efface le motif.
-        self.client.post(self.ecran, {"action": "ajouter", "zone": "technique", "fichier": self._photo(7)})
+        # Une partie seulement : la zone a des vues, et dit quand même ce qui n'a pas été vu.
+        self.client.post(self.ecran, {"action": "ajouter", "zone": "annexes", "fichier": self._photo(7)})
+        self.client.post(self.ecran, {"action": "pas_vue", "zone": "annexes", "motif": "Combles, pas de trappe"})
+        self.assertContains(self.client.get(self.ecran), "Pas vu ce jour dans cette zone : Combles, pas de trappe")
+        self.client.post(self.ecran, {"action": "presente", "zone": "annexes"})
         constat.refresh_from_db()
-        self.assertEqual(constat.pas_vues, {})
+        self.assertEqual(constat.pas_vues, {"technique": "Local fermé à clé"})
+
+    def test_un_constat_ne_se_scelle_pas_sans_une_seule_vue(self):
+        constat = self._commencer()
+        for cle in constats.NOMS:
+            if cle in constats.FACULTATIVES:
+                constats.marquer(constat, cle)
+            else:
+                constats.passer(constat, cle, "Maison fermée ce jour")
+        constat.refresh_from_db()
+        self.assertEqual([texte for texte, _ in constats.manques(constat)], ["Au moins une vue de la maison"])
+        self.assertIn("1 point à régler", constats.resume(self.maison))
+        with self.assertRaises(ValidationError):
+            constats.sceller(constat, self.titulaire)
+
+    def test_un_constat_scelle_ne_se_supprime_pas(self):
+        from django.db.models import ProtectedError
+        constat = self._complet()
+        constat = constats.sceller(constat, self.titulaire)
+        with self.assertRaises(ProtectedError):
+            constat.delete()
+        with self.assertRaises(ProtectedError):
+            Constat.objects.filter(pk=constat.pk).delete()
+        self.assertTrue(constats.intact(Constat.objects.get(pk=constat.pk)))
+
+    def test_la_liste_relue_avec_le_vendeur_est_ecrite_au_scelle(self):
+        constat = self._complet()
+        self.assertContains(self.client.get(self.ecran), "liste non relue avec le vendeur")
+        self.client.post(self.ecran, {"action": "noter", "relue_avec": "M. et Mme Durand", "cles": "2 clés"})
+        self.assertNotContains(self.client.get(self.ecran), "liste non relue avec le vendeur")
+        self.client.post(self.ecran, {"action": "sceller"})
+        page = self.client.get(self.ecran)
+        self.assertContains(page, "Liste relue à voix haute avec M. et Mme Durand")
+        Constat.objects.filter(pk=constat.pk).update(relue_avec="")
+        self.assertFalse(constats.intact(Constat.objects.get(pk=constat.pk)))
 
     def test_un_defaut_photographie_dit_ou_il_se_trouve(self):
         constat = self._complet()
@@ -259,7 +301,7 @@ class ConstatDeLaMaison(_Socle):
         self.assertTrue(constats.intact(constat))
         self.assertTrue(Journal.objects.filter(action="constat de la maison scellé", detail=constat.empreinte[:16]).exists())
         page = self.client.get(self.ecran)
-        self.assertContains(page, "tels qu’au scellé")
+        self.assertContains(page, "correspondent à l’empreinte prise au scellé")
         self.assertContains(page, "Fissure fine au pignon nord.")
         self.assertNotContains(page, "Sceller le constat")
         self.assertNotContains(page, "Retirer cette vue")
@@ -323,6 +365,8 @@ class ConstatDeLaMaison(_Socle):
     def test_la_maison_a_change_le_constat_suivant_ne_reprend_que_ce_qui_a_change(self):
         constat = self._complet()
         constats.ajouter_un_objet(constat, "Four", "reste")
+        constats.marquer(constat, "annexes", absente=False)
+        constats.passer(constat, "annexes", "Cave fermée à clé")
         page = self.client.post(self.ecran, {"action": "nouveau"})
         self.assertContains(page, "n’est pas scellé")
         self.client.post(self.ecran, {"action": "sceller"})
@@ -333,14 +377,21 @@ class ConstatDeLaMaison(_Socle):
         suivant = constats.courant(self.maison)
         self.assertEqual(suivant.suite_de_id, constat.pk)
         self.assertEqual(list(suivant.objets.values_list("nom", "sort")), [("Four", "reste")])
+        self.assertEqual(suivant.pas_vues, {"annexes": "Cave fermée à clé"})  # jamais vue : elle ne devient pas « vue »
         page = self.client.get(self.ecran)
-        self.assertContains(page, "Inchangée depuis")
-        self.assertContains(page, "Au moins une vue de ce qui a changé")
+        self.assertContains(page, "Pas reprise ce jour")
+        self.assertContains(page, "Pas vue ce jour : Cave fermée à clé")
+        self.assertContains(page, "Dire ce qui a changé")
+        self.assertIn("1 point à régler", constats.resume(self.maison))
+        # Un vieil écran « Commencer » resté ouvert n'ouvre pas un troisième constat.
+        constats.noter(suivant, "", "Le poêle a été déposé.")
+        self.assertEqual(constats.manques(Constat.objects.get(pk=suivant.pk)), [])  # une remarque suffit
+        constats.noter(suivant, "", "")
         # L'ancien reste entier, consultable, ses fichiers aussi.
         ancien = reverse("constat_ancien", args=[self.maison.pk, constat.pk])
         self.assertContains(page, ancien)
         page = self.client.get(ancien)
-        self.assertContains(page, "tels qu’au scellé")
+        self.assertContains(page, "correspondent à l’empreinte prise au scellé")
         self.assertNotContains(page, "La maison a changé depuis")
         self.assertEqual(self.client.get(reverse("constat_vue", args=[self.maison.pk, vue.pk])).status_code, 200)
         self.client.post(ancien, {"action": "retirer", "vue": vue.pk})
@@ -351,6 +402,13 @@ class ConstatDeLaMaison(_Socle):
         suivant.refresh_from_db()
         self.assertIsNotNone(suivant.scelle_le)
         self.assertTrue(constats.intact(suivant))
+        page = self.client.post(self.ecran, {"action": "commencer"})
+        self.assertContains(page, "déjà un constat scellé")
+        self.assertEqual(Constat.objects.count(), 2)
+        # Le suivant est lié au précédent : réécrire l'un se voit dans l'autre.
+        Constat.objects.filter(pk=constat.pk).update(empreinte="0" * 64)
+        self.assertFalse(constats.intact(Constat.objects.get(pk=suivant.pk)))
+        Constat.objects.filter(pk=constat.pk).update(empreinte=constat.__class__.objects.get(pk=suivant.pk).suite_de.empreinte)
         self.client.force_login(self.nego)
         self.assertEqual(self.client.get(ancien).status_code, 404)
 
