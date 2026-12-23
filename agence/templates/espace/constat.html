@@ -29,6 +29,8 @@
 {% if vue.legende %}<p>{{ vue.legende }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}
 </section>{% endfor %}
 
+{% include "agence/_etat_des_lieux.html" with boite="e-zone" lieu_des_photos="vous les voyez plus haut" %}
+
 <section class="e-zone" aria-labelledby="z-objets"><h2 id="z-objets">Ce qui reste, ce qui part</h2>
 {% if objets %}<ul class="e-objets">{% for objet in objets %}<li><span>{{ objet.nom }}</span><b{% if objet.sort == "a_voir" %} class="e-objets__plus-tard"{% endif %}>{{ objet.get_sort_display }}</b></li>{% endfor %}</ul>
 <p class="note">{% if plus_tard %}Ce qui est noté «&nbsp;à décider plus tard&nbsp;» se tranche avec {{ agent_prenom }}, au plus tard quand vous acceptez une offre. {% endif %}Cette liste dit ce qui est prévu aujourd’hui. C’est le compromis qui fixera, pour vous comme pour l’acheteur, ce qui reste dans la maison.</p>

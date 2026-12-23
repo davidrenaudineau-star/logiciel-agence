@@ -24,6 +24,7 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils import timezone
@@ -118,6 +119,8 @@ def commencer(maison, auteur):
                 sans_objet=dernier.sans_objet if dernier else ("piscine" if maison.piscine is False else ""),
                 cles=dernier.cles if dernier else "")
             if dernier:
+                from . import releves_constat
+                releves_constat.reprendre(constat, dernier)
                 ObjetConstat.objects.bulk_create([ObjetConstat(constat=constat, nom=o.nom, sort=o.sort)
                                                   for o in dernier.objets.all()])
             Journal.objects.create(auteur=auteur, par_ia=False, action="constat de la maison commencé",
@@ -645,7 +648,8 @@ def zones(constat):
 def _a_change(constat):
     """Un constat suivant dit quelque chose de neuf : une vue, une remarque, ou une ligne qui a bougé."""
     avant = sorted((o.nom, o.sort) for o in constat.suite_de.objets.all())
-    return (constat.vues.exists() or bool(_propre(constat.remarques))
+    return (constat.vues.exists() or bool(_propre(constat.remarques)) or constat.avant_l_acte
+            or constat.pieces.filter(Q(rien=True) | Q(elements__etat__gt="")).exists()
             or sorted((o.nom, o.sort) for o in constat.objets.all()) != avant)
 
 
@@ -663,6 +667,8 @@ def manques(constat):
         lignes.append((a_regler[0][0], "pieces"))
     elif a_regler:
         lignes.append((f"{len(a_regler)} pièces à régler dans « Pièce par pièce »", "pieces"))
+    from . import releves_constat
+    lignes += releves_constat.manques(constat)
     sans_lieu = constat.vues.filter(zone="defauts", legende="").count()
     if sans_lieu:
         lignes.append((f"Dire où se trouve {'chaque défaut' if sans_lieu > 1 else 'le défaut'} photographié", "zone-defauts"))
@@ -685,7 +691,8 @@ def _empreinte(constat):
                            _instant(v.prise_le), v.legende, v.nom, v.alertes)) for v in constat.vues.order_by("pk")]
     morceaux += [f"{o.nom}|{o.sort}" for o in constat.objets.order_by("pk")]
     from . import pieces_constat  # les pièces et leurs éléments : absents des premiers constats, sans effet sur eux
-    morceaux += pieces_constat.lignes_d_empreinte(constat)
+    from . import releves_constat
+    morceaux += pieces_constat.lignes_d_empreinte(constat) + releves_constat.lignes_d_empreinte(constat)
     if constat.relue_qualite:  # ajouté après les premiers constats : leur empreinte ne doit pas bouger
         morceaux.append(f"relue en qualité de {constat.relue_qualite}")
     for morceau in morceaux:

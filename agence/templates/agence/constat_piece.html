@@ -28,6 +28,7 @@
 {% if piece.non_vue %}<p class="zone__etat">Pas pu la voir ce jour : {{ piece.non_vue }}</p>
 {% elif p.decrits %}<ul class="releve">{% for e in p.decrits %}<li{% if e.a_signaler %} class="releve--signale"{% endif %}><span>{{ e.nom }}</span><b>{{ e.libelle }}</b>{% if e.remarque %}<i>{{ e.remarque }}</i>{% endif %}</li>{% endfor %}</ul>
 {% if piece.rien %}<p class="note">Le reste de la pièce : rien à signaler.</p>{% endif %}
+{% elif piece.inchangee %}<p class="zone__etat">Rien n’a changé depuis le constat précédent.</p>
 {% elif piece.rien %}<p class="zone__etat">Rien à signaler dans cette pièce.</p>{% endif %}
 {% if piece.note %}<p class="piece-note">{{ piece.note }}</p>{% endif %}
 </section>
@@ -51,7 +52,8 @@
 </section>
 <p class="piece-etat" aria-live="polite"><span class="js-piece-etat">{{ p.phrase }}</span></p>
 <div class="actions actions--collees">
-{% if p.decrits or piece.rien %}<button type="submit" name="action" value="regler" class="bouton bouton--plein">{% if apres %}Enregistrer, pièce suivante{% else %}Enregistrer, retour au constat{% endif %}</button>
+{% if p.decrits or piece.rien or piece.inchangee %}<button type="submit" name="action" value="regler" class="bouton bouton--plein">{% if apres %}Enregistrer, pièce suivante{% else %}Enregistrer, retour au constat{% endif %}</button>
+{% elif constat.suite_de %}<button type="submit" name="action" value="inchangee" class="bouton bouton--plein js-piece-rien" data-dit="{% if apres %}Enregistrer, pièce suivante{% else %}Enregistrer, retour au constat{% endif %}">Rien n’a changé depuis le {{ constat.suite_de.scelle_le|date:"j F" }}</button>
 {% else %}<button type="submit" name="action" value="rien" class="bouton bouton--plein js-piece-rien" data-dit="{% if apres %}Enregistrer, pièce suivante{% else %}Enregistrer, retour au constat{% endif %}">Rien à signaler dans cette pièce</button>{% endif %}
 </div>
 </form>

@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import constats, droits, espace, espace_acheteur
+from . import constats, droits, espace, espace_acheteur, pieces_constat, releves_constat
 from .models import Maison, Personne, Reglage
 from .parcours import a_lui
 from .views import reserve_a_l_agence
@@ -119,7 +119,10 @@ def _page_du_constat(personne, maison, fiche, apercu=False):
     return {"personne": personne, "maison": maison, "constat": fiche, "zones": lignes, "apercu": apercu,
             "photos": sum(1 for z in lignes for v in z["vues"] if v.genre != "video"),
             "videos": sum(1 for z in lignes for v in z["vues"] if v.genre == "video"),
-            "objets": list(fiche.objets.all()),
+            "objets": list(fiche.objets.all()), "pieces": pieces_constat.pieces(fiche),
+            "releves": releves_constat.releves(fiche), "trousseau": releves_constat.trousseau(fiche),
+            "ecarts": releves_constat.ecarts(fiche), "consommations": releves_constat.consommations(fiche),
+            "signatures": releves_constat.signatures(fiche), "synthese": releves_constat.synthese(fiche),
             "reponse": reponse, "a_repondre": not reponse["exact"],
             "derniere_remarque": reponse["remarques"][-1] if reponse["remarques"] else None,
             "repondable": bool(fiche.remis_le) and constats.remis(maison)[0].pk == fiche.pk or (apercu and not fiche.remis_le),

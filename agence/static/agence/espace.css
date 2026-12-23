@@ -91,6 +91,25 @@ details.e-pli.e-pli--suite > summary{display:inline-flex;gap:6px;min-height:44px
 .e-seuil__carte h1{margin:6px 0 6px}
 .e-seuil__adresse{color:var(--second);font:400 16px/22px var(--texte);margin-bottom:14px}
 .e-seuil__texte{font:400 17px/25px var(--texte);color:var(--second);margin-bottom:24px;text-wrap:pretty}
+/* État des lieux, en lecture */
+.edl h3{font:600 15px/22px var(--texte);color:var(--encre);margin:14px 0 4px}
+.edl p{margin:4px 0 0}
+.edl__table{width:100%;border-collapse:collapse;margin:8px 0 0;font:400 14px/20px var(--texte)}
+.edl__table th{text-align:left;font-weight:600;color:var(--second);padding:6px 8px 6px 0;border-bottom:1px solid var(--filet)}
+.edl__table td{padding:7px 8px 7px 0;border-bottom:1px solid var(--filet);vertical-align:top}
+.edl__table td:last-child,.edl__table th:last-child{padding-right:0}
+.edl__table--etats td:first-child{width:42%}
+.edl__table i{font-style:normal;color:var(--second)}
+.edl__signale b{color:var(--retard)}
+.edl__petit{font-size:13px;line-height:19px;color:var(--second)}
+.edl__signatures{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px}
+.edl__signatures li{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;align-items:center}
+.edl__signatures svg{border:1px solid var(--filet)}
+.edl__piece{break-inside:avoid}
+.edl__photos{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.edl__photos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}
+.edl__signatures svg{width:100%;height:auto;background:#fff;border-radius:8px}
+.edl__signatures path{fill:none;stroke:var(--encre);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
 @media (min-width:520px){.e-tete__photo{border-radius:24px;margin-top:20px}.e-tete{margin-left:0;margin-right:0}.e-tete__texte{padding-left:0;padding-right:0}}
 @media (max-width:420px){.e-chemin li.est-en-cours{grid-template-columns:24px 1fr}.e-chemin li.est-en-cours .e-chemin__quand{grid-column:2;margin-top:-6px;padding-bottom:6px}}
 @media (max-width:359px){.e-chemin li{grid-template-columns:24px 1fr}.e-chemin__quand{grid-column:2;margin-top:-6px;padding-bottom:6px}.e-date{width:46px}.e-ou__phrase{font-size:20px;line-height:27px}}

@@ -2,8 +2,8 @@
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from agence import constats, pieces_constat
-from agence.models import ElementConstat, PieceConstat
+from agence import constats, pieces_constat, releves_constat
+from agence.models import Constat, ElementConstat, PieceConstat, SignatureConstat
 
 from . import test_constat
 
@@ -78,7 +78,7 @@ class PieceParPiece(_Socle):
             "action": "regler", f"etat_{volets.pk}": "a_reprendre", f"remarque_{volets.pk}": "Lame cassée, baie sud"})
         self.assertRedirects(reponse, self._page(cuisine), fetch_redirect_response=False)
         self.assertEqual(_situation(sejour)[0], "photo")
-        self.assertIn("Séjour : une photo du point à signaler manque", [t for t, _ in constats.manques(constat)])
+        self.assertIn("2 pièces à régler dans « Pièce par pièce »", [t for t, _ in constats.manques(constat)])
         # Avec un point à signaler, la pièce ne peut pas être « rien à signaler ».
         page = self.client.post(self._page(sejour), {"action": "rien"})
         self.assertContains(page, "Un élément est à signaler")
@@ -153,3 +153,133 @@ class PieceParPiece(_Socle):
         self.assertEqual(self.client.get(reverse("constat_piece", args=[self.maison.pk + 999, piece.pk])).status_code, 404)
         self.client.logout()
         self.assertEqual(self.client.get(self._page(piece)).status_code, 302)
+
+
+def _trace(largeur=400):
+    import json
+    return json.dumps([[[100 + i * largeur // 20, 200 + (i % 3) * 20] for i in range(20)]])
+
+
+class CompteursClesSignatures(_Socle):
+    def _scelle(self):
+        constat = self._complet()
+        constats.sceller(constat, self.titulaire)
+        constat.refresh_from_db()
+        return constat
+
+    def test_les_compteurs_et_les_cles_se_notent_ligne_par_ligne(self):
+        constat = self._complet()
+        self.client.post(self.ecran, {"action": "releve", "genre": "electricite"})
+        self.client.post(self.ecran, {"action": "releve", "genre": "electricite", "emplacement": "Coffret au portail",
+                                      "numero": "09 123 456 789 012", "index": "45 210", "index2": "12 004"})
+        releve = constat.releves.get()
+        self.assertEqual((releve.emplacement, releve.index, releve.index2), ("Coffret au portail", "45 210", "12 004"))
+        self.client.post(self.ecran, {"action": "releve", "genre": "eau", "index": "1 204", "index2": "9"})
+        self.assertEqual(constat.releves.get(genre="eau").index2, "")  # l'eau n'a qu'un index
+        self.assertContains(self.client.post(self.ecran, {"action": "releve", "genre": "vapeur"}), "Choisissez le compteur.")
+        page = self.client.post(self.ecran, {"action": "cles", "acces": "Portail code 4589", "genre": "cle", "nombre": "2", "confiees": "1"})
+        self.assertContains(page, "N’écrivez jamais un code ici")
+        page = self.client.post(self.ecran, {"action": "cles", "acces": "Portail", "genre": "telecommande", "nombre": "2", "confiees": "3"})
+        self.assertContains(page, "plus qu’il n’en existe")
+        self.client.post(self.ecran, {"action": "cles", "acces": "Portail", "genre": "telecommande", "nombre": "2", "confiees": "1"})
+        page = self.client.get(self.ecran)
+        self.assertContains(page, "2 télécommandes")
+        self.assertContains(page, "dont 1 confiée à l’agence")
+        self.assertContains(page, "45 210 kWh")
+        avant = constats._empreinte(constat)
+        self.client.post(self.ecran, {"action": "cles_retirer", "cle": constat.trousseau.get().pk})
+        self.assertFalse(constat.trousseau.exists())
+        self.assertNotEqual(constats._empreinte(constat), avant)
+        constats.sceller(constat, self.titulaire)
+        self.client.post(self.ecran, {"action": "releve", "genre": "gaz"})
+        self.assertEqual(constat.releves.count(), 2)  # scellé : plus rien ne s'ajoute
+
+    def test_une_signature_se_trace_sur_un_constat_scelle_et_garde_son_empreinte(self):
+        constat = self._complet()
+        page = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": _trace()})
+        self.assertContains(page, "Scellez d’abord le constat")
+        constats.sceller(constat, self.titulaire)
+        constat.refresh_from_db()
+        for trace, refus in (("", "Signez dans le cadre"), ("[[[1,2]]]", "trop courte"), (_trace(40).replace("200", "2000"), "Signez dans le cadre"),
+                             ('[[["a",2]]]', "Signez dans le cadre"), ("[" * 5000, "Signez dans le cadre")):
+            page = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": trace})
+            self.assertContains(page, refus)
+        page = self.client.post(self.ecran, {"action": "signer", "role": "acquereur", "nom": "Marc Jourdan", "trace": _trace()})
+        self.assertContains(page, "L’acquéreur signe le constat fait avant l’acte")
+        reponse = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "Paul Castel", "trace": _trace()})
+        self.assertRedirects(reponse, self.ecran + "#signatures", fetch_redirect_response=False)
+        page = self.client.post(self.ecran, {"action": "signer", "role": "vendeur", "nom": "paul castel", "trace": _trace()})
+        self.assertContains(page, "a déjà signé ce constat")
+        signature = constat.signatures.get()
+        self.assertEqual(signature.empreinte, constat.empreinte)
+        ligne = releves_constat.signatures(constat)[0]
+        self.assertTrue(ligne["intacte"])
+        self.assertTrue(ligne["chemin"].startswith("M100 200 L120 220"))
+        self.assertTrue(constats.intact(constat))  # signer ne touche pas au scellé
+        page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, constat.pk]))
+        self.assertContains(page, "Paul Castel")
+        self.assertContains(page, "Ce n’est pas une signature électronique certifiée")
+        # Un tracé modifié en base se voit.
+        SignatureConstat.objects.filter(pk=signature.pk).update(nom="Paul Castellan")
+        self.assertFalse(releves_constat.signatures(constat)[0]["intacte"])
+        # Elle s'efface dans les dix minutes, pas après.
+        from datetime import timedelta
+        from django.utils import timezone
+        with self.assertRaises(ValidationError):
+            releves_constat.effacer_une_signature(constat, self.titulaire, signature.pk, timezone.now() + timedelta(minutes=11))
+        self.client.post(self.ecran, {"action": "signature_effacer", "signature": signature.pk})
+        self.assertFalse(constat.signatures.exists())
+
+    def test_le_passage_d_avant_l_acte_repart_des_pieces_et_dit_ce_qui_a_change(self):
+        constat = self._complet()
+        sejour, cuisine = pieces_constat.ajouter(constat, "sejour"), pieces_constat.ajouter(constat, "cuisine")
+        sol = sejour.elements.get(nom="Sol")
+        pieces_constat.regler(constat, sejour.pk, {sol.pk: "bon"})
+        pieces_constat.regler(constat, cuisine.pk, rien=True)
+        releves_constat.relever(constat, "eau", "Regard devant le portail", "D12", "1 204")
+        releves_constat.ajouter_des_cles(constat, "Porte d’entrée", "cle", 3, 1)
+        constats.sceller(constat, self.titulaire)
+        with self.assertRaises(ValidationError):
+            releves_constat.inchangees(Constat.objects.get(pk=constat.pk))
+        self.client.post(self.ecran, {"action": "nouveau"})
+        suite = constats.courant(self.maison)
+        self.assertEqual(list(suite.pieces.values_list("nom", flat=True)), ["Séjour", "Cuisine"])
+        self.assertEqual(suite.releves.get().index, "")  # le compteur est repris, pas son index
+        self.assertEqual(suite.trousseau.get().confiees, 1)
+        self.client.post(self.ecran, {"action": "moment", "avant_l_acte": "oui"})
+        suite.refresh_from_db()
+        self.assertIn("Index à lire : eau", [t for t, _ in constats.manques(suite)])
+        page = self.client.get(self.ecran)
+        self.assertContains(page, "Rien n’a changé dans les pièces")
+        nouveau_sejour = suite.pieces.get(nom="Séjour")
+        nouveau_sol = nouveau_sejour.elements.get(nom="Sol")
+        self.assertContains(self.client.get(reverse("constat_piece", args=[self.maison.pk, nouveau_sejour.pk])), "Rien n’a changé depuis le")
+        self.client.post(reverse("constat_piece", args=[self.maison.pk, nouveau_sejour.pk]), {
+            "action": "regler", f"etat_{nouveau_sol.pk}": "a_reprendre", f"remarque_{nouveau_sol.pk}": "Tache devant la cheminée"})
+        self.client.post(reverse("constat_piece", args=[self.maison.pk, nouveau_sejour.pk]), {"action": "photo", "fichier": [self._photo(91)]})
+        self.client.post(self.ecran, {"action": "pieces_inchangees"})
+        self.assertTrue(suite.pieces.get(nom="Cuisine").inchangee)
+        self.assertFalse(suite.pieces.get(nom="Séjour").inchangee)
+        self.client.post(self.ecran, {"action": "releve", "genre": "eau", "emplacement": "Regard devant le portail", "index": "1 310"})
+        self.assertEqual(releves_constat.ecarts(suite), [("Séjour", "Sol", "Bon état", "À reprendre", "Tache devant la cheminée")])
+        self.assertEqual(releves_constat.consommations(suite)[0]["avant"], "1 204")
+        self.assertEqual(constats.manques(suite), [])
+        constats.sceller(suite, self.titulaire)
+        suite.refresh_from_db()
+        self.client.post(self.ecran, {"action": "signer", "role": "acquereur", "nom": "Marc Jourdan", "trace": _trace()})
+        self.assertEqual(suite.signatures.get().role, "acquereur")
+        page = self.client.get(reverse("constat_preuve", args=[self.maison.pk, suite.pk]))
+        self.assertContains(page, "Ce qui a changé depuis le constat du")
+        self.assertContains(page, "Tache devant la cheminée")
+        self.assertContains(page, "Rien n’a changé depuis le constat précédent.")
+        self.assertContains(page, "1 310 m³")
+
+    def test_une_photo_deja_deposee_par_zone_se_rattache_a_la_piece(self):
+        constat = self._commencer()
+        constats.ajouter(constat, self.titulaire, "cuisine", [self._photo(5)])
+        cuisine = pieces_constat.ajouter(constat, "cuisine")
+        self.client.post(reverse("constat_piece", args=[self.maison.pk, cuisine.pk]), {"action": "photo", "fichier": [self._photo(5)]})
+        self.assertEqual(constat.vues.count(), 1)
+        self.assertEqual(constat.vues.get().piece_id, cuisine.pk)
+        page = self.client.post(reverse("constat_piece", args=[self.maison.pk, cuisine.pk]), {"action": "photo", "fichier": [self._photo(5)]})
+        self.assertContains(page, "Ces photos sont déjà dans le constat.")

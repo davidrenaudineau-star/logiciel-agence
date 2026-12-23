@@ -250,7 +250,9 @@ def regler(constat, piece_pk, etats=None, remarques=None, rien=None, non_vue=Non
     for element in elements:
         element.save(update_fields=["etat", "remarque"])
     piece.rien, piece.non_vue, piece.note = rien and not non_vue, non_vue, note
-    piece.save(update_fields=["rien", "non_vue", "note"])
+    if non_vue or rien or any(e.etat for e in elements):
+        piece.inchangee = False  # la pièce est décrite ce jour : elle n'est plus « comme la dernière fois »
+    piece.save(update_fields=["rien", "non_vue", "note", "inchangee"])
     return piece
 
 
@@ -271,6 +273,8 @@ def situation(piece, elements=None, vues=None):
         return "photo", "Une photo du point à signaler manque"
     if signales:
         return "signale", f"{len(signales)} point{'s' if len(signales) > 1 else ''} à signaler"
+    if piece.inchangee:
+        return "inchangee", "Rien n’a changé depuis le constat précédent"
     if piece.rien:
         return "rien", "Rien à signaler"
     dits = sum(1 for e in elements if e.etat)
@@ -313,7 +317,7 @@ def lignes_d_empreinte(constat):
     """Ce que le scellé protège des pièces : leur nom, leur situation, chaque élément, les vues qui s'y rattachent."""
     lignes = []
     for piece in constat.pieces.order_by("pk").prefetch_related("elements", "vues"):
-        lignes.append("|".join(("pièce", str(piece.pk), piece.genre, piece.nom, str(piece.rang), str(int(piece.rien)),
+        lignes.append("|".join(("pièce", str(piece.pk), piece.genre, piece.nom, str(piece.rang), str(int(piece.rien)) + ("i" if piece.inchangee else ""),
                                 piece.non_vue, piece.note, ",".join(str(v.pk) for v in piece.vues.order_by("pk")))))
         lignes += ["|".join(("élément", str(e.pk), str(piece.pk), e.nom, e.echelle, e.etat, e.remarque))
                    for e in piece.elements.order_by("pk")]
@@ -325,8 +329,17 @@ def photographier(constat, auteur, piece_pk, fichiers):
     from . import constats
     piece = _la_piece(constat, piece_pk)
     zone = PAR_CLE[piece.genre][4] if piece.genre in PAR_CLE else "sejour"
+    fichiers = [f for f in fichiers if f]
     with transaction.atomic():
-        vues = constats.ajouter(constat, auteur, zone, fichiers)
+        constat = _ouvert(constat)
+        deja = []  # une photo déjà déposée par la liste des zones : elle se rattache à la pièce, sans doublon
+        for fichier in fichiers[:20]:
+            try:
+                empreinte = constats._genre(fichier)[1]
+            except ValidationError:
+                continue  # le dépôt ci-dessous dira ce qui ne va pas
+            deja += list(constat.vues.filter(empreinte=empreinte, piece__isnull=True)[:1])
+        vues = (constats.ajouter(constat, auteur, zone, fichiers) if len(deja) < len(fichiers) or not fichiers else []) + deja
         for vue in vues:
             vue.piece, vue.legende = piece, vue.legende or piece.nom[:60]
             vue.save(update_fields=["piece", "legende"])

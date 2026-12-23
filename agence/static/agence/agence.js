@@ -210,3 +210,41 @@ document.querySelectorAll(".js-piece").forEach(function (formulaire) {
     texte.addEventListener("change", garder);
   });
 });
+
+// Constat scellé : une signature tracée au doigt, envoyée en points dans un cadre de 1000 sur 400.
+document.querySelectorAll(".js-signer").forEach(function (formulaire) {
+  var toile = formulaire.querySelector("canvas");
+  if (!toile || !toile.getContext || !window.PointerEvent) { return; }
+  formulaire.hidden = false;
+  var dessin = toile.getContext("2d"), traits = [], trait = null;
+  var champ = formulaire.querySelector('input[name="trace"]');
+  var phrase = formulaire.querySelector(".js-signer-phrase");
+  dessin.lineWidth = 7; dessin.lineCap = "round"; dessin.lineJoin = "round"; dessin.strokeStyle = "#14203A";
+  function ou(evenement) {
+    var cadre = toile.getBoundingClientRect();
+    return [Math.max(0, Math.min(1000, Math.round((evenement.clientX - cadre.left) * 1000 / cadre.width))),
+            Math.max(0, Math.min(400, Math.round((evenement.clientY - cadre.top) * 400 / cadre.height)))];
+  }
+  toile.addEventListener("pointerdown", function (evenement) {
+    evenement.preventDefault(); toile.setPointerCapture(evenement.pointerId);
+    trait = [ou(evenement)]; traits.push(trait); formulaire.classList.add("signer--trace");
+  });
+  toile.addEventListener("pointermove", function (evenement) {
+    if (!trait) { return; }
+    var point = ou(evenement), avant = trait[trait.length - 1];
+    if (Math.abs(point[0] - avant[0]) + Math.abs(point[1] - avant[1]) < 6 || trait.length > 600) { return; }
+    dessin.beginPath(); dessin.moveTo(avant[0], avant[1]); dessin.lineTo(point[0], point[1]); dessin.stroke();
+    trait.push(point);
+  });
+  ["pointerup", "pointercancel"].forEach(function (nom) { toile.addEventListener(nom, function () { trait = null; }); });
+  formulaire.querySelector(".js-signer-effacer").addEventListener("click", function () {
+    traits = []; dessin.clearRect(0, 0, 1000, 400); formulaire.classList.remove("signer--trace");
+  });
+  function dire() {
+    var role = formulaire.querySelector('input[name="role"]:checked');
+    if (phrase) { phrase.textContent = role ? "« " + role.getAttribute("data-phrase") + " »" : ""; }
+  }
+  formulaire.querySelectorAll('input[name="role"]').forEach(function (role) { role.addEventListener("change", dire); });
+  dire();
+  formulaire.addEventListener("submit", function () { champ.value = JSON.stringify(traits.slice(0, 80)); });
+});

@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from . import constats, pieces_constat
+from . import constats, pieces_constat, releves_constat
 from .models import Constat, Maison, ObjetConstat
 from .parcours import a_lui
 from .views import _propre, reserve_a_l_agence
@@ -20,12 +20,19 @@ def _entier(brut):
     return int(brut) if brut.isascii() and brut.isdigit() and len(brut) < 10 else 0
 
 
-AVEC_LE_VENDEUR = ("remettre", "suite", "autrement")  # ces gestes valent aussi sur un constat d'avant
+AVEC_LE_VENDEUR = ("remettre", "suite", "autrement", "signer", "signature_effacer")  # ces gestes valent aussi sur un constat d'avant
 
 
 def _avec_le_vendeur(request, maison, fiche):
     """Ce qui se passe entre l'agent et le vendeur autour d'un constat scellé : il ne change pas le constat."""
     action = request.POST.get("action", "")
+    if action == "signer":
+        releves_constat.signer(fiche, request.user, request.POST.get("role", ""), request.POST.get("nom", ""),
+                               request.POST.get("trace", ""))
+        return "#signatures"
+    if action == "signature_effacer":
+        releves_constat.effacer_une_signature(fiche, request.user, _entier(request.POST.get("signature")))
+        return "#signatures"
     if action == "remettre":
         if constats.remettre(fiche, request.user).vient_d_etre_remis:
             messages.success(request, "Constat remis : le vendeur le lit dans son espace. Prévenez-le.")
@@ -96,6 +103,26 @@ def _geste(request, maison, fiche):
     elif action == "piece":
         pieces_constat.ajouter(fiche, request.POST.get("genre", ""))
         return "#pieces"
+    elif action == "pieces_inchangees":
+        releves_constat.inchangees(fiche)
+        return "#pieces"
+    elif action == "moment":
+        releves_constat.dire_le_moment(fiche, request.POST.get("avant_l_acte") == "oui")
+        return "#compteurs"
+    elif action == "releve":
+        releves_constat.relever(fiche, request.POST.get("genre", ""), request.POST.get("emplacement", ""),
+                                request.POST.get("numero", ""), request.POST.get("index", ""), request.POST.get("index2", ""))
+        return "#compteurs"
+    elif action == "releve_retirer":
+        releves_constat.retirer_un_releve(fiche, _entier(request.POST.get("releve")))
+        return "#compteurs"
+    elif action == "cles":
+        releves_constat.ajouter_des_cles(fiche, request.POST.get("acces", ""), request.POST.get("genre", ""),
+                                         _entier(request.POST.get("nombre")), _entier(request.POST.get("confiees")))
+        return "#cles"
+    elif action == "cles_retirer":
+        releves_constat.retirer_des_cles(fiche, _entier(request.POST.get("cle")))
+        return "#cles"
     elif action == "sceller":
         if "remarques" in request.POST:  # les notes encore à l'écran partent avec le scellé : rien de tapé n'est perdu
             constats.noter(fiche, request.POST.get("compteurs", ""), request.POST.get("remarques", ""),
@@ -139,6 +166,7 @@ def constat_preuve(request, pk, numero):
     lignes = [z for z in constats.zones(fiche) if z["vues"] or z["absente"] or z["pas_vue"] or z["pas_reprise"]]
     return render(request, "agence/constat_preuve.html", {
         "maison": maison, "constat": fiche, "zones": lignes, "objets": list(fiche.objets.all()),
+        "pieces": pieces_constat.pieces(fiche), **_releves(fiche),
         "reponses": constats.reponses(fiche) if fiche.remis_le else [], "intact": constats.intact(fiche),
         "maintenant": timezone.now(), "nombre": sum(len(z["vues"]) for z in lignes),
         "complete_par": constats.complete_par(fiche), "relances": constats.relances_faites(maison, fiche),
@@ -167,8 +195,11 @@ def constat(request, pk, numero=None):
             if discret:
                 return JsonResponse({"erreur": erreur}, status=400)
             fiche = constats.courant(maison)
-            ancre = ("remise" if request.POST.get("action") in AVEC_LE_VENDEUR else
-                     "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes", "piece": "pieces", "pieces_proposer": "pieces"}.get(
+            ancre = ("signatures" if request.POST.get("action") in ("signer", "signature_effacer") else
+                     "remise" if request.POST.get("action") in AVEC_LE_VENDEUR else
+                     "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes", "piece": "pieces", "pieces_proposer": "pieces",
+                                                              "pieces_inchangees": "pieces", "releve": "compteurs", "moment": "compteurs",
+                                                              "releve_retirer": "compteurs", "cles": "cles", "cles_retirer": "cles"}.get(
                          request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else "")))
         else:
             if discret:
@@ -187,6 +218,7 @@ def constat(request, pk, numero=None):
         "zone_a_refaire": next((z["cle"] for z in lignes if z["a_refaire"]), ""),
         "zone_a_faire": next((z["cle"] for z in lignes if z["manque"]), ""),
         "pieces": pieces_constat.pieces(montre) if montre else [], "types_de_pieces": pieces_constat.groupes(),
+        **(_releves(montre) if montre else {}),
         "objets": list(montre.objets.all()) if montre else [], "sorts": ObjetConstat.Sort.choices,
         "propositions": constats.propositions(montre) if montre and not montre.scelle_le else [],
         "intact": constats.intact(montre, relire=False) if montre and montre.scelle_le else None,
@@ -226,6 +258,18 @@ def constat_vue(request, pk, vue):
     return reponse
 
 
+def _releves(fiche):
+    """Compteurs, clés, signatures et écarts d'un constat, pour l'écran, la page à imprimer et l'espace du vendeur."""
+    notes = {l["releve"].genre for l in releves_constat.releves(fiche)}
+    return {"releves": releves_constat.releves(fiche), "trousseau": releves_constat.trousseau(fiche),
+            "compteurs_a_ajouter": [c for c in releves_constat.COMPTEURS if c[0] not in notes],
+            "genres_de_cles": releves_constat.GENRES_DE_CLES, "ecarts": releves_constat.ecarts(fiche),
+            "consommations": releves_constat.consommations(fiche), "synthese": releves_constat.synthese(fiche),
+            "signatures": releves_constat.signatures(fiche) if fiche.scelle_le else [],
+            "a_signer": releves_constat.attendues(fiche) if fiche.scelle_le else [],
+            "pieces_a_faire": sum(1 for p in pieces_constat.pieces(fiche) if p["situation"] == "a_faire")}
+
+
 def _saisie(request, piece):
     """Ce que l'écran d'une pièce envoie : l'état et la remarque de chaque élément."""
     etats, remarques = {}, {}
@@ -254,6 +298,11 @@ def _geste_de_piece(request, maison, fiche, piece):
     if action in ("regler", "rien"):
         pieces_constat.regler(fiche, piece.pk, etats, remarques, rien=True if action == "rien" else None, non_vue="",
                               note=note)
+        suivante = pieces_constat.voisines(fiche, piece)[1]
+        return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
+                else reverse("constat", args=[maison.pk]) + "#pieces")
+    if action == "inchangee":
+        releves_constat.inchangees(fiche, piece.pk)
         suivante = pieces_constat.voisines(fiche, piece)[1]
         return (reverse("constat_piece", args=[maison.pk, suivante.pk]) if suivante
                 else reverse("constat", args=[maison.pk]) + "#pieces")

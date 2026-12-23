@@ -14,8 +14,11 @@
 <h1>Constat de la maison</h1>
 <p class="preuve__chapeau">Fait par {{ constat.scelle_par.get_full_name|default:constat.scelle_par.username }} pour l’agence. {% if meme_jour %}Commencé et scellé le {{ constat.scelle_le|date:"l" }} <span class="insecable">{{ constat.scelle_le|date:"j F Y" }}</span>{% else %}Commencé le <span class="insecable">{{ constat.commence_le|date:"j F Y" }}</span>, scellé le {{ constat.scelle_le|date:"l" }} <span class="insecable">{{ constat.scelle_le|date:"j F Y" }}</span>{% endif %} <span class="insecable">à {{ constat.scelle_le|date:"H \h i" }}</span>. {{ nombre }}&nbsp;vue{{ nombre|pluralize }}.{% if constat.suite_de %} Il complète le constat scellé le <span class="insecable">{{ constat.suite_de.scelle_le|date:"j F Y" }}</span> et ne montre que ce qui a été repris ce jour&#8209;là.{% endif %}</p>
 {% if complete_par %}<p class="preuve__chapeau"><b>Complété par le constat scellé le <span class="insecable">{{ complete_par.scelle_le|date:"j F Y" }}</span></b> : c’est lui qui vaut pour ce qu’il reprend, liste comprise. Imprimez-le aussi.</p>{% endif %}
-<p class="preuve__chapeau">Ce document décrit ce que l’agent a vu ce jour&#8209;là. Ce n’est ni un état des lieux contradictoire, ni un constat de commissaire de justice.</p>
+<p class="preuve__chapeau">Ce document décrit ce que l’agent a vu ce jour&#8209;là. Ce n’est ni un constat de commissaire de justice, ni une expertise : il ne remplace pas les diagnostics.{% if signatures %} Les signatures tracées sur l’écran figurent en fin de document.{% endif %}</p>
 
+{% include "agence/_etat_des_lieux.html" with boite="preuve__zone" photos_ici=True lieu_des_photos="date et empreinte de chacune plus bas, zone par zone" signatures=None %}
+
+{% if pieces %}<h2 class="preuve__annexe">Photos et vidéos, zone par zone</h2>{% endif %}
 {% for z in zones %}<section class="preuve__zone"><h2>{{ z.nom }}</h2>
 {% if z.absente %}<p>La maison n’en a pas.</p>{% elif z.pas_reprise %}<p>Pas reprise ce jour&#8209;là : voir le constat scellé le <span class="insecable">{{ z.pas_reprise.scelle_le|date:"j F Y" }}</span>.</p>{% endif %}
 {% if z.pas_vue %}<p>{% if z.vues %}Une partie n’a pas été vue{% else %}Pas vue ce jour&#8209;là{% endif %} : {{ z.pas_vue }}.</p>{% endif %}
@@ -29,8 +32,8 @@
 </section>
 
 <section class="preuve__zone"><h2>Clés, compteurs, remarques de l’agent</h2>
-<p><b>Clés et télécommandes confiées à l’agence :</b> {{ constat.cles|default:"aucune notée" }}</p>
-<p><b>Compteurs :</b> {{ constat.compteurs|default:"non relevés" }}</p>
+{% if constat.cles or not trousseau %}<p><b>Clés et télécommandes confiées à l’agence :</b> {{ constat.cles|default:"aucune notée" }}</p>{% endif %}
+{% if constat.compteurs or not releves %}<p><b>Compteurs :</b> {{ constat.compteurs|default:"non relevés" }}</p>{% endif %}
 {% if constat.remarques %}<p>{{ constat.remarques|linebreaksbr }}</p>{% endif %}
 </section>
 
@@ -44,6 +47,8 @@
 {% for jour, noms in relances %}<p>Relance de {{ noms }} notée par l’agent le <span class="insecable">{{ jour|date:"j F Y" }}</span>, faute de réponse.</p>{% endfor %}
 <p class="preuve__petit">«&nbsp;Tout est exact&nbsp;» est une réponse donnée dans un espace personnel ouvert par un lien, gardée avec sa date : ce n’est pas une signature. Les réponses du vendeur sont gardées à part : l’empreinte ci-dessous couvre le constat, pas elles.</p>{% endif %}
 </section>
+
+{% include "agence/_etat_des_lieux.html" with boite="preuve__zone" pieces=None releves=None trousseau=None ecarts=None consommations=None synthese=None %}
 
 <section class="preuve__zone"><h2>Scellé</h2>
 <p>Empreinte du constat : <span class="preuve__empreinte">{{ constat.empreinte }}</span></p>

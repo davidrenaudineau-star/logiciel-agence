@@ -269,7 +269,7 @@ class ConstatDeLaMaison(_Socle):
         self.assertContains(page, "Liste relue à voix haute avec M. et Mme Durand")
         self.assertContains(page, "3 clés")
         self.assertContains(page, "Toiture refaite en 2019")
-        self.assertContains(page, "non relevés")
+        self.assertContains(page, "Aucun compteur relevé")
         self.assertTrue(constats.intact(Constat.objects.get(pk=constat.pk)))
         Constat.objects.filter(pk=constat.pk).update(relue_avec="")
         self.assertFalse(constats.intact(Constat.objects.get(pk=constat.pk)))

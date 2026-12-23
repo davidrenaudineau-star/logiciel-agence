@@ -865,6 +865,7 @@ class Constat(models.Model):
     commence_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     # Après un premier constat scellé, le suivant ne reprend que ce qui a changé : le reste renvoie à celui-ci.
     suite_de = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="suites")
+    avant_l_acte = models.BooleanField(default=False)  # le passage fait juste avant la signature chez le notaire
     sans_objet = models.CharField(max_length=300, blank=True)  # les zones que la maison n'a pas, séparées par des virgules
     pas_vues = models.JSONField(default=dict, blank=True)  # zone -> pourquoi elle n'a pas pu être vue ce jour-là
     compteurs = models.CharField(max_length=200, blank=True)  # les relevés lus ce jour-là, si on les a lus
@@ -959,6 +960,7 @@ class PieceConstat(models.Model):
     nom = models.CharField(max_length=60)
     rang = models.PositiveSmallIntegerField(default=0)  # l'ordre de la visite
     rien = models.BooleanField(default=False)  # « rien à signaler » pour toute la pièce
+    inchangee = models.BooleanField(default=False)  # dans un constat suivant : « rien n'a changé depuis le précédent »
     non_vue = models.CharField(max_length=120, blank=True)  # pourquoi elle n'a pas pu être vue
     note = models.CharField(max_length=300, blank=True)
 
@@ -982,6 +984,51 @@ class ElementConstat(models.Model):
 
     class Meta:
         ordering = ["rang", "pk"]
+
+
+class ReleveConstat(models.Model):
+    """Un compteur de la maison : où il est, son numéro, et l'index lu ce jour-là."""
+
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="releves")
+    genre = models.CharField(max_length=20)
+    emplacement = models.CharField(max_length=80, blank=True)
+    numero = models.CharField(max_length=40, blank=True)
+    index = models.CharField(max_length=20, blank=True)
+    index2 = models.CharField(max_length=20, blank=True)  # les heures creuses, quand il y en a
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [models.UniqueConstraint(fields=["constat", "genre"], name="un_releve_par_compteur")]
+
+
+class CleConstat(models.Model):
+    """Les clés, télécommandes et badges d'un accès : combien existent, combien sont confiés à l'agence."""
+
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="trousseau")
+    acces = models.CharField(max_length=60)
+    genre = models.CharField(max_length=15)
+    nombre = models.PositiveSmallIntegerField(default=1)
+    confiees = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["pk"]
+
+
+class SignatureConstat(models.Model):
+    """Une signature tracée sur l'écran, au bas d'un constat scellé."""
+
+    constat = models.ForeignKey(Constat, on_delete=models.PROTECT, related_name="signatures")
+    role = models.CharField(max_length=10)
+    nom = models.CharField(max_length=80)
+    trace = models.TextField()  # les traits, en points : [[[x, y], …], …]
+    signee_le = models.DateTimeField()
+    recueillie_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    empreinte = models.CharField(max_length=64)  # celle du constat signé
+    sceau = models.CharField(max_length=64)  # la signature elle-même : qui, quoi, quand, quel tracé
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [models.UniqueConstraint(fields=["constat", "role", "nom"], name="une_signature_par_personne")]
 
 
 class ObjetConstat(models.Model):
