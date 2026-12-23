@@ -343,6 +343,7 @@ class ConstatRemisAuVendeur(_Socle):
         self.assertContains(page, "La fissure du garage est ancienne.")
         self.assertNotContains(page, "le four part")
         self.assertNotContains(page, "Le four part avec nous.")
+        constats.donner_suite(constat, self.titulaire, constat.avis.get(personne=autre).pk, "Noté, merci.")
         constats.repondre(constat, autre, True)
         self.assertEqual(constats.etat_chez_le_vendeur(self.maison), f"Dit exact par 1 sur 2, attend {self.vendeur}")
         # Retirée de la maison ensuite, sa réponse reste lisible par l'agent.
