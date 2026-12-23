@@ -118,3 +118,29 @@ document.querySelectorAll(".js-envoi-direct").forEach(function (formulaire) {
     formulaire.submit();
   });
 });
+
+// Constat de la maison : le lieu d'une vue se note en quittant le champ, sans recharger l'écran.
+document.querySelectorAll(".js-lieu").forEach(function (formulaire) {
+  var champ = formulaire.querySelector('input[name="legende"]');
+  var bouton = formulaire.querySelector("button");
+  if (!champ || !bouton || !window.fetch) { return; }
+  var garde = champ.value;
+  function noter(evenement) {
+    if (evenement) { evenement.preventDefault(); }
+    if (champ.value === garde) { return; }
+    var envoi = champ.value;
+    fetch(window.location.href.split("#")[0], {method: "POST", body: new FormData(formulaire),
+      headers: {"X-Requested-With": "fetch"}, credentials: "same-origin"})
+      .then(function (reponse) {
+        if (!reponse.ok) { throw new Error("refus"); }
+        garde = envoi;
+        champ.classList.remove("vues__lieu--attendu");
+        bouton.textContent = "Noté";
+        bouton.classList.add("fait");
+      })
+      .catch(function () { bouton.textContent = "OK"; bouton.classList.remove("fait"); champ.classList.add("vues__lieu--attendu"); });
+  }
+  champ.addEventListener("change", function () { noter(); });
+  champ.addEventListener("input", function () { bouton.textContent = "OK"; bouton.classList.remove("fait"); });
+  formulaire.addEventListener("submit", noter);
+});

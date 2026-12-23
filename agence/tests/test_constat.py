@@ -154,6 +154,7 @@ class ConstatDeLaMaison(_Socle):
         for trace in (b"udta", b"meta", b"uuid", b"43.5263"):  # où qu'il soit écrit, le lieu est effacé
             self.assertNotIn(trace, gardee)
         self.assertEqual(gardee.count(b"free"), 5)
+        self.assertIn(b"mdat" + bytes([0]) * 64, gardee)  # les images, elles, sont intactes
         self.assertEqual(len(gardee), video().size)  # rien ne s'est décalé dans le fichier
         # Un film d'iPhone garde son type.
         self.client.post(self.ecran, {"action": "ajouter", "zone": "jardin", "fichier": video(b"qt  ", rang=1)})
@@ -261,9 +262,15 @@ class ConstatDeLaMaison(_Socle):
         self.assertContains(self.client.get(self.ecran), "liste non relue avec le vendeur")
         self.client.post(self.ecran, {"action": "noter", "relue_avec": "M. et Mme Durand", "cles": "2 clés"})
         self.assertNotContains(self.client.get(self.ecran), "liste non relue avec le vendeur")
-        self.client.post(self.ecran, {"action": "sceller"})
+        # Ce qui est encore à l'écran au moment de sceller part avec le scellé : rien de tapé n'est perdu.
+        self.client.post(self.ecran, {"action": "sceller", "relue_avec": "M. et Mme Durand", "cles": "3 clés",
+                                      "remarques": "Toiture refaite en 2019, dit le vendeur.", "compteurs": ""})
         page = self.client.get(self.ecran)
         self.assertContains(page, "Liste relue à voix haute avec M. et Mme Durand")
+        self.assertContains(page, "3 clés")
+        self.assertContains(page, "Toiture refaite en 2019")
+        self.assertContains(page, "non relevés")
+        self.assertTrue(constats.intact(Constat.objects.get(pk=constat.pk)))
         Constat.objects.filter(pk=constat.pk).update(relue_avec="")
         self.assertFalse(constats.intact(Constat.objects.get(pk=constat.pk)))
 
@@ -280,6 +287,20 @@ class ConstatDeLaMaison(_Socle):
         constat.refresh_from_db()
         self.assertIsNotNone(constat.scelle_le)
         self.assertContains(self.client.get(self.ecran), "Pignon nord, sous la gouttière")
+
+    def test_un_lieu_se_note_sans_recharger_l_ecran(self):
+        constat = self._commencer()
+        self.client.post(self.ecran, {"action": "ajouter", "zone": "defauts", "fichier": self._photo(30)})
+        vue = constat.vues.get()
+        geste = {"action": "legende", "zone": "defauts", "vue": vue.pk}
+        reponse = self.client.post(self.ecran, {**geste, "legende": "Chambre 2"}, headers={"X-Requested-With": "fetch"})
+        self.assertEqual((reponse.status_code, reponse.json()), (200, {"fait": True}))
+        self.assertEqual(constat.vues.get().legende, "Chambre 2")
+        reponse = self.client.post(self.ecran, {**geste, "legende": ""}, headers={"X-Requested-With": "fetch"})
+        self.assertEqual(reponse.status_code, 400)
+        # Une photo d'une zone technique ne part pas dans l'annonce, même par un envoi fabriqué.
+        page = self.client.post(self.ecran, {"action": "annonce", "vue": vue.pk})
+        self.assertContains(page, "ne va pas dans une annonce")
 
     def test_on_ne_scelle_pas_un_constat_incomplet(self):
         constat = self._commencer()
@@ -301,7 +322,7 @@ class ConstatDeLaMaison(_Socle):
         self.assertTrue(constats.intact(constat))
         self.assertTrue(Journal.objects.filter(action="constat de la maison scellé", detail=constat.empreinte[:16]).exists())
         page = self.client.get(self.ecran)
-        self.assertContains(page, "correspondent à l’empreinte prise au scellé")
+        self.assertContains(page, "correspond à l’empreinte prise au scellé")
         self.assertContains(page, "Fissure fine au pignon nord.")
         self.assertNotContains(page, "Sceller le constat")
         self.assertNotContains(page, "Retirer cette vue")
@@ -377,10 +398,11 @@ class ConstatDeLaMaison(_Socle):
         suivant = constats.courant(self.maison)
         self.assertEqual(suivant.suite_de_id, constat.pk)
         self.assertEqual(list(suivant.objets.values_list("nom", "sort")), [("Four", "reste")])
-        self.assertEqual(suivant.pas_vues, {"annexes": "Cave fermée à clé"})  # jamais vue : elle ne devient pas « vue »
+        self.assertEqual(suivant.pas_vues, {})  # rien n'est dit « ce jour » que personne n'a dit ce jour-là
         page = self.client.get(self.ecran)
         self.assertContains(page, "Pas reprise ce jour")
-        self.assertContains(page, "Pas vue ce jour : Cave fermée à clé")
+        self.assertContains(page, "Déjà pas vu alors : Cave fermée à clé")  # jamais vue : elle ne devient pas « vue »
+        self.assertNotContains(page, "Pas vue ce jour")
         self.assertContains(page, "Dire ce qui a changé")
         self.assertIn("1 point à régler", constats.resume(self.maison))
         # Un vieil écran « Commencer » resté ouvert n'ouvre pas un troisième constat.
@@ -391,7 +413,7 @@ class ConstatDeLaMaison(_Socle):
         ancien = reverse("constat_ancien", args=[self.maison.pk, constat.pk])
         self.assertContains(page, ancien)
         page = self.client.get(ancien)
-        self.assertContains(page, "correspondent à l’empreinte prise au scellé")
+        self.assertContains(page, "correspond à l’empreinte prise au scellé")
         self.assertNotContains(page, "La maison a changé depuis")
         self.assertEqual(self.client.get(reverse("constat_vue", args=[self.maison.pk, vue.pk])).status_code, 200)
         self.client.post(ancien, {"action": "retirer", "vue": vue.pk})

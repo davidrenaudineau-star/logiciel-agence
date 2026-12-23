@@ -2,7 +2,7 @@
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -53,6 +53,9 @@ def _geste(request, maison, fiche):
                                   retirer=action == "objet_retirer")
         return "#objets"
     elif action == "sceller":
+        if "remarques" in request.POST:  # les notes encore à l'écran partent avec le scellé : rien de tapé n'est perdu
+            constats.noter(fiche, request.POST.get("compteurs", ""), request.POST.get("remarques", ""),
+                           request.POST.get("cles", ""), request.POST.get("relue_avec", ""))
         constats.sceller(fiche, request.user)
         messages.success(request, "Constat scellé : il ne changera plus.")
         return ""
@@ -75,16 +78,21 @@ def constat(request, pk, numero=None):
         if request.method == "POST" or ancien == fiche:
             return redirect("constat", maison.pk)
     erreur, ancre = "", ""
+    discret = request.headers.get("X-Requested-With") == "fetch"  # un lieu noté sans recharger l'écran
     if request.method == "POST":
         zone = request.POST.get("zone", "")
         try:
             ancre = _geste(request, maison, fiche)
         except ValidationError as refus:
             erreur = refus.messages[0]
+            if discret:
+                return JsonResponse({"erreur": erreur}, status=400)
             fiche = constats.courant(maison)
             ancre = "" if fiche is None or fiche.scelle_le else ({"objet": "objets", "noter": "notes"}.get(
                 request.POST.get("action", ""), f"zone-{zone}" if zone in constats.NOMS else ""))
         else:
+            if discret:
+                return JsonResponse({"fait": True})
             return redirect(request.path + ancre)
     montre = ancien or fiche
     lignes = constats.zones(montre) if montre else []

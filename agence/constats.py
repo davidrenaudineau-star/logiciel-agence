@@ -67,9 +67,11 @@ ZONES = (
 )
 NOMS = {zone[0]: zone[1] for zone in ZONES}
 FACULTATIVES = {zone[0] for zone in ZONES if zone[3]}
+PUBLIABLES = {zone[0] for zone in ZONES if zone[4]}
 HEIC = (b"heic", b"heix", b"hevc", b"mif1", b"msf1", b"avif")
-A_TAIRE = (b"udta", b"meta", b"uuid")  # là où un appareil écrit le lieu de prise de vue
-A_OUVRIR = (b"moov", b"trak", b"mdia", b"minf", b"moof", b"traf")
+A_TAIRE = (b"udta", b"meta", b"uuid", b"meco", b"free", b"skip")  # là où un appareil peut écrire le lieu
+A_OUVRIR = (b"moov", b"trak", b"mdia", b"minf", b"stbl", b"dinf", b"edts", b"mvex", b"moof", b"traf", b"mfra")
+BOITES_MAXIMUM = 10_000  # un film de téléphone en a quelques centaines
 
 # Ce qu'un vendeur laisse ou emporte le plus souvent : proposé d'un toucher, pour ne rien taper sur place.
 PROPOSES = ("Four", "Plaque de cuisson", "Hotte", "Lave-vaisselle", "Réfrigérateur", "Poêle ou insert", "Luminaires",
@@ -109,7 +111,7 @@ def commencer(maison, auteur):
             constat = Constat.objects.create(
                 maison=maison, commence_par=auteur, suite_de=dernier,
                 sans_objet=dernier.sans_objet if dernier else ("piscine" if maison.piscine is False else ""),
-                pas_vues=_motifs(dernier) if dernier else {}, cles=dernier.cles if dernier else "")
+                cles=dernier.cles if dernier else "")
             if dernier:
                 ObjetConstat.objects.bulk_create([ObjetConstat(constat=constat, nom=o.nom, sort=o.sort)
                                                   for o in dernier.objets.all()])
@@ -198,12 +200,16 @@ def _boites(fichier, debut, fin):
         position += taille
 
 
-def _taire(copie, debut, fin, profondeur=0):
+def _taire(copie, debut, fin, profondeur=0, compte=None):
     """Efface ce qui peut porter le lieu de prise de vue, où que ce soit dans le film : la boîte devient « free » et
     son contenu des zéros. Le lecteur la saute, et rien ne se décale dans le fichier."""
+    compte = compte if compte is not None else [0]
     if profondeur > 8:
         raise ValueError("trop de boîtes imbriquées")
-    for genre, position, contenu, limite in list(_boites(copie, debut, fin)):
+    for genre, position, contenu, limite in _boites(copie, debut, fin):
+        compte[0] += 1
+        if compte[0] > BOITES_MAXIMUM:
+            raise ValueError("trop de boîtes")
         if genre in A_TAIRE:
             copie.seek(position + 4)
             copie.write(b"free")
@@ -213,7 +219,7 @@ def _taire(copie, debut, fin, profondeur=0):
                 copie.write(b"\x00" * min(reste, 1024 * 1024))
                 reste -= 1024 * 1024
         elif genre in A_OUVRIR:
-            _taire(copie, contenu, limite, profondeur + 1)
+            _taire(copie, contenu, limite, profondeur + 1, compte)
 
 
 def _video(fichier):
@@ -229,7 +235,14 @@ def _video(fichier):
         fichier.seek(0)
         for morceau in fichier.chunks():
             copie.write(morceau)
-        if not any(genre == b"moov" for genre, _, _, _ in _boites(copie, 0, fichier.size)):
+        premieres = 0
+        film = False
+        for genre, _, _, _ in _boites(copie, 0, fichier.size):
+            premieres += 1
+            film = film or genre == b"moov"
+            if premieres > BOITES_MAXIMUM:
+                raise ValueError("trop de boîtes")
+        if not film:
             raise ValueError("pas de film")
         _taire(copie, 0, fichier.size)
     except (ValueError, struct.error):
@@ -290,6 +303,7 @@ def ajouter(constat, auteur, zone, fichiers, maintenant=None):
     videos = constat.vues.filter(genre="video").count()
     maintenant = maintenant or timezone.now()
     ajoutees, chemins = [], []
+    deja_vue = constat.vues.filter(zone=zone).exists()
     try:
         for fichier in fichiers:
             genre, empreinte = _genre(fichier)
@@ -322,7 +336,8 @@ def ajouter(constat, auteur, zone, fichiers, maintenant=None):
         for ouvert in ouverts:
             ouvert.close()
     if ajoutees:
-        _zone_vue(constat, zone, garder_le_motif=True)  # une vue dans une zone dite absente : elle existe donc
+        # Une vue dans une zone dite absente ou pas vue du tout : elle l'a donc été. « Une partie pas vue » reste.
+        _zone_vue(constat, zone, garder_le_motif=deja_vue)
         Journal.objects.create(auteur=auteur, par_ia=False, action="vues ajoutées au constat",
                                objet=f"Maison {constat.maison_id}", detail=f"{NOMS[zone]} : {len(ajoutees)}")
     return ajoutees
@@ -452,6 +467,17 @@ def propositions(constat):
     return [nom for nom in PROPOSES if nom.casefold() not in deja]
 
 
+def _deja_pas_vue(constat, cle):
+    """Ce qu'un constat précédent disait ne pas avoir vu dans cette zone, tant que personne ne l'a vue depuis."""
+    avant = constat.suite_de
+    while avant is not None:
+        motif = _motifs(avant).get(cle, "")
+        if motif or avant.vues.filter(zone=cle).exists():
+            return motif
+        avant = avant.suite_de
+    return ""
+
+
 def zones(constat):
     """La liste de prises de vue, zone par zone : ses vues, et si elle manque encore."""
     vues, hors, motifs = {}, absentes(constat), _motifs(constat)
@@ -465,9 +491,10 @@ def zones(constat):
             vue.sans_lieu = cle == "defauts" and not vue.legende
         motif = motifs.get(cle, "")
         reglee = bool(siennes) or cle in hors or bool(motif)
+        pas_reprise = constat.suite_de if constat.suite_de_id and not reglee else None
         lignes.append({"cle": cle, "nom": nom, "quoi": quoi, "vues": siennes, "absente": cle in hors and not siennes,
                        "pas_vue": motif, "facultative": facultative, "publiable": publiable,
-                       "pas_reprise": constat.suite_de if constat.suite_de_id and not reglee else None,
+                       "pas_reprise": pas_reprise, "deja_pas_vue": _deja_pas_vue(constat, cle) if pas_reprise else "",
                        "manque": not reglee and not constat.suite_de_id,
                        "a_refaire": sum(1 for vue in siennes if vue.alertes)})
     return lignes
@@ -475,9 +502,9 @@ def zones(constat):
 
 def _a_change(constat):
     """Un constat suivant dit quelque chose de neuf : une vue, une remarque, ou une ligne qui a bougé."""
-    avant = [(o.nom, o.sort) for o in constat.suite_de.objets.all()]
-    return (constat.vues.exists() or bool(constat.remarques)
-            or [(o.nom, o.sort) for o in constat.objets.all()] != avant)
+    avant = sorted((o.nom, o.sort) for o in constat.suite_de.objets.all())
+    return (constat.vues.exists() or bool(_propre(constat.remarques))
+            or sorted((o.nom, o.sort) for o in constat.objets.all()) != avant)
 
 
 def manques(constat):
@@ -569,6 +596,8 @@ def vers_l_annonce(constat, auteur, vue_pk):
     vue = constat.vues.filter(pk=vue_pk, genre="photo").first()
     if vue is None:
         raise ValidationError("Cette photo n’est plus dans le constat.")
+    if vue.zone not in PUBLIABLES:
+        raise ValidationError("Cette zone ne va pas dans une annonce.")
     try:
         with default_storage.open(vue.fichier) as contenu:
             fichier = ContentFile(contenu.read(), name=vue.nom or "constat.jpg")
